@@ -19,6 +19,13 @@ const reduced = () => typeof window !== 'undefined' && Boolean(window.matchMedia
 const sheetDragAnywhere = () =>
   typeof window !== 'undefined' && (window.matchMedia?.('(pointer: coarse)').matches || window.innerWidth < 900);
 
+/** The element whose scroll the sheet gesture chains with: the options list in
+ * build mode (`.tbody`), the after flow's body after Done — it has no `.tbody`,
+ * its scrollable is `.after-body` — and the panel itself anywhere else (its
+ * scrollTop is always 0, so a down-drag must never be mistaken for content
+ * scrolling back up). */
+const contentScroller = (el: HTMLElement): HTMLElement => (el.querySelector('.tbody, .after-body') as HTMLElement | null) ?? el;
+
 /** The snap decision, pure so it can be tested without a pointer: `dy` is how far the
  * finger travelled (negative is up), `velocity` is px/ms at release (negative is up),
  * `height` the panel's height, `big` its state before the drag. */
@@ -38,6 +45,9 @@ const clearDragStyles = (el: HTMLElement) => {
 };
 
 type Drag = {
+  /** The pointer that owns this drag: a second finger's pointerdown mid-drag
+   * must not overwrite the start, and its moves must not move the sheet. */
+  pointerId: number;
   x: number;
   y: number;
   moved: boolean;
@@ -113,15 +123,22 @@ export function useGrab(panel: RefObject<HTMLElement | null>, big: boolean, setB
       const t = event.touches[0];
       if (!t) return;
       if (s.moved) {
-        event.preventDefault();
+        // The browser may already be scrolling (touchmove with
+        // cancelable=false): cancelling then is ignored with a console warning,
+        // so only hold the gesture when the event can still be cancelled.
+        if (event.cancelable) event.preventDefault();
         return;
       }
       if (!big || !s.fromContent) return;
       const dy = t.clientY - s.y;
       const dx = t.clientX - s.x;
       if (dy <= 0 || Math.abs(dx) > Math.abs(dy)) return;
-      const scroller = el.querySelector('.tbody') ?? el;
-      if (scroller.scrollTop <= 0) event.preventDefault();
+      // Only hold the gesture once the finger has clearly moved down (~12px):
+      // a tap-sized wiggle must not claim it while the browser is still
+      // deciding whether a scroll is starting.
+      if (Math.abs(dy) < 12) return;
+      const scroller = contentScroller(el);
+      if (scroller.scrollTop <= 0 && event.cancelable) event.preventDefault();
     };
     window.addEventListener('touchmove', onTouchMove, { passive: false, capture: true });
     return () => window.removeEventListener('touchmove', onTouchMove, { capture: true });
@@ -155,15 +172,22 @@ export function useGrab(panel: RefObject<HTMLElement | null>, big: boolean, setB
       const stop = (event: MouseEvent) => {
         event.preventDefault();
         event.stopPropagation();
+        release();
+      };
+      const release = () => {
         window.removeEventListener('click', stop, true);
+        window.removeEventListener('pointerdown', release, true);
       };
       window.addEventListener('click', stop, true);
-      window.setTimeout(() => window.removeEventListener('click', stop, true), 350);
+      // The next finger down is a new gesture, not the drag's tap: it lifts the
+      // swallow at once instead of waiting the timeout out.
+      window.addEventListener('pointerdown', release, true);
+      window.setTimeout(release, 120);
     };
     const move = (event: PointerEvent) => {
       const s = start.current;
       const el = panel.current;
-      if (!s || !el) return;
+      if (!s || !el || event.pointerId !== s.pointerId) return;
       const dy = event.clientY - s.y;
       const dx = event.clientX - s.x;
       // A mostly-horizontal drag starting in a horizontal scroller belongs to it.
@@ -184,7 +208,7 @@ export function useGrab(panel: RefObject<HTMLElement | null>, big: boolean, setB
             start.current = null;
             return;
           }
-          const scroller = el.querySelector('.tbody') ?? el;
+          const scroller = contentScroller(el);
           if (scroller.scrollTop > 0) {
             start.current = null;
             return;
@@ -208,6 +232,7 @@ export function useGrab(panel: RefObject<HTMLElement | null>, big: boolean, setB
     const up = (event: PointerEvent) => {
       const s = start.current;
       const el = panel.current;
+      if (!s || event.pointerId !== s.pointerId) return;
       start.current = null;
       if (!s || !el) return;
       if (!s.moved) {
@@ -236,9 +261,10 @@ export function useGrab(panel: RefObject<HTMLElement | null>, big: boolean, setB
       before.current = { height: el.offsetHeight, top: el.offsetTop };
       setBig(next);
     };
-    const cancel = () => {
+    const cancel = (event: PointerEvent) => {
       const s = start.current;
       const el = panel.current;
+      if (!s || event.pointerId !== s.pointerId) return;
       start.current = null;
       if (!s || !el) return;
       if (s.moved) restore(s, el);
@@ -261,6 +287,9 @@ export function useGrab(panel: RefObject<HTMLElement | null>, big: boolean, setB
   const onPointerDown = (event: ReactPointerEvent) => {
     const el = panel.current;
     if (!el) return;
+    // A second finger mid-drag is not a new drag: it must not overwrite the
+    // start the first finger is dragging from.
+    if (start.current) return;
     const target = event.target as HTMLElement;
     const onHandle = Boolean(target.closest(handle));
     // Fields keep their own gestures: a drag out of a text field is selection, not a sheet move.
@@ -272,6 +301,7 @@ export function useGrab(panel: RefObject<HTMLElement | null>, big: boolean, setB
       if (!onHandle && target.closest('button, input, textarea, a, label')) return;
     }
     start.current = {
+      pointerId: event.pointerId,
       x: event.clientX,
       y: event.clientY,
       moved: false,

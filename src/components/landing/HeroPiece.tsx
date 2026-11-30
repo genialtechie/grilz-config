@@ -30,9 +30,9 @@ type HeroFraming = { frame: Frame; anchor: 'center' | 'bottom' };
  * the top bar is absolutely positioned over the hero, so the band starts below it,
  * and the home block (caption, headline, buttons) sits below the canvas, so the
  * band ends where it starts. Left/right are the visible part of the canvas — the
- * piece is centred in what the customer can actually see. On a phone the piece
- * sits just above the caption instead of floating mid-band, so the gap under it
- * is a fixed small number on every build.
+ * piece is centred in what the customer can actually see. The piece is centred
+ * in the band on every screen (Haleem: "come down / center in the hero band") —
+ * bottom-anchoring left ~240px of empty canvas above the model on a phone.
  */
 function measureHeroFraming(): HeroFraming | null {
   if (typeof window === 'undefined') return null;
@@ -46,8 +46,7 @@ function measureHeroFraming(): HeroFraming | null {
   const bottom = home ? Math.max(Math.min(c.height, home.top - c.top), top + 40) : c.height;
   const left = Math.max(0, -c.left);
   const right = Math.min(c.width, window.innerWidth - c.left);
-  const phone = window.matchMedia('(max-width: 860px)').matches;
-  return { frame: { top, bottom, left, right }, anchor: phone ? 'bottom' : 'center' };
+  return { frame: { top, bottom, left, right }, anchor: 'center' };
 }
 
 export default function HeroPiece({ design, onReady }: { design: DesignSnapshot; onReady: () => void }) {
@@ -58,6 +57,13 @@ export default function HeroPiece({ design, onReady }: { design: DesignSnapshot;
     );
   }, [design]);
   const [framing, setFraming] = useState<HeroFraming | null>(null);
+  // What the piece shows, as a string the scene can watch: when the showcase
+  // turns to the next build the scene must draw a frame for it (see Scene —
+  // with frameloop="demand" nothing draws unless something asks for a frame).
+  const designKey = useMemo(
+    () => JSON.stringify({ teeth: design.teeth, base: design.base, overrides: design.overrides, set: design.set }),
+    [design],
+  );
 
   // Measure before the first frame the piece draws, then keep up with resizes
   // (a phone's toolbar showing or hiding moves the band).
@@ -65,12 +71,19 @@ export default function HeroPiece({ design, onReady }: { design: DesignSnapshot;
     setFraming(measureHeroFraming());
   }, []);
   useEffect(() => {
-    const hero = document.querySelector('.vl-hero');
-    if (!hero || !('ResizeObserver' in window)) return;
+    if (!('ResizeObserver' in window)) return;
     const measure = () => setFraming(measureHeroFraming());
+    // The band's edges move when the home block grows or shrinks (a longer
+    // caption, a wrapped headline) or the top bar changes height, not only
+    // when the hero itself resizes — so watch all three, and re-measure once
+    // the webfonts land (they move the home block's height).
     const ro = new ResizeObserver(measure);
-    ro.observe(hero);
+    for (const selector of ['.vl-hero', '.vl-home', '.vl-bar']) {
+      const el = document.querySelector(selector);
+      if (el) ro.observe(el);
+    }
     window.addEventListener('resize', measure);
+    if (document.fonts) document.fonts.ready.then(measure).catch(() => {});
     return () => {
       ro.disconnect();
       window.removeEventListener('resize', measure);
@@ -89,8 +102,9 @@ export default function HeroPiece({ design, onReady }: { design: DesignSnapshot;
         // No opening swing on the landing: the framing is the same whenever anyone
         // looks at it, on every build, instead of a moving target for 7 seconds.
         swingSeconds={0}
-        homeAnchor={framing?.anchor ?? 'bottom'}
+        homeAnchor={framing?.anchor ?? 'center'}
         homeGapPx={24}
+        designKey={designKey}
       />
     </Quiet>
   );

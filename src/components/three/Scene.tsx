@@ -18,7 +18,7 @@ const SWING_SECONDS = 7;
  * of the options sheet) along the bottom. The teeth are framed between them.
  */
 const overlays = () =>
-  typeof window !== 'undefined' && window.matchMedia('(max-width: 860px)').matches ? { top: 0.12, bottom: 0.2 } : { top: 0.08, bottom: 0.08 };
+  typeof window !== 'undefined' && window.matchMedia('(max-width: 899px)').matches ? { top: 0.12, bottom: 0.2 } : { top: 0.08, bottom: 0.08 };
 /** With a frame (the creator), the share of the free area the piece fills, as in the Grill Creator Lab. */
 const FRAME_FILL = 0.84;
 /** Front, left and right: how far round the side views turn (radians from the front). */
@@ -74,6 +74,7 @@ function Rig({
   swingSeconds = SWING_SECONDS,
   homeAnchor = 'center',
   homeGapPx = 24,
+  designKey,
 }: {
   focus: THREE.Vector3 | null;
   started: boolean;
@@ -88,6 +89,9 @@ function Rig({
   homeAnchor?: 'center' | 'bottom';
   /** With `bottom`, the gap left under the piece, in canvas px. */
   homeGapPx?: number;
+  /** What the piece shows (the landing's showcase build): a change asks for a
+   * frame outright, so a new design can never sit undrawn behind the old one. */
+  designKey?: string;
 }) {
   const controls = useRef<OrbitControlsImpl | null>(null);
   const { camera, size, invalidate, scene } = useThree();
@@ -216,6 +220,20 @@ function Rig({
     if (started) invalidate();
   }, [started, invalidate]);
 
+  // The design changed (the landing's showcase turned): draw a frame for the
+  // new design. GrillzModel's dressing already asks for one when the teeth
+  // change, but with frameloop="demand" a missed invalidate leaves the old
+  // piece on screen behind the new caption — so ask here too, explicitly.
+  // (Skipped while the model is still loading: `started` covers that draw.)
+  const firstDesign = useRef(true);
+  useEffect(() => {
+    if (firstDesign.current) {
+      firstDesign.current = false;
+      return;
+    }
+    if (designKey !== undefined) invalidate();
+  }, [designKey, invalidate]);
+
   useFrame((state, delta) => {
     const orbit = controls.current;
     if (!orbit) return;
@@ -301,10 +319,12 @@ type Props = SceneProps & {
   onReady?: (state: RootState) => void;
   /** Seconds of opening swing; 0 means the camera never swings (the landing). */
   swingSeconds?: number;
-  /** Where the piece sits in its frame band (the landing, phones: 'bottom'). */
+  /** Where the piece sits in its frame band: centred (the creator and the landing). */
   homeAnchor?: 'center' | 'bottom';
   /** With `homeAnchor` 'bottom', the gap left under the piece, in canvas px. */
   homeGapPx?: number;
+  /** What the piece shows (the landing's showcase build): a change asks for a frame. */
+  designKey?: string;
 };
 
 function Scene({
@@ -326,6 +346,7 @@ function Scene({
   swingSeconds,
   homeAnchor,
   homeGapPx,
+  designKey,
 }: Props) {
   const [focus, setFocus] = useState<THREE.Vector3 | null>(null);
   const [drawn, setDrawn] = useState(false);
@@ -357,7 +378,7 @@ function Scene({
         <PerformanceMonitor onDecline={() => setDpr(1)} onIncline={() => setDpr(1.75)} />
         {showFps && <Stats />}
         <PerspectiveCamera makeDefault position={[0, 0, 10]} fov={CAMERA_FOV} />
-        <Rig focus={focus} started={drawn} closeUp={closeUp} view={view} onUserControl={onUserControl} frame={frame} swingSeconds={swingSeconds} homeAnchor={homeAnchor} homeGapPx={homeGapPx} />
+        <Rig focus={focus} started={drawn} closeUp={closeUp} view={view} onUserControl={onUserControl} frame={frame} swingSeconds={swingSeconds} homeAnchor={homeAnchor} homeGapPx={homeGapPx} designKey={designKey} />
         {selectionLook === 'glow' && isSelectionMode && selectedTeeth.length > 0 && <GlowPass />}
         {/* No lamps: the piece is lit by the rooms its materials reflect (redesign/look.ts), with its own soft shadow. */}
         <GrillzModel

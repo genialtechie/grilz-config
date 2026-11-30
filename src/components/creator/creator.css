@@ -326,6 +326,11 @@
 .creator .tray:not(.big) { touch-action: pan-x; }
 .creator .tray:not(.big) .tbody { overflow: hidden; touch-action: pan-x; }
 .creator .tray.big .tbody { overflow-y: auto; touch-action: pan-y; }
+/* After Done the same rule holds for the after flow's body (its scrollable is
+   .after-body, not .tbody): minimized, a vertical drag anywhere on the sheet
+   moves the sheet; big, the body scrolls and the sheet stays put. */
+.creator .tray:not(.big) .after-body { overflow: hidden; touch-action: pan-x; }
+.creator .tray.big .after-body { overflow-y: auto; touch-action: pan-y; }
 }
 .creator .tray .tgrab { display: none; }
 @media (max-width: 899px) {
