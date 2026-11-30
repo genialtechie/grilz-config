@@ -896,6 +896,10 @@ function Configurator() {
             onError={(error) => posthog.capture('sample_3d_failed', { reason: error.message.slice(0, 200) })}
           >
           <Scene
+            // v1's layout treats 861–899px as desktop (compactLook is 860), so
+            // the fallback framing must too — otherwise the piece frames
+            // smaller/lower in that band than live shops are used to.
+            overlayBreakpoint={860}
             customizations={customizations}
             selectedTeeth={highlighted}
             isSelectionMode={isSelectionMode}

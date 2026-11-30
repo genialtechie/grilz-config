@@ -16,9 +16,12 @@ const SWING_SECONDS = 7;
  * The bands of the canvas the controls sit over, as shares of its height: the
  * tooth count and view buttons along the top, the tip (and on phones the edge
  * of the options sheet) along the bottom. The teeth are framed between them.
+ * The phone/desktop split follows the caller's own breakpoint (`overlayBreakpoint`,
+ * default 899): v1's builder still treats 861–899px as desktop, like the rest
+ * of its layout, so it passes 860 and keeps its old framing there.
  */
-const overlays = () =>
-  typeof window !== 'undefined' && window.matchMedia('(max-width: 899px)').matches ? { top: 0.12, bottom: 0.2 } : { top: 0.08, bottom: 0.08 };
+const overlays = (breakpoint = 899) =>
+  typeof window !== 'undefined' && window.matchMedia(`(max-width: ${breakpoint}px)`).matches ? { top: 0.12, bottom: 0.2 } : { top: 0.08, bottom: 0.08 };
 /** With a frame (the creator), the share of the free area the piece fills, as in the Grill Creator Lab. */
 const FRAME_FILL = 0.84;
 /** Front, left and right: how far round the side views turn (radians from the front). */
@@ -74,6 +77,7 @@ function Rig({
   swingSeconds = SWING_SECONDS,
   homeAnchor = 'center',
   homeGapPx = 24,
+  overlayBreakpoint = 899,
   designKey,
 }: {
   focus: THREE.Vector3 | null;
@@ -84,11 +88,13 @@ function Rig({
   frame?: Frame | null;
   /** Seconds of opening swing; 0 means the camera never swings (the landing). */
   swingSeconds?: number;
-  /** Where the piece sits in its frame band: centred (the creator) or just above
-   * the band's bottom edge (the landing, phones). */
+  /** Where the piece sits in its frame band: centred (the creator and the landing). */
   homeAnchor?: 'center' | 'bottom';
   /** With `bottom`, the gap left under the piece, in canvas px. */
   homeGapPx?: number;
+  /** The viewport width at or below which the fallback framing treats the
+   * canvas as a phone (v1 passes 860, matching the rest of its layout). */
+  overlayBreakpoint?: number;
   /** What the piece shows (the landing's showcase build): a change asks for a
    * frame outright, so a new design can never sit undrawn behind the old one. */
   designKey?: string;
@@ -130,7 +136,7 @@ function Rig({
       return { target, distance: span + FRONT_DEPTH };
     }
     // Fit the whole piece to the clear band between the controls (its height, the canvas's full width)...
-    const { top, bottom } = overlays();
+    const { top, bottom } = overlays(overlayBreakpoint);
     const clear = 1 - top - bottom;
     const tan = Math.tan(THREE.MathUtils.degToRad(perspective.fov / 2));
     const aspect = size.width / Math.max(1, size.height);
@@ -139,7 +145,7 @@ function Rig({
     const target = MODEL_CENTRE.clone();
     target.y -= (bottom - top) * span * tan;
     return { target, distance: span + FRONT_DEPTH };
-  }, [settled, rest, perspective, size.width, size.height, frameTop, frameBottom, frameLeft, frameRight, homeAnchor, homeGapPx]);
+  }, [settled, rest, perspective, size.width, size.height, frameTop, frameBottom, frameLeft, frameRight, homeAnchor, homeGapPx, overlayBreakpoint]);
 
   // Sideways, the piece is centred in the free area by shifting the view, so it still turns about its middle.
   const shift = useRef(0);
@@ -323,6 +329,9 @@ type Props = SceneProps & {
   homeAnchor?: 'center' | 'bottom';
   /** With `homeAnchor` 'bottom', the gap left under the piece, in canvas px. */
   homeGapPx?: number;
+  /** The viewport width at or below which the fallback framing treats the
+   * canvas as a phone (v1 passes 860, matching the rest of its layout). */
+  overlayBreakpoint?: number;
   /** What the piece shows (the landing's showcase build): a change asks for a frame. */
   designKey?: string;
 };
@@ -346,6 +355,7 @@ function Scene({
   swingSeconds,
   homeAnchor,
   homeGapPx,
+  overlayBreakpoint,
   designKey,
 }: Props) {
   const [focus, setFocus] = useState<THREE.Vector3 | null>(null);
@@ -378,7 +388,7 @@ function Scene({
         <PerformanceMonitor onDecline={() => setDpr(1)} onIncline={() => setDpr(1.75)} />
         {showFps && <Stats />}
         <PerspectiveCamera makeDefault position={[0, 0, 10]} fov={CAMERA_FOV} />
-        <Rig focus={focus} started={drawn} closeUp={closeUp} view={view} onUserControl={onUserControl} frame={frame} swingSeconds={swingSeconds} homeAnchor={homeAnchor} homeGapPx={homeGapPx} designKey={designKey} />
+        <Rig focus={focus} started={drawn} closeUp={closeUp} view={view} onUserControl={onUserControl} frame={frame} swingSeconds={swingSeconds} homeAnchor={homeAnchor} homeGapPx={homeGapPx} overlayBreakpoint={overlayBreakpoint} designKey={designKey} />
         {selectionLook === 'glow' && isSelectionMode && selectedTeeth.length > 0 && <GlowPass />}
         {/* No lamps: the piece is lit by the rooms its materials reflect (redesign/look.ts), with its own soft shadow. */}
         <GrillzModel

@@ -103,7 +103,6 @@ export default function HeroPiece({ design, onReady }: { design: DesignSnapshot;
         // looks at it, on every build, instead of a moving target for 7 seconds.
         swingSeconds={0}
         homeAnchor={framing?.anchor ?? 'center'}
-        homeGapPx={24}
         designKey={designKey}
       />
     </Quiet>
