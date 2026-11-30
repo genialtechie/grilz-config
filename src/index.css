@@ -54,7 +54,11 @@ body,
 }
 
 body {
+  /* dvh, not vh: on iOS Safari 100vh is the LARGE viewport (toolbar hidden), so
+     the document stands ~100px taller than the visible area and the page scrolls.
+     The vh line stays as the fallback for browsers without dvh. */
   min-height: 100vh;
+  min-height: 100dvh;
 }
 
 button,

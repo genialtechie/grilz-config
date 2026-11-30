@@ -6,9 +6,11 @@ import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib';
 import GrillzModel from './GrillzModel';
 import { GlowPass } from './GlowPass';
 import type { CloseUp, Frame, SceneProps, ViewRequest } from '../../lib/types';
-import { CAMERA_FOV, fitDistance, FRONT_DEPTH, MODEL_CENTRE, MODEL_SIZE, VIEW_FRACTION } from '../../lib/framing';
+import { CAMERA_FOV, fitDistance, frameTargetYOffset, FRONT_DEPTH, MODEL_CENTRE, MODEL_SIZE, VIEW_FRACTION } from '../../lib/framing';
 
 const reducedMotion = () => typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+/** The creator's opening swing, seconds (the landing passes 0: no swing, so the
+ * framing is the same whenever a screenshot — or a customer — looks at it). */
 const SWING_SECONDS = 7;
 /**
  * The bands of the canvas the controls sit over, as shares of its height: the
@@ -69,6 +71,9 @@ function Rig({
   view,
   onUserControl,
   frame,
+  swingSeconds = SWING_SECONDS,
+  homeAnchor = 'center',
+  homeGapPx = 24,
 }: {
   focus: THREE.Vector3 | null;
   started: boolean;
@@ -76,6 +81,13 @@ function Rig({
   view?: ViewRequest | null;
   onUserControl?: () => void;
   frame?: Frame | null;
+  /** Seconds of opening swing; 0 means the camera never swings (the landing). */
+  swingSeconds?: number;
+  /** Where the piece sits in its frame band: centred (the creator) or just above
+   * the band's bottom edge (the landing, phones). */
+  homeAnchor?: 'center' | 'bottom';
+  /** With `bottom`, the gap left under the piece, in canvas px. */
+  homeGapPx?: number;
 }) {
   const controls = useRef<OrbitControlsImpl | null>(null);
   const { camera, size, invalidate, scene } = useThree();
@@ -110,7 +122,7 @@ function Rig({
       const clearW = Math.max(0.2, (frameRight - frameLeft) / W);
       const span = Math.max(MODEL_SIZE.height / (2 * tan * clearH * FRAME_FILL), MODEL_SIZE.width / (2 * tan * aspect * clearW * FRAME_FILL));
       const target = MODEL_CENTRE.clone();
-      target.y -= (bottom - top) * span * tan;
+      target.y += frameTargetYOffset({ top: frameTop, bottom: frameBottom, height: H, span, tan, anchor: homeAnchor, gapPx: homeGapPx });
       return { target, distance: span + FRONT_DEPTH };
     }
     // Fit the whole piece to the clear band between the controls (its height, the canvas's full width)...
@@ -123,7 +135,7 @@ function Rig({
     const target = MODEL_CENTRE.clone();
     target.y -= (bottom - top) * span * tan;
     return { target, distance: span + FRONT_DEPTH };
-  }, [settled, rest, perspective, size.width, size.height, frameTop, frameBottom, frameLeft, frameRight]);
+  }, [settled, rest, perspective, size.width, size.height, frameTop, frameBottom, frameLeft, frameRight, homeAnchor, homeGapPx]);
 
   // Sideways, the piece is centred in the free area by shifting the view, so it still turns about its middle.
   const shift = useRef(0);
@@ -209,11 +221,12 @@ function Rig({
     if (!orbit) return;
     let moving = false;
 
-    // The opening swing: the view eases side to side, then settles.
+    // The opening swing: the view eases side to side, then settles. With
+    // swingSeconds 0 (the landing) it never starts.
     const now = state.clock.elapsedTime;
-    if (swing.current.until === -1 && started) swing.current = { until: now + SWING_SECONDS, base: orbit.getAzimuthalAngle() };
+    if (swingSeconds > 0 && swing.current.until === -1 && started) swing.current = { until: now + swingSeconds, base: orbit.getAzimuthalAngle() };
     if (swing.current.until > now) {
-      const t = SWING_SECONDS - (swing.current.until - now);
+      const t = swingSeconds - (swing.current.until - now);
       const fade = Math.min(1, t / 1.5) * Math.min(1, (swing.current.until - now) / 1.5);
       orbit.setAzimuthalAngle(swing.current.base + Math.sin(t * 0.9) * 0.38 * fade);
       moving = true;
@@ -286,6 +299,12 @@ function Rig({
 
 type Props = SceneProps & {
   onReady?: (state: RootState) => void;
+  /** Seconds of opening swing; 0 means the camera never swings (the landing). */
+  swingSeconds?: number;
+  /** Where the piece sits in its frame band (the landing, phones: 'bottom'). */
+  homeAnchor?: 'center' | 'bottom';
+  /** With `homeAnchor` 'bottom', the gap left under the piece, in canvas px. */
+  homeGapPx?: number;
 };
 
 function Scene({
@@ -304,6 +323,9 @@ function Scene({
   frame,
   onMissTap,
   jawOpen,
+  swingSeconds,
+  homeAnchor,
+  homeGapPx,
 }: Props) {
   const [focus, setFocus] = useState<THREE.Vector3 | null>(null);
   const [drawn, setDrawn] = useState(false);
@@ -335,7 +357,7 @@ function Scene({
         <PerformanceMonitor onDecline={() => setDpr(1)} onIncline={() => setDpr(1.75)} />
         {showFps && <Stats />}
         <PerspectiveCamera makeDefault position={[0, 0, 10]} fov={CAMERA_FOV} />
-        <Rig focus={focus} started={drawn} closeUp={closeUp} view={view} onUserControl={onUserControl} frame={frame} />
+        <Rig focus={focus} started={drawn} closeUp={closeUp} view={view} onUserControl={onUserControl} frame={frame} swingSeconds={swingSeconds} homeAnchor={homeAnchor} homeGapPx={homeGapPx} />
         {selectionLook === 'glow' && isSelectionMode && selectedTeeth.length > 0 && <GlowPass />}
         {/* No lamps: the piece is lit by the rooms its materials reflect (redesign/look.ts), with its own soft shadow. */}
         <GrillzModel
