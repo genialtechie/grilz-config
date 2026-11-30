@@ -29,9 +29,7 @@ const LUCKEY: TenantPricing = {
   ],
   colourSurcharge: { white: 40, rose: 40 },
   extraPerTooth: {
-    starburst: 25, pineapple: 25, princess: 20, nugget: 35, 'enamel-fill': 30,
-    cross: 150, star: 150, heart: 150, lightning: 175, '3d': 200, 'diamond-shapes': 250, '3d-animal': 250,
-    brushed: 0, laser: 0,
+    starburst: 25, pineapple: 25, princess: 20, nugget: 35, 'enamel-fill': 30, '3d': 30,
   },
 };
 
@@ -118,9 +116,9 @@ describe('randomizeDesign', () => {
   });
 
   it('never picks an option the shop sells but never priced', () => {
-    // Cross is on the menu and so is the engraving style — but neither has a
+    // Starburst is on the menu and so is the engraving style — but neither has a
     // price entry, so picking one would invent a free option.
-    const { cross, ...extraPerTooth } = LUCKEY.extraPerTooth!;
+    const { starburst, ...extraPerTooth } = LUCKEY.extraPerTooth!;
     const { engraving, ...stylePerTooth } = LUCKEY.stylePerTooth!;
     const trap = buildTenant('luckey', {
       ...VVSLAB_CONFIG,
@@ -137,7 +135,7 @@ describe('randomizeDesign', () => {
         pickedStyles.add(tooth.style);
       }
     }
-    expect(pickedExtras.has('cross')).toBe(false);
+    expect(pickedExtras.has('starburst')).toBe(false);
     expect(pickedStyles.has('engraving')).toBe(false);
     expect(pickedExtras.size).toBeGreaterThan(0);
   });

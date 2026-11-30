@@ -28,9 +28,7 @@ const LUCKEY: TenantPricing = {
   ],
   colourSurcharge: { white: 40, rose: 40 },
   extraPerTooth: {
-    starburst: 25, pineapple: 25, princess: 20, nugget: 35, 'enamel-fill': 30,
-    cross: 150, star: 150, heart: 150, lightning: 175, '3d': 200, 'diamond-shapes': 250, '3d-animal': 250,
-    brushed: 0, laser: 0,
+    starburst: 25, pineapple: 25, princess: 20, nugget: 35, 'enamel-fill': 30, '3d': 30,
   },
   gradePerTooth: { 'grown-vvs': 250, 'natural-si-vs': 450, 'natural-vs1': 650 },
 };
