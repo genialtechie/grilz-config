@@ -42,10 +42,14 @@ type Drag = {
   y: number;
   moved: boolean;
   onHandle: boolean;
+  /** Started in the content, not on the handle or the heading. */
+  fromContent: boolean;
   top: number;
   height: number;
   lastY: number;
   lastT: number;
+  /** When the drag started (event timestamp, not wall clock: see below). */
+  startT: number;
   velocity: number;
   inHScroll: boolean;
 };
@@ -57,9 +61,11 @@ type Drag = {
  * on the handle toggles; Escape shrinks. The height change animates from where it was.
  * `handle` and `head` are CSS selectors inside the panel that start a drag; on a
  * phone, when the panel is minimized, a vertical drag from anywhere on it moves the
- * sheet and the content does not scroll (content scrolls only when big). Horizontal
- * scrollers, buttons and fields keep their own gestures: a mostly-horizontal drag
- * starting in a scroller is left to it, and a drag that moves never taps a button.
+ * sheet and the content does not scroll. When the panel is big, the content scrolls
+ * — except a downward drag that starts with the content already at the top, which
+ * pulls the sheet down instead (as a phone sheet does). Horizontal scrollers,
+ * buttons and fields keep their own gestures: a mostly-horizontal drag starting in
+ * a scroller is left to it, and a drag that moves never taps a button.
  */
 export function useGrab(panel: RefObject<HTMLElement | null>, big: boolean, setBig: (big: boolean) => void, handle: string, head: string) {
   const start = useRef<Drag | null>(null);
@@ -92,6 +98,33 @@ export function useGrab(panel: RefObject<HTMLElement | null>, big: boolean, setB
       ],
       { duration: 340, easing: 'cubic-bezier(.2,.8,.2,1)' },
     );
+  }, [big, panel]);
+
+  // A sheet drag owns the gesture: keep the browser from taking it over for a
+  // scroll (it cancels the pointer stream mid-drag otherwise). Before the drag
+  // is claimed, only hold a downward drag that starts with the content at the
+  // top; every other move is left to the content or its scroller. On the window
+  // (capture) so it survives the panel mounting later than the hook.
+  useEffect(() => {
+    const onTouchMove = (event: TouchEvent) => {
+      const s = start.current;
+      const el = panel.current;
+      if (!s || !el || !el.contains(event.target as Node)) return;
+      const t = event.touches[0];
+      if (!t) return;
+      if (s.moved) {
+        event.preventDefault();
+        return;
+      }
+      if (!big || !s.fromContent) return;
+      const dy = t.clientY - s.y;
+      const dx = t.clientX - s.x;
+      if (dy <= 0 || Math.abs(dx) > Math.abs(dy)) return;
+      const scroller = el.querySelector('.tbody') ?? el;
+      if (scroller.scrollTop <= 0) event.preventDefault();
+    };
+    window.addEventListener('touchmove', onTouchMove, { passive: false, capture: true });
+    return () => window.removeEventListener('touchmove', onTouchMove, { capture: true });
   }, [big, panel]);
 
   useEffect(() => {
@@ -133,8 +166,6 @@ export function useGrab(panel: RefObject<HTMLElement | null>, big: boolean, setB
       if (!s || !el) return;
       const dy = event.clientY - s.y;
       const dx = event.clientX - s.x;
-      const now = performance.now();
-      const dt = Math.max(1, now - s.lastT);
       // A mostly-horizontal drag starting in a horizontal scroller belongs to it.
       if (!s.moved && s.inHScroll && Math.abs(dx) > 12 && Math.abs(dx) > Math.abs(dy)) {
         start.current = null;
@@ -146,9 +177,27 @@ export function useGrab(panel: RefObject<HTMLElement | null>, big: boolean, setB
           start.current = null;
           return;
         }
+        if (big && s.fromContent) {
+          // Big, from the content: up scrolls the content; down only pulls the
+          // sheet when the content is already at the top.
+          if (dy < 0) {
+            start.current = null;
+            return;
+          }
+          const scroller = el.querySelector('.tbody') ?? el;
+          if (scroller.scrollTop > 0) {
+            start.current = null;
+            return;
+          }
+        }
         s.moved = true;
         claim(s, el);
       }
+      // Velocity from the events' own timestamps, not the wall clock: a busy
+      // main thread can deliver moves late, which would read as a slow drag.
+      // The interval is clamped so two moves sharing a timestamp can't explode it.
+      const now = event.timeStamp;
+      const dt = Math.max(8, now - s.lastT);
       s.velocity = 0.7 * s.velocity + (0.3 * (event.clientY - s.lastY)) / dt;
       s.lastY = event.clientY;
       s.lastT = now;
@@ -167,7 +216,16 @@ export function useGrab(panel: RefObject<HTMLElement | null>, big: boolean, setB
       }
       suppressClick();
       const dy = event.clientY - s.y;
-      const velocity = performance.now() - s.lastT > 80 ? 0 : s.velocity;
+      // The release velocity: the smoothed last-interval speed, or the whole
+      // drag's average when that is faster (a fast flick whose moves arrived
+      // bunched reads slow interval by interval). A finger that stopped before
+      // release flings nothing, whatever the average says.
+      const now = event.timeStamp;
+      let velocity = now - s.lastT > 80 ? 0 : s.velocity;
+      if (velocity !== 0) {
+        const overall = dy / Math.max(1, now - s.startT);
+        if (Math.sign(overall) === Math.sign(velocity) && Math.abs(overall) > Math.abs(velocity)) velocity = overall;
+      }
       const next = snapSheet({ dy, velocity, height: s.height, big });
       if (next === big) {
         restore(s, el);
@@ -207,7 +265,7 @@ export function useGrab(panel: RefObject<HTMLElement | null>, big: boolean, setB
     const onHandle = Boolean(target.closest(handle));
     // Fields keep their own gestures: a drag out of a text field is selection, not a sheet move.
     if (target.closest('input, textarea, select, [contenteditable="true"]')) return;
-    const anywhere = !big && sheetDragAnywhere();
+    const anywhere = sheetDragAnywhere();
     if (!anywhere) {
       if (!onHandle && !target.closest(head)) return;
       // Buttons and fields inside the heading keep their own taps.
@@ -218,10 +276,12 @@ export function useGrab(panel: RefObject<HTMLElement | null>, big: boolean, setB
       y: event.clientY,
       moved: false,
       onHandle,
+      fromContent: !onHandle && !target.closest(head),
       top: el.offsetTop,
       height: el.offsetHeight,
       lastY: event.clientY,
-      lastT: performance.now(),
+      lastT: event.timeStamp,
+      startT: event.timeStamp,
       velocity: 0,
       inHScroll: Boolean(target.closest('.strip, .builds')),
     };
