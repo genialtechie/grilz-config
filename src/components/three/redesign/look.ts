@@ -283,7 +283,7 @@ function makeLook(renderer: THREE.WebGLRenderer) {
     const known = mats.get(key);
     if (known) return known;
     const m = new THREE.MeshStandardMaterial({
-      color: pvd ? new THREE.Color(PVD_COLORS.find((c) => c.id === pvd)!.swatch) : metalColor(metal, karat),
+      color: pvd ? new THREE.Color(PVD_COLORS.find((c) => c.id === pvd)?.swatch ?? metalColor(metal, karat)) : metalColor(metal, karat),
       metalness: 1,
       roughness: finish === 'dust' ? 0.2 : finish === 'cut' ? 0.12 : 0.17,
       envMap: metalEnv,

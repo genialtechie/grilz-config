@@ -45,9 +45,12 @@ begin
     from public.tenant_configs
     where tenant_id = target.tenant_id and status = 'published'
     order by version desc limit 1;
-  -- A first publish has nothing to flip from, so nothing is logged; a new
-  -- shop created on v2 can still flip back once (no flip on record).
-  had_published := old_version is not null;
+  -- A first publish has no published version to flip from, so nothing is
+  -- logged; a new shop created on v2 can still flip back once (no flip on
+  -- record). Existence of a published row decides had_published — configs
+  -- written before the flag have no builderVersion key, so the key alone
+  -- cannot tell a first publish from a flip off a pre-flag v1 config.
+  select exists(select 1 from public.tenant_configs where tenant_id = target.tenant_id and status = 'published') into had_published;
   old_version := coalesce(old_version, 'v1');
   new_version := coalesce(target.config ->> 'builderVersion', 'v1');
   update public.tenant_configs set status = 'archived' where tenant_id = target.tenant_id and status = 'published';
@@ -78,7 +81,10 @@ begin
     from public.tenant_configs
     where tenant_id = target.tenant_id and status = 'published'
     order by version desc limit 1;
-  had_published := old_version is not null;
+  -- Existence of a published row decides had_published (see publish_config):
+  -- pre-flag configs have no builderVersion key, so the key alone cannot
+  -- tell a first publish from a flip off a pre-flag v1 config.
+  select exists(select 1 from public.tenant_configs where tenant_id = target.tenant_id and status = 'published') into had_published;
   old_version := coalesce(old_version, 'v1');
   new_version := coalesce(final_config ->> 'builderVersion', 'v1');
   if new_version = 'v1' and old_version = 'v2' then
