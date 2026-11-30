@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { fromSpec, price, toSpec } from '../model';
-import { priceBreakdown } from '../../../lib/pricing';
+import { fromSpec, fromSnapshot, price, toSnapshot, toSpec } from '../model';
+import { priceBreakdown, priceHints, volumeHints } from '../../../lib/pricing';
+import { randomizeDesign, seededRng } from '../../../lib/randomize';
 import { DEFAULT_SET, type KaratId, type MetalId, type RenderSpec, type RenderTooth, type SetOptions, type ToothDesign } from '../../../lib/renderSpec';
 import { parseTenantConfig, type TenantConfig } from '../../../lib/tenant/schema';
 import { buildTenant, type Tenant } from '../../../lib/tenant/tenant';
@@ -169,5 +170,51 @@ describe('builder parity (MAG-210 merge)', () => {
     // 6 × $150 metal + 2 × $50 engraved letters + $200 fee.
     const s = spec(topSix('yellow', '10k'), { inscriptions: [{ text: 'HB', style: 'engraved', font: 'block', enamel: null, teeth: [7, 8] }] });
     checkParity(demo, s, 1200);
+  });
+
+  it('a below-base style prices as an open discount on both builders (MAG-219)', () => {
+    // Open-face at −$60/tooth against Solid at $0: the saving is in the total,
+    // and the hint names it as a saving, not as a charge.
+    const belowBase: TenantConfig = {
+      ...DEMO_CONFIG,
+      pricing: { ...DEMO_CONFIG.pricing, stylePerTooth: { ...DEMO_CONFIG.pricing.stylePerTooth, 'open-face': -60 } },
+    };
+    expect(parseTenantConfig(belowBase).ok).toBe(true);
+    expect(priceHints(belowBase.pricing).style('open-face')).toBe('-$60 / tooth');
+    // 6 × $150 metal + 6 × (−$60) open-face + $200 fee.
+    checkParity(buildTenant('vvslab', belowBase, true), spec(topSix('yellow', '10k', { style: 'open-face' })), 740);
+  });
+
+  it('a seeded roll in budget prices the same as the rolled set (MAG-217)', () => {
+    const keep = toSnapshot(fromSpec(luckey, spec([])));
+    const result = randomizeDesign(luckey, 1500, keep, seededRng(7));
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.total).toBeLessThanOrEqual(1500);
+    const rolled = fromSnapshot(luckey, result.snapshot);
+    expect(price(luckey, rolled).total).toBe(result.total);
+    // The rolled set round-trips through the spec, so the price is real.
+    expect(toSpec(rolled)).toEqual(toSpec(fromSpec(luckey, toSpec(rolled)!)));
+  });
+
+  it('volume hints name the next set-price tier on Luckey (MAG-216)', () => {
+    // 6 teeth of 10K at $115: 6 more teeth reach the 12-teeth set at $1,250
+    // ($104.17/tooth), saving $11/tooth — $66 on the jump, over the $20 bar.
+    const hints = volumeHints(LUCKEY_CONFIG.pricing, setOf(6, 'yellow', '10k'));
+    expect(hints).toEqual([{ key: '10k', label: '10K', more: 6, saving: 11 }]);
+    // A full 12-teeth set is already at the tier: no hint.
+    expect(volumeHints(LUCKEY_CONFIG.pricing, setOf(12, 'yellow', '10k'))).toEqual([]);
+  });
+
+  it('PVD + named extras + a diamond grade round-trip together (MAG-210)', () => {
+    // Six plain top teeth with a pink coat and two decorations, six iced
+    // bottom teeth with lab stones and a grown-VVS grade. The 12 teeth take
+    // the 12-teeth set price ($1,250 covers the metal for all of them).
+    const mixed: RenderTooth[] = [
+      ...topSix('yellow', '10k', { pvd: 'pink', extras: ['starburst', 'nugget'] }),
+      ...Array.from({ length: 6 }, (_, i) => ({ ...tooth('yellow', '10k', { type: 'iced', stone: 'lab', grade: 'grown-vvs' }), index: 16 + i })),
+    ];
+    // $1,250 set + 6 × ($25 + $35) extras + 6 × $250 lab + 6 × $250 grade + $50 fee.
+    checkParity(luckey, spec(mixed), 4660);
   });
 });

@@ -135,6 +135,16 @@ export const extendTrial = (tenantId: string, option: { days: number } | { date:
 
 export type TrialExtension = { at: string; by: string | null; data: { from: string | null; to: string; days?: number; date?: string; restored?: boolean } };
 
+/** A builder-version flip, as the publish functions log it (MAG-212). */
+export type BuilderFlip = { at: string; by: string | null; data: { from: string; to: string; config_version: number } };
+
+export async function latestBuilderFlip(tenantId: string): Promise<BuilderFlip | null> {
+  const [row] = must(
+    await supabase().from('tenant_events').select('created_at,actor,data').eq('tenant_id', tenantId).eq('type', 'builder_flipped').order('created_at', { ascending: false }).limit(1),
+  ) as { created_at: string; actor: string | null; data: BuilderFlip['data'] }[];
+  return row ? { at: row.created_at, by: row.actor, data: row.data } : null;
+}
+
 /** The latest trial extension for a shop, if the trial was ever extended. */
 export async function latestTrialExtension(tenantId: string): Promise<TrialExtension | null> {
   const [row] = must(

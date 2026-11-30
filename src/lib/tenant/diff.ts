@@ -1,5 +1,6 @@
 import { CHARMS, CUTS, DIAMOND_GRADES, GRILLZ_TYPES, INSCRIPTION_STYLES, KARATS, METALS, MOLDS, SETTINGS, STONES, STYLES, TOOTH_EXTRAS } from '../renderSpec.js';
 import { ICED_KEYS, type TenantConfig } from './schema.js';
+import { BUILDER_VERSION_LABEL, builderVersionOf } from './builderVersion.js';
 import { cutPrice, feeLabel, icedOpalPrice, setPriceKeyLabel } from '../pricing.js';
 
 // Plain-language list of what a draft changes compared with the live config,
@@ -58,6 +59,9 @@ export function describeChanges(live: TenantConfig | null, draft: TenantConfig):
   if ((b0.instagram ?? '') !== (b1.instagram ?? '')) add('Brand', `Instagram: ${b0.instagram ? `@${b0.instagram}` : 'none'} → ${b1.instagram ? `@${b1.instagram}` : 'none'}`);
   if ((b0.phone ?? '') !== (b1.phone ?? '')) add('Brand', `Phone: ${b0.phone || 'none'} → ${b1.phone || 'none'}`);
   if (b0.poweredBy !== b1.poweredBy) add('Brand', b1.poweredBy ? '"Powered by VVS Lab" shown' : '"Powered by VVS Lab" hidden');
+
+  // MAG-212: the builder version is a publish-time change worth naming.
+  if (builderVersionOf(live) !== builderVersionOf(draft)) add('Builder', `Builder version: ${BUILDER_VERSION_LABEL[builderVersionOf(live)]} → ${BUILDER_VERSION_LABEL[builderVersionOf(draft)]}`);
 
   for (const list of LISTS) {
     const before = (live.catalog[list.key] ?? []) as string[];

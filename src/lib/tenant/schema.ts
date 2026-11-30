@@ -283,6 +283,10 @@ export const TenantConfigSchema = z
     deposit: DepositSchema,
     leads: z.object({ email: z.array(z.string().email()).max(5), sms: z.array(z.string().max(30)).max(3) }),
     ai: z.object({ monthlyGenerations: z.number().int().min(0).max(100_000) }),
+    // MAG-212: which builder the shop's customers get. Stored configs written
+    // before the flag default to v1 in the transform below — the old builder
+    // stays until the shop (or an admin for them) opts in.
+    builderVersion: z.enum(['v1', 'v2']).optional(),
   })
   .superRefine((config, ctx) => {
     const { catalog, pricing, deposit } = config;
@@ -309,7 +313,7 @@ export const TenantConfigSchema = z
   })
   // Pricing only ever charges for cuts the shop offers: drop entries left over from cuts turned off.
   // The same for named extras and diamond grade tiers.
-  .transform((config) => ({ ...config, pricing: pruneGradePrices(pruneExtraPrices(pruneCutPrices(config.pricing, config.catalog.cuts), config.catalog.extras ?? []), config.catalog.grades ?? []) }));
+  .transform((config) => ({ ...config, builderVersion: config.builderVersion ?? 'v1', pricing: pruneGradePrices(pruneExtraPrices(pruneCutPrices(config.pricing, config.catalog.cuts), config.catalog.extras ?? []), config.catalog.grades ?? []) }));
 
 export type TenantConfig = z.infer<typeof TenantConfigSchema>;
 export type TenantCatalog = TenantConfig['catalog'];

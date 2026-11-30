@@ -5,9 +5,15 @@ import { CreatorShell } from './creator/CreatorShell';
 import { loadable } from '../lib/loadable';
 import { TenantProvider } from '../lib/tenant/context';
 import { inlineTenant, loadTenant, type LoadedTenant } from '../lib/tenant/loadTenant';
+import { builderVersionOf } from '../lib/tenant/builderVersion';
 
-// The shopper's builder: the Grill Creator Lab (creator/). Configurator.tsx stays in the repo, unused.
+// MAG-212: the builder a shop's customers get is per-shop. v2 shops render
+// the Grill Creator Lab (creator/); v1 shops render the old five-step
+// Configurator, which stays in the repo for exactly this. The version lives
+// on the published config, so a draft flip only reaches customers on publish
+// — and a shop previews itself on v2 with ?preview=<draft version> first.
 const CreatorApp = loadable(() => import('./creator/CreatorApp'));
+const OldBuilderApp = loadable(() => import('./Configurator'));
 // The builder's code starts loading with this page, not after the shop's config arrives.
 void CreatorApp.preload();
 
@@ -127,7 +133,7 @@ export default function ShopPage({ slug: slugProp }: { slug?: string } = {}) {
           Draft preview · v{loaded.version} · customers can&apos;t see this yet
         </div>
       )}
-      <CreatorApp fallback={<CreatorShell />} />
+      {builderVersionOf(loaded.config) === 'v1' ? <OldBuilderApp fallback={<CreatorShell />} /> : <CreatorApp fallback={<CreatorShell />} />}
     </TenantProvider>
     </>
   );

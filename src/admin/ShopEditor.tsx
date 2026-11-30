@@ -6,7 +6,8 @@ import { describeChanges } from '../lib/tenant/diff';
 import { CUT_UNITS, FONT_PAIRS, PRICE_DISPLAYS, parseTenantConfig, type ICED_KEYS, type TenantConfig, type TenantPricing } from '../lib/tenant/schema';
 import { cutPrice, feeLabel, icedOpalPrice, metalPerTooth, type CutPrice } from '../lib/pricing';
 import { contrast, usableAccent } from '../lib/tenant/theme';
-import { getTenant, offboardShop, publish, publishAsMember, saveDraft, setStatus, STATUS_LABEL, uploadLogo, extendTrial, latestTrialExtension, type ConfigRow, type TenantRow, type TrialExtension } from './data';
+import { getTenant, offboardShop, publish, publishAsMember, saveDraft, setStatus, STATUS_LABEL, uploadLogo, extendTrial, latestTrialExtension, latestBuilderFlip, type BuilderFlip, type ConfigRow, type TenantRow, type TrialExtension } from './data';
+import { BUILDER_VERSION_LABEL, builderVersionOf, switchBackDeadline, type BuilderVersion } from '../lib/tenant/builderVersion';
 import { adminStatus, ADMIN_STATUS_LABEL, hasCard, trialDisplay } from '../lib/trial';
 import { LeadsPanel } from './LeadsPanel';
 import { TeamPanel } from '../dashboard/TeamPanel';
@@ -297,6 +298,7 @@ export function ShopEditor({ mode = 'admin', slug: slugProp, role = 'admin' }: E
   const [cardReady, setCardReady] = useState(false);
   const [extendDate, setExtendDate] = useState('');
   const [lastExtension, setLastExtension] = useState<TrialExtension | null>(null);
+  const [lastFlip, setLastFlip] = useState<BuilderFlip | null>(null);
   const saving = useRef<Promise<unknown> | null>(null);
 
   const reload = useCallback(async () => {
@@ -317,6 +319,12 @@ export function ShopEditor({ mode = 'admin', slug: slugProp, role = 'admin' }: E
     if (shop || !loaded?.tenant.id) return;
     latestTrialExtension(loaded.tenant.id).then(setLastExtension).catch(() => undefined);
   }, [shop, loaded?.tenant.id]);
+
+  // Who last flipped this shop's builder version, and when (MAG-212).
+  useEffect(() => {
+    if (!loaded?.tenant.id) return;
+    latestBuilderFlip(loaded.tenant.id).then(setLastFlip).catch(() => undefined);
+  }, [loaded?.tenant.id]);
 
   useEffect(() => {
     if (!dirty) return;
@@ -642,6 +650,28 @@ export function ShopEditor({ mode = 'admin', slug: slugProp, role = 'admin' }: E
               )}
             </Section>
           )}
+          <Section title="Builder version" hint="Which builder your customers get. The new builder is the Grill Creator Lab; the old builder is the five-step builder. The flip only reaches customers when you publish — preview the draft first, then publish.">
+            <p>
+              Live now: <strong>{BUILDER_VERSION_LABEL[builderVersionOf(liveConfig)]}</strong>
+              {builderVersionOf(config) !== builderVersionOf(liveConfig) && (
+                <> · draft: <strong>{BUILDER_VERSION_LABEL[builderVersionOf(config)]}</strong> — save &amp; preview, then publish to flip customers over</>
+              )}
+            </p>
+            {lastFlip && (
+              <p className="admin-muted">
+                Last flipped {fmtDate(lastFlip.at)} ({BUILDER_VERSION_LABEL[lastFlip.data.from as BuilderVersion]} → {BUILDER_VERSION_LABEL[lastFlip.data.to as BuilderVersion]}).
+                {lastFlip.data.to === 'v2' && <> You can switch back to the old builder until {fmtDate(switchBackDeadline(lastFlip.at).toISOString())} — after that, only VVS Lab can flip it back.</>}
+              </p>
+            )}
+            <p className="admin-muted">Every flip is logged with who did it and when, and the version it replaced is kept — switching back restores the old builder on the same prices.</p>
+            <div className="admin-actions">
+              {builderVersionOf(config) === 'v1' ? (
+                <button className="admin-button" type="button" disabled={!!busy} onClick={() => update((next) => { next.builderVersion = 'v2'; })}>Switch the draft to the new builder (v2)</button>
+              ) : (
+                <button className="admin-button" type="button" disabled={!!busy} onClick={() => update((next) => { next.builderVersion = 'v1'; })}>Switch the draft back to the old builder (v1)</button>
+              )}
+            </div>
+          </Section>
           <Section title="Brand">
             <div className="admin-grid">
               <label className="admin-field">
