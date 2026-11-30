@@ -19,6 +19,11 @@ type Props = {
   onAiText: (text: string) => void;
   onAiPicture: (file: File | null) => void;
   onAiSend: () => void;
+  /** "Roll a set in your budget": the typed budget, its message, and the roll. */
+  rollBudget: string;
+  rollMsg: string | null;
+  onRollBudget: (value: string) => void;
+  onRoll: () => void;
   onBuild: (id: string) => void;
   onEmpty: () => void;
   onContinue: () => void;
@@ -80,6 +85,32 @@ export const StartPanel = forwardRef<HTMLDivElement, Props>(function StartPanel(
           </button>
         ))}
       </div>
+      <p className="or">or roll a set in your budget</p>
+      <div className="roll">
+        <label className="field">
+          <span className="sr-only">Budget in dollars</span>
+          <input
+            type="text"
+            inputMode="numeric"
+            placeholder="Budget in dollars, e.g. 1500"
+            aria-label="Budget in dollars"
+            value={props.rollBudget}
+            onChange={(event) => props.onRollBudget(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') props.onRoll();
+            }}
+          />
+        </label>
+        <button type="button" className="cta ghost" onClick={props.onRoll}>
+          Roll it
+        </button>
+      </div>
+      {props.rollMsg && (
+        <p className="note" role="status">
+          {props.rollMsg}
+        </p>
+      )}
+      <p className="cnote">Picks a random set from what this shop sells — you can tweak it after.</p>
       <p className="or">or let AI build it</p>
       <Composer
         id="doortext"

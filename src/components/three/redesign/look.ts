@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { KaratId, MetalId, OpalId } from '../../../lib/renderSpec';
+import { PVD_COLORS, type KaratId, type MetalId, type OpalId, type PvdColorId } from '../../../lib/renderSpec';
 
 // Light and materials (a port of docs/redesign/prototype/src/20-three.js, the
 // approved prototype). There are no lamps: everything is lit by four rooms,
@@ -271,13 +271,19 @@ function makeLook(renderer: THREE.WebGLRenderer) {
   // ---------- metal, stones, opal, photo ----------
   const diamondMat = new THREE.MeshStandardMaterial({ color: 0xffffff, metalness: 1, roughness: 0, envMap: sparkleEnv, envMapIntensity: 1.35 });
   const mats = new Map<string, THREE.MeshStandardMaterial>();
-  /** A cap's metal, with its finish cut in, and an open face's cut-away (`mask`). */
-  const matFor = (metal: MetalId, karat: KaratId, finish: Finish, mask: THREE.Texture | null = null) => {
-    const key = `${metal}${karat}${finish}${mask ? mask.uuid : ''}`;
+  /**
+   * A cap's metal, with its finish cut in, and an open face's cut-away (`mask`).
+   * `pvd`: a PVD colour coat (MAG-210) — the coat tints the metal itself, so
+   * the cap reads in the coat's colour, not the metal's. The swatch hex is
+   * sRGB, so `new THREE.Color` converts it to the working space (unlike the
+   * prototype's linear metal colours above). Free, so no price rides on it.
+   */
+  const matFor = (metal: MetalId, karat: KaratId, finish: Finish, mask: THREE.Texture | null = null, pvd: PvdColorId | null = null) => {
+    const key = `${metal}${karat}${finish}${mask ? mask.uuid : ''}${pvd ?? ''}`;
     const known = mats.get(key);
     if (known) return known;
     const m = new THREE.MeshStandardMaterial({
-      color: metalColor(metal, karat),
+      color: pvd ? new THREE.Color(PVD_COLORS.find((c) => c.id === pvd)!.swatch) : metalColor(metal, karat),
       metalness: 1,
       roughness: finish === 'dust' ? 0.2 : finish === 'cut' ? 0.12 : 0.17,
       envMap: metalEnv,

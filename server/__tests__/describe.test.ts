@@ -13,12 +13,13 @@ import { phoneHash, verifyPhoneToken, type TokenVerifier } from '../phoneAuth';
 const plan = (patch: Partial<DescribePlan> = {}): DescribePlan => ({
   teeth: { top: null, bottom: null },
   apply_to: 'all',
-  look: { metal: null, karat: null, type: null, style: null, setting: null, stone: null, opal: null },
+  look: { metal: null, karat: null, type: null, style: null, setting: null, stone: null, opal: null, grade: null, pvd: null },
   front_two_metal: null,
   fangs: null,
   cut: null,
   inscription: null,
   charms: null,
+  extras: null,
   differences: [],
   ...patch,
 });
@@ -366,5 +367,92 @@ describe('the OpenAI call', () => {
     expect(sent[0]).toMatchObject({ model: 'm', reasoning: { effort: 'low' }, text: { format: { type: 'json_schema', strict: true } } });
     expect(sent[1].reasoning).toBeUndefined();
     expect((sent[1].input as { content: { type: string }[] }[])[0].content.map((part) => part.type)).toEqual(['input_text', 'input_image']);
+  });
+});
+
+describe('describe-it learns extras, grades and PVD (MAG-210)', () => {
+  // A shop that sells all three: Luckey's named extras, two grade tiers, and the coat.
+  const rich: TenantConfig = {
+    ...VVSLAB_CONFIG,
+    catalog: { ...VVSLAB_CONFIG.catalog, extras: ['starburst', 'nugget', '3d'], grades: ['grown-vvs', 'natural-vs1'], pvd: true },
+    pricing: {
+      ...VVSLAB_CONFIG.pricing,
+      extraPerTooth: { starburst: 25, nugget: 35, '3d': 30 },
+      gradePerTooth: { 'grown-vvs': 250, 'natural-vs1': 650 },
+    },
+  };
+
+  it('only lists the extras, grades and PVD colours the shop sells', () => {
+    const schema = planSchema(rich.catalog) as {
+      properties: Record<string, { enum?: unknown[]; anyOf?: { items?: { enum?: unknown[] } }[]; properties?: Record<string, { enum?: unknown[] }> }>;
+    };
+    expect(schema.properties.look.properties!.grade.enum).toEqual(['grown-vvs', 'natural-vs1', null]);
+    expect(schema.properties.look.properties!.pvd.enum).toEqual(['pink', 'royal-blue', 'black', 'red', 'light-blue', 'purple', 'green', null]);
+    expect(schema.properties.extras.anyOf![0].items!.enum).toEqual(['3d', 'starburst', 'nugget']);
+    const words = planInstructions(rich.catalog, 'Gold Lab');
+    expect(words).toContain('Tooth decorations');
+    expect(words).toContain('Diamond grades');
+    expect(words).toContain('PVD colour coats');
+    expect(words).toContain('never on iced teeth');
+    // A shop that sells none of them gets nulls, not an empty menu.
+    const bare = planSchema(VVSLAB_CONFIG.catalog) as { properties: Record<string, { type?: unknown; properties?: Record<string, { enum?: unknown[] }> }> };
+    expect(bare.properties.look.properties!.grade.enum).toEqual([null]);
+    expect(bare.properties.look.properties!.pvd.enum).toEqual([null]);
+    expect(bare.properties.extras.type).toBe('null');
+  });
+
+  it('puts named decorations on plain teeth, in catalog order', () => {
+    const built = planToSpec(plan({ extras: ['nugget', 'starburst'] }), sixBySix(), rich)!;
+    expect(built.spec.teeth[0].extras).toEqual(['starburst', 'nugget']);
+    expect(built.differences).toEqual([]);
+    expect(describeCurrent(built.spec)).toContain('starburst');
+  });
+
+  it('drops decorations on iced teeth and says so', () => {
+    const built = planToSpec(plan({ look: look({ type: 'iced', stone: 'lab' }), extras: ['starburst'] }), sixBySix(), rich)!;
+    expect(built.spec.teeth[0].extras).toBeUndefined();
+    expect(built.differences).toContain("Decorations don't go on iced teeth, so they came off.");
+  });
+
+  it('keeps only the decorations the shop sells', () => {
+    // A cross is a decoration in the platform catalog, but this shop doesn't sell it.
+    const built = planToSpec(plan({ extras: ['cross', 'starburst'] }), sixBySix(), rich)!;
+    expect(built.spec.teeth[0].extras).toEqual(['starburst']);
+  });
+
+  it('puts a diamond grade on iced teeth, only the tiers for the stone', () => {
+    const iced = sixBySix({ type: 'iced', stone: 'lab' });
+    const built = planToSpec(plan({ look: look({ grade: 'grown-vvs' }) }), iced, rich)!;
+    expect(built.spec.teeth[0].grade).toBe('grown-vvs');
+    expect(describeCurrent(built.spec)).toContain('grown-vvs');
+    // Asking for a grade means iced teeth, even when the current set is plain.
+    const fromPlain = planToSpec(plan({ look: look({ stone: 'lab', grade: 'grown-vvs' }) }), sixBySix(), rich)!;
+    expect(fromPlain.spec.teeth[0].type).toBe('iced');
+    expect(fromPlain.spec.teeth[0].grade).toBe('grown-vvs');
+    // Moissanite takes no grade: asking for one still ices the teeth (a
+    // grade means iced), but the grade itself comes off, and says so.
+    const moissanite = planToSpec(plan({ look: look({ grade: 'grown-vvs' }) }), sixBySix({ type: 'iced', stone: 'moissanite' }), rich)!;
+    expect(moissanite.spec.teeth[0].grade).toBeUndefined();
+    expect(moissanite.differences.some((text) => text.includes("doesn't go with moissanite"))).toBe(true);
+    const plain = planToSpec(plan({ look: look({ grade: 'grown-vvs' }) }), sixBySix(), rich)!;
+    expect(plain.spec.teeth[0].type).toBe('iced');
+    expect(plain.spec.teeth[0].grade).toBeUndefined();
+    expect(plain.differences.some((text) => text.includes("doesn't go with moissanite"))).toBe(true);
+  });
+
+  it('puts a PVD coat on plain teeth only', () => {
+    const built = planToSpec(plan({ look: look({ pvd: 'pink' }) }), sixBySix(), rich)!;
+    expect(built.spec.teeth[0].pvd).toBe('pink');
+    expect(describeCurrent(built.spec)).toContain('pink');
+    const iced = planToSpec(plan({ look: look({ type: 'iced', pvd: 'pink' }) }), sixBySix(), rich)!;
+    expect(iced.spec.teeth[0].pvd).toBeUndefined();
+    expect(iced.differences).toContain('A PVD coat only goes on plain teeth, so it came off.');
+  });
+
+  it('keeps extras, grades and PVD when the set changes size', () => {
+    const current = sixBySix({ pvd: 'black', extras: ['starburst'] });
+    const built = planToSpec(plan({ teeth: { top: 8, bottom: 8 } }), current, rich)!;
+    expect(built.spec.teeth).toHaveLength(16);
+    expect(built.spec.teeth.every((tooth) => tooth.pvd === 'black' && tooth.extras?.includes('starburst'))).toBe(true);
   });
 });

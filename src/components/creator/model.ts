@@ -5,6 +5,7 @@
 // Tooth numbering is the app's: 0–15 upper, 16–31 lower, the wearer's left first; 7 and 8 are the
 // upper centrals, 5 and 10 the upper canines (the same numbering the lab used).
 import {
+  DIAMOND_GRADES,
   FANG_TEETH,
   ICED_FINISHES,
   INSCRIPTION_CHARS,
@@ -15,19 +16,26 @@ import {
   KARATS,
   METALS,
   OPALS,
+  PVD_COLORS,
   SETTINGS,
   STONES,
   STYLES,
+  TOOTH_EXTRAS,
+  gradePairsWithStone,
   isGold,
   label,
+  sortExtras,
   type Charm,
   type CharmId,
   type CutId,
   type EnamelId,
+  type ExtraId,
+  type GradeId,
   type Inscription,
   type InscriptionFontId,
   type InscriptionStyleId,
   type MoldId,
+  type PvdColorId,
   type RenderSpec,
   type SetOptions,
   type ToothDesign,
@@ -237,7 +245,13 @@ export type Choice =
   | { g: 'photo' }
   | { g: 'opal'; k: NonNullable<ToothDesign['opal']> }
   | { g: 'setting'; k: ToothDesign['setting'] | 'none' }
-  | { g: 'stone'; k: ToothDesign['stone'] };
+  | { g: 'stone'; k: ToothDesign['stone'] }
+  /** A named tooth decoration, toggled on/off (MAG-210): per-tooth, plain teeth only — never on iced. */
+  | { g: 'extra'; k: ExtraId }
+  /** A PVD colour coat, or 'none' to take it off (MAG-210): plain teeth only, free on any metal. */
+  | { g: 'pvd'; k: PvdColorId | 'none' }
+  /** A diamond grade tier, or 'none' for the stone's standard quality (MAG-210): iced teeth only, and only the tiers for the tooth's stone. */
+  | { g: 'grade'; k: GradeId | 'none' };
 
 /** A tooth after a choice, following the lab's rules (stones keep a solid, open or opal frame; a finish ends photo). */
 export function chosen(t: ToothDesign, c: Choice): ToothDesign {
@@ -251,18 +265,53 @@ export function chosen(t: ToothDesign, c: Choice): ToothDesign {
   if (c.g === 'photo') {
     x.type = 'photo';
     x.style = 'solid';
+    // A coat would hide the picture: the parse boundary strips it too.
+    delete x.pvd;
   }
   if (c.g === 'opal') x.opal = c.k;
   if (c.g === 'setting') {
-    if (c.k === 'none') x.type = 'plain';
-    else {
+    if (c.k === 'none') {
+      x.type = 'plain';
+      delete x.grade;
+    } else {
       x.type = 'iced';
       x.setting = c.k;
       // Stones keep a frame that takes them (open face, opals); any other finish becomes solid.
       if (!ICED_FINISHES.includes(x.style)) x.style = 'solid';
+      // Iced teeth take no named extras and no coat (MAG-204 review): the
+      // face is covered edge to edge. The engine ignores them and the parse
+      // boundary strips them; dropping them here keeps the design honest.
+      delete x.extras;
+      delete x.pvd;
     }
   }
-  if (c.g === 'stone') x.stone = c.k;
+  if (c.g === 'stone') {
+    x.stone = c.k;
+    // A grade pairs with one stone: changing the stone drops a grade that no longer pairs with it.
+    if (x.grade && !gradePairsWithStone(x.grade, x.stone)) delete x.grade;
+  }
+  if (c.g === 'extra') {
+    // Plain teeth only: on an iced tooth the choice does nothing (the picker hides extras there too).
+    if (x.type !== 'iced') {
+      const on = (x.extras ?? []).includes(c.k);
+      x.extras = sortExtras(on ? (x.extras ?? []).filter((id) => id !== c.k) : [...(x.extras ?? []), c.k]);
+      if (!x.extras.length) delete x.extras;
+    }
+  }
+  if (c.g === 'pvd') {
+    // Plain teeth only, and free: on any other tooth the choice does nothing.
+    if (x.type === 'plain') {
+      if (c.k === 'none') delete x.pvd;
+      else x.pvd = c.k;
+    }
+  }
+  if (c.g === 'grade') {
+    // Iced teeth only, and only the tiers for the tooth's stone.
+    if (x.type === 'iced' && (c.k === 'none' || gradePairsWithStone(c.k, x.stone))) {
+      if (c.k === 'none') delete x.grade;
+      else x.grade = c.k;
+    }
+  }
   return x;
 }
 
@@ -455,10 +504,12 @@ export const metalWords = (t: ToothDesign) => `${isGold(t.metal) ? `${label(KARA
 export function finishWords(t: ToothDesign) {
   if (t.type === 'iced') {
     const frame = t.style === 'open-face' ? ' open face' : t.style === 'opals' ? ` with ${label(OPALS, t.opal ?? 'white').toLowerCase()} opal centre` : '';
-    return `iced${frame} · ${label(SETTINGS, t.setting).toLowerCase()} · ${label(STONES, t.stone).toLowerCase()}`;
+    const grade = t.grade ? ` · ${label(DIAMOND_GRADES, t.grade).toLowerCase()}` : '';
+    return `iced${frame} · ${label(SETTINGS, t.setting).toLowerCase()} · ${label(STONES, t.stone).toLowerCase()}${grade}`;
   }
   if (t.type === 'photo') return 'photo';
-  return t.style === 'opals' ? `${label(OPALS, t.opal ?? 'white').toLowerCase()} opals` : label(STYLES, t.style).toLowerCase();
+  const coat = t.pvd ? ` · ${label(PVD_COLORS, t.pvd).toLowerCase()} PVD` : '';
+  return `${t.style === 'opals' ? `${label(OPALS, t.opal ?? 'white').toLowerCase()} opals` : label(STYLES, t.style).toLowerCase()}${coat}`;
 }
 function same<T>(d: Design, f: (t: ToothDesign) => T): T | null {
   const v = d.teeth.length ? f(d.designs[d.teeth[0]]) : null;
@@ -470,6 +521,12 @@ export function summary(d: Design) {
   if (!d.teeth.length) return 'No teeth yet';
   let s = `${setLabel(d)} · ${same(d, metalWords) ?? 'mixed metals'} · ${same(d, finishWords) ?? 'mixed finishes'}`;
   if (setOptions(d).fangs) s += ' · fangs';
+  // Named tooth decorations, per decoration (a decoration on every tooth reads once).
+  const extras = new Map<string, number>();
+  d.teeth.forEach((k) => (d.designs[k].extras ?? []).forEach((id) => extras.set(id, (extras.get(id) ?? 0) + 1)));
+  extras.forEach((count, id) => {
+    s += ` · ${label(TOOTH_EXTRAS, id).toLowerCase()}${count > 1 ? ` ×${count}` : ''}`;
+  });
   inscriptionsOf(d).forEach((ins) => {
     s += ` · "${ins.text}"`;
   });
@@ -490,9 +547,17 @@ export function partValue(d: Design, part: PartId, picks: readonly number[] = []
   };
   if (part === 'metal') return val(metalWords, 'metals').replace(/^./, (x) => x.toUpperCase());
   if (part === 'finish') return val((t) => (t.type === 'photo' ? 'Photo' : label(STYLES, t.style)), 'finishes');
-  if (part === 'stones') return val((t) => (t.type === 'iced' ? `${label(SETTINGS, t.setting)}, ${label(STONES, t.stone).toLowerCase()}` : 'None'), 'settings');
+  if (part === 'stones') {
+    const base = val((t) => (t.type === 'iced' ? `${label(SETTINGS, t.setting)}, ${label(STONES, t.stone).toLowerCase()}` : 'None'), 'settings');
+    const grade = same(d, (t) => (t.type === 'iced' && t.grade ? label(DIAMOND_GRADES, t.grade) : null));
+    return grade ? `${base} · ${grade}` : base;
+  }
   const e: string[] = [];
   if (setOptions(d).fangs) e.push('Fangs');
+  // Named tooth decorations, per decoration (their own option, not charms).
+  const extras = new Map<string, number>();
+  d.teeth.forEach((k) => (d.designs[k].extras ?? []).forEach((id) => extras.set(id, (extras.get(id) ?? 0) + 1)));
+  extras.forEach((count, id) => e.push(`${label(TOOTH_EXTRAS, id)}${count > 1 ? ` ×${count}` : ''}`));
   inscriptionsOf(d).forEach((ins) => e.push(`"${ins.text}"`));
   const c = charmList(d).length;
   if (c) e.push(`${c} ${c === 1 ? 'charm' : 'charms'}`);

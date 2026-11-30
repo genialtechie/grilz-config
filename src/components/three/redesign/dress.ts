@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { DEFAULT_TOOTH, type CharmId, type KaratId, type MetalId, type OpalId, type SettingId, type StyleId } from '../../../lib/renderSpec';
+import { DEFAULT_TOOTH, type CharmId, type KaratId, type MetalId, type OpalId, type PvdColorId, type SettingId, type StyleId } from '../../../lib/renderSpec';
 import type { ToothCustomization } from '../../../lib/types';
 import { buildCharm } from './charms';
 import type { Finish, Look } from './look';
@@ -24,6 +24,8 @@ export type ToothLook = {
   /** The finish on a plain cap; 'open' on any cap (an iced open face is a frame of stones); 'opal' on a plain or iced cap. */
   style: Finish | 'open' | 'opal';
   opal: OpalId;
+  /** A PVD colour coat on a plain cap (MAG-210): the cap is coated in this colour, free. Null = bare metal. */
+  pvd: PvdColorId | null;
   setting: SettingId;
   fang: boolean;
   cut: 'deep' | 'permanent';
@@ -50,6 +52,9 @@ export function toothLook(customization: ToothCustomization | undefined): ToothL
     type,
     style: customization.style ? STYLE[customization.style] : 'solid',
     opal: customization.opal ?? 'white',
+    // A coat only lives on a plain tooth (toothCustomization already keeps it
+    // off iced and photo teeth), and the cap is coated in it (look.ts).
+    pvd: customization.pvd ?? null,
     setting: customization.setting ?? 'honeycomb',
     fang: Boolean(customization.fang),
     cut: customization.cut === 'permanent' ? 'permanent' : 'deep',
@@ -98,7 +103,7 @@ export function dressTooth(slot: ToothSlot, look: Look, t: ToothLook | null): bo
     return true;
   }
   const { def, rise } = capShape(slot, t);
-  const key = [def.join('_'), rise, t.metal, t.karat, t.type, t.style, t.opal, t.setting, t.charm ?? ''].join('|');
+  const key = [def.join('_'), rise, t.metal, t.karat, t.type, t.style, t.opal, t.pvd ?? '', t.setting, t.charm ?? ''].join('|');
   if (slot.key === key) return false;
   slot.key = key;
   clearDeco(slot);
@@ -123,7 +128,7 @@ export function dressTooth(slot: ToothSlot, look: Look, t: ToothLook | null): bo
     return x;
   };
   const finish: Finish = plain && (t.style === 'cut' || t.style === 'dust' || t.style === 'engr') ? t.style : 'solid';
-  cap.material = look.matFor(t.metal, t.karat, finish, open ? maskTex(def, rise) : null);
+  cap.material = look.matFor(t.metal, t.karat, finish, open ? maskTex(def, rise) : null, t.pvd);
   // Kept, to put back after the tooth has shown as picked.
   cap.userData.dressed = cap.material;
   if (open) mesh(rimGeo(def, rise, WIN, 0.15), gold);

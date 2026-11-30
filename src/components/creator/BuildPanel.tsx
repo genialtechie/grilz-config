@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
-import { CUTS, ENAMELS, ICED_FINISHES, INSCRIPTION_FONTS, INSCRIPTION_MAX, INSCRIPTION_PER_TOOTH, METALS, OPALS, SETTINGS, STYLES, isGold, type CharmId, type EnamelId, type InscriptionFontId, type ToothDesign } from '../../lib/renderSpec';
-import { charmPrice } from '../../lib/pricing';
+import { CUTS, ENAMELS, ICED_FINISHES, INSCRIPTION_FONTS, INSCRIPTION_MAX, INSCRIPTION_PER_TOOTH, KARATS, METALS, OPALS, PVD_COLORS, SETTINGS, STYLES, gradesForStone, isGold, label, type CharmId, type EnamelId, type InscriptionFontId, type ToothDesign } from '../../lib/renderSpec';
+import { charmPrice, extraPrice, feeLabel, gradePrice, priceHints, type VolumeHint } from '../../lib/pricing';
 import { SetPicture } from './SetPicture';
 import {
   PARTS,
@@ -91,6 +91,8 @@ type Props = {
   inspo: string | null;
   showPrices: boolean;
   totalText: string;
+  /** Live set-price hints for this set ("4 more 14K teeth → −$50/tooth", MAG-216). */
+  volumeHints: VolumeHint[];
   grab: ReactNode;
   onHeadPointerDown?: (event: React.PointerEvent) => void;
   act: (a: BuildAct) => void;
@@ -154,7 +156,7 @@ function Preview({ d, part }: { d: Design; part: PartId }) {
     if (st.length === 1 && st[0].type !== 'iced') return <span className="dash">None</span>;
     return <Stack items={st.map((t) => (t.type === 'iced' ? <Img src={imageOf(SETTINGS, t.setting)} /> : <span className="dash">None</span>))} />;
   }
-  const n = (setOptions(d).fangs ? 1 : 0) + (inscriptionsOf(d).length ? 1 : 0) + (charmList(d).length ? 1 : 0) + (d.cut === 'permanent' ? 1 : 0) + (d.idea.trim() ? 1 : 0);
+  const n = (setOptions(d).fangs ? 1 : 0) + (inscriptionsOf(d).length ? 1 : 0) + (charmList(d).length ? 1 : 0) + (d.cut === 'permanent' ? 1 : 0) + (d.idea.trim() ? 1 : 0) + (d.teeth.some((k) => d.designs[k].extras?.length) ? 1 : 0);
   return <span className="dash">{n ? `+${n}` : '—'}</span>;
 }
 
@@ -349,6 +351,8 @@ export function PartBody(props: Props) {
   }
   if (part === 'metal') {
     const gold = isGold(cc.metal);
+    // The per-tooth hint carries the set price and the colour surcharge (white/rose gold +$40), so the card never reads "$115 / tooth" while the 6/6 set costs $1,250.
+    const metalHint = showPrices ? priceHints(config.pricing).metal(cc.metal, cc.karat) : undefined;
     return (
       <>
         <div className="tiles">
@@ -373,6 +377,12 @@ export function PartBody(props: Props) {
             </div>
             {!gold && <p className="locked">Karats are for gold. {METALS.find((m) => m.id === cc.metal)?.label} comes in one grade.</p>}
           </>
+        )}
+        {metalHint && (
+          <p className="note">
+            {label(METALS, cc.metal)}
+            {gold ? ` ${label(KARATS, cc.karat)}` : ''}: {metalHint} — a set price or a colour surcharge is already in that number.
+          </p>
         )}
       </>
     );
@@ -442,6 +452,39 @@ export function PartBody(props: Props) {
             )}
           </>
         )}
+        {catalog.pvd && (
+          <>
+            <p className="lab">PVD colour coat</p>
+            {cc.type === 'plain' ? (
+              <>
+                <div className="chips" role="group" aria-label="PVD colour coat">
+                  <Chip label="None" on={!cc.pvd} onClick={() => choose({ g: 'pvd', k: 'none' })} />
+                  {PVD_COLORS.map((c) => (
+                    <Chip
+                      key={c.id}
+                      label={
+                        <>
+                          <i className="dot" style={{ background: c.swatch }} />
+                          {c.label}
+                        </>
+                      }
+                      on={cc.pvd === c.id}
+                      onClick={() => choose({ g: 'pvd', k: c.id })}
+                    />
+                  ))}
+                </div>
+                <p className="note">Free on any metal — the coat tints the metal, it never changes the price.</p>
+              </>
+            ) : (
+              <p className="locked">PVD coats plain teeth. Iced teeth are covered in stones, and a coat would hide a photo.</p>
+            )}
+          </>
+        )}
+        {cc.type === 'plain' && (config.pricing.stylePerTooth[cc.style] ?? 0) < (config.pricing.stylePerTooth['solid'] ?? 0) && (
+          <p className="note">
+            {label(STYLES, cc.style)} is {money((config.pricing.stylePerTooth['solid'] ?? 0) - (config.pricing.stylePerTooth[cc.style] ?? 0))} less a tooth than Solid — that saving is already in your total, not a charge.
+          </p>
+        )}
       </>
     );
   }
@@ -462,6 +505,20 @@ export function PartBody(props: Props) {
             <Chip key={s.id} label={s.label} on={on && cc.stone === s.id} em={on ? (cc.stone === s.id ? s.detail : cost({ g: 'stone', k: s.id })) : ''} disabled={!on} onClick={() => choose({ g: 'stone', k: s.id })} />
           ))}
         </div>
+        {on && gradesForStone(cc.stone).some((g) => catalog.grades.some((o) => o.id === g.id)) && (
+          <>
+            <p className="lab">Diamond grade</p>
+            <div className="chips" role="group" aria-label="Diamond grade">
+              <Chip label="None" on={!cc.grade} onClick={() => choose({ g: 'grade', k: 'none' })} />
+              {gradesForStone(cc.stone)
+                .filter((g) => catalog.grades.some((o) => o.id === g.id))
+                .map((g) => (
+                  <Chip key={g.id} label={g.label} on={cc.grade === g.id} em={showPrices ? priceHints(config.pricing).extra(gradePrice(config.pricing, g.id), true) : ''} onClick={() => choose({ g: 'grade', k: g.id })} />
+                ))}
+            </div>
+            <p className="note">Per tooth, on top of the stone price. Only the tiers for this stone are shown: Grown VVS goes with lab diamonds, the Natural tiers with natural diamonds.</p>
+          </>
+        )}
         {!on && <p className="locked">Pick a setting first.</p>}
       </>
     );
@@ -497,6 +554,31 @@ export function PartBody(props: Props) {
   const charmTargets = pk.length ? pk : [];
   return (
     <>
+      {catalog.extras.length > 0 && (
+        <>
+          <p className="lab">Tooth decorations — designs cut into the tooth itself</p>
+          {targets.every((k) => d.designs[k].type === 'iced') ? (
+            <p className="locked">Iced teeth are covered edge to edge in stones, so there is nowhere to put a decoration.</p>
+          ) : (
+            <>
+              <div className="chips" role="group" aria-label="Tooth decorations">
+                {catalog.extras.map((extra) => (
+                  <Chip
+                    key={extra.id}
+                    label={extra.label}
+                    on={targets.every((k) => d.designs[k].type !== 'iced' && (d.designs[k].extras ?? []).includes(extra.id))}
+                    em={showPrices ? priceHints(hints).extra(extraPrice(hints, extra.id), true) : ''}
+                    onClick={() => choose({ g: 'extra', k: extra.id })}
+                  />
+                ))}
+              </div>
+              <p className="note">
+                Per tooth, on the teeth you picked{whole ? ' (the whole set)' : ''}. These are cut into the metal — not the one-of-one charms below, which are separate pieces built onto the tooth.
+              </p>
+            </>
+          )}
+        </>
+      )}
       {catalog.fangs && (
         <XRow title="Fangs" sub={set.fangs ? 'On the upper canines' : price(hints.extras.fangs) || 'On the upper canines'} on={d.fangs} onToggle={() => act({ type: 'fangs' })} />
       )}
@@ -508,6 +590,7 @@ export function PartBody(props: Props) {
           onToggle={() => act({ type: 'perm' })}
         />
       )}
+      {permOffered && d.cut !== 'permanent' && priceHints(hints).cut('deep') === 'Included' && <p className="note">Deep cut is free — the fit your set has now.</p>}
       {insStyles.length > 0 && (
         <XRow
           title="Initials or a name"
@@ -613,6 +696,16 @@ export function BuildPanel(props: Props) {
         <PartBody {...props} />
       </div>
       <div className="tfoot col">
+        {props.volumeHints.map((hint) => (
+          <p key={hint.key} className="note">
+            {hint.more} more {hint.label} {hint.more === 1 ? 'tooth' : 'teeth'} → −${hint.saving}/tooth
+          </p>
+        ))}
+        {props.showPrices && (
+          <p className="note">
+            Includes {feeLabel(props.shop.config.pricing)} {money(props.shop.config.pricing.base)}
+          </p>
+        )}
         <div className="btns">
           <button type="button" className="cta ghost second" onClick={() => act({ type: 'back' })}>
             Back

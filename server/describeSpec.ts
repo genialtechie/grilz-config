@@ -2,7 +2,11 @@ import { defaultSet, defaultTooth, shopCatalog } from '../src/lib/tenant/catalog
 import type { TenantConfig } from '../src/lib/tenant/schema.js';
 import { nearestOffered, offered } from '../src/lib/pricing.js';
 import {
+  DIAMOND_GRADES,
   FANG_TEETH,
+  PVD_COLORS,
+  TOOTH_EXTRAS,
+  gradePairsWithStone,
   groupTeeth,
   ICED_FINISHES,
   INSCRIPTION_CHARS,
@@ -17,8 +21,11 @@ import {
   STYLES,
   type Charm,
   type CharmId,
+  type ExtraId,
+  type GradeId,
   type Inscription,
   type KaratId,
+  type PvdColorId,
   type RenderSpec,
   type RenderTooth,
   type StoneId,
@@ -44,6 +51,10 @@ export type DescribePlan = {
     setting: string | null;
     stone: string | null;
     opal: string | null;
+    /** A diamond grade tier on iced teeth (MAG-210). Null keeps the current one. */
+    grade: string | null;
+    /** A PVD colour coat on plain teeth (MAG-210). Null keeps the current one. */
+    pvd: string | null;
   };
   /** Two-tone: the front two teeth in another metal. */
   front_two_metal: string | null;
@@ -52,6 +63,12 @@ export type DescribePlan = {
   inscription: { text: string; style: string; font: string } | null;
   /** One-of-one charms, each on a named front tooth. Null keeps the current ones; [] takes them all off. */
   charms: { charm: string; tooth: string }[] | null;
+  /**
+   * Named tooth decorations (MAG-210): designs cut into plain teeth — the
+   * shop's own option, separate from charms. Null keeps the current ones;
+   * [] takes them all off. Never on iced teeth.
+   */
+  extras: string[] | null;
   /** Plain words: each thing asked for that isn't sold here, and what was built instead. */
   differences: string[];
 };
@@ -114,17 +131,25 @@ export function planSchema(catalog: Catalog) {
         ],
       }
     : { type: 'null' };
+  const extras = shop.extras.length
+    ? {
+        anyOf: [
+          { type: 'array', maxItems: TOOTH_EXTRAS.length, uniqueItems: true, items: { type: 'string', enum: ids(shop.extras) } },
+          { type: 'null' },
+        ],
+      }
+    : { type: 'null' };
   return {
     type: 'object',
     additionalProperties: false,
-    required: ['teeth', 'apply_to', 'look', 'front_two_metal', 'fangs', 'cut', 'inscription', 'charms', 'differences'],
+    required: ['teeth', 'apply_to', 'look', 'front_two_metal', 'fangs', 'cut', 'inscription', 'charms', 'extras', 'differences'],
     properties: {
       teeth: { type: 'object', additionalProperties: false, required: ['top', 'bottom'], properties: { top: count, bottom: count } },
       apply_to: { type: 'string', enum: ['all', 'front_two', 'front_six'] },
       look: {
         type: 'object',
         additionalProperties: false,
-        required: ['metal', 'karat', 'type', 'style', 'setting', 'stone', 'opal'],
+        required: ['metal', 'karat', 'type', 'style', 'setting', 'stone', 'opal', 'grade', 'pvd'],
         properties: {
           metal: enumOrNull(ids(shop.metals)),
           karat: enumOrNull(ids(shop.karats)),
@@ -133,6 +158,8 @@ export function planSchema(catalog: Catalog) {
           setting: enumOrNull(ids(shop.settings)),
           stone: enumOrNull(ids(shop.stones)),
           opal: enumOrNull(shop.styles.some((style) => style.id === 'opals') ? ids(OPALS) : []),
+          grade: enumOrNull(ids(shop.grades)),
+          pvd: enumOrNull(shop.pvd ? ids(PVD_COLORS) : []),
         },
       },
       front_two_metal: enumOrNull(ids(shop.metals)),
@@ -140,6 +167,7 @@ export function planSchema(catalog: Catalog) {
       cut: enumOrNull(ids(shop.cuts)),
       inscription,
       charms,
+      extras,
       differences: { type: 'array', maxItems: 4, items: { type: 'string', maxLength: 160 } },
     },
   };
@@ -170,6 +198,9 @@ export function planInstructions(catalog: Catalog, shopName: string): string {
     `Fangs: ${catalog.fangs ? 'sold (extended caps on the upper canines)' : 'not sold'}`,
     shop.inscriptionStyles.length ? `${optionLines('Letters', shop.inscriptionStyles)}\nFonts: block, script. Up to ${INSCRIPTION_MAX} letters, numbers or & $ # ! . ' -` : 'Letters: not sold',
     shop.charms.length ? `${optionLines('Charms (one-of-one pieces built onto one tooth each, quoted by the shop)', shop.charms)}\nCharm teeth: ${Object.keys(CHARM_TEETH).join(', ')}` : 'Charms: not sold',
+    shop.extras.length ? optionLines('Tooth decorations (named extras, cut into plain teeth — separate from charms)', shop.extras) : 'Tooth decorations: not sold',
+    shop.grades.length ? optionLines('Diamond grades (iced teeth only, per tooth on top of the stone)', shop.grades) : 'Diamond grades: not sold',
+    shop.pvd ? optionLines('PVD colour coats (free, on plain teeth only)', PVD_COLORS) : 'PVD colour coat: not sold',
     '',
     'Rules:',
     '- teeth.top and teeth.bottom: how many teeth are covered on each row (0 to 16), counted from the middle out. "6 x 6" or "6 on 6" is 6 top and 6 bottom; a "full set" is 16 and 16; "8 top" leaves the bottom as it is (null). Null keeps the current count.',
@@ -181,6 +212,13 @@ export function planInstructions(catalog: Catalog, shopName: string): string {
     shop.charms.length
       ? '- charms: only when they ask for charms, symbols on the teeth or a one-of-one piece. One charm a tooth, on the tooth named (left and right are the wearer\'s own). Null keeps the current charms; an empty list takes them off. Never a brand logo, team badge, character or anything copied: pick the closest plain charm and say so in differences.'
       : '',
+    shop.extras.length
+      ? '- extras: named decorations cut into plain teeth only — never on iced teeth (the face is covered in stones). Null keeps the current decorations; an empty list takes them off. They are not charms: charms are separate one-of-one pieces built onto a tooth.'
+      : '',
+    shop.grades.length
+      ? '- grade: the diamond grade on iced teeth, only the tiers for the tooth\'s stone (Grown VVS with lab diamonds, the Natural tiers with natural diamonds; moissanite takes none). Asking for a grade means iced teeth. Null keeps the current grade.'
+      : '',
+    shop.pvd ? '- pvd: a free colour coat on plain teeth only — never on iced teeth (covered in stones) or photo teeth (it would hide the picture). Null keeps the current coat.' : '',
     `- Anything they ask for that is not in the catalogue (other stones like rubies or coloured stones, black gold, titanium, karats not listed, chains, ${shop.charms.length ? 'logos' : 'charms'}, enamel...): pick the closest option that is, and add one short plain sentence to differences saying what is different, like "No rubies here, so moissanite, the closest match." Do not mention ids.`,
     '- With a picture: describe what you see in it using the catalogue (metal colour, iced or plain, how many teeth). If the picture is not grillz, keep everything (all null) and say so in differences.',
     '- If the request is not about grillz, keep everything (all null) and add "This builds grillz only." to differences.',
@@ -195,8 +233,8 @@ export function describeCurrent(current: RenderSpec | null): string {
   if (!current) return 'Current design: none yet (a new build).';
   const top = current.teeth.filter((tooth) => tooth.index < 16).length;
   const looks = groupTeeth(current.teeth).map((group) => {
-    const { metal, karat, type, style, setting, stone, opal } = group[0];
-    return `${group.length} teeth: ${JSON.stringify({ metal, karat, type, style, setting, stone, ...(opal ? { opal } : {}) })}`;
+    const { metal, karat, type, style, setting, stone, opal, grade, pvd, extras } = group[0];
+    return `${group.length} teeth: ${JSON.stringify({ metal, karat, type, style, setting, stone, ...(opal ? { opal } : {}), ...(grade ? { grade } : {}), ...(pvd ? { pvd } : {}), ...(extras?.length ? { extras } : {}) })}`;
   });
   const letters = current.inscriptions.map((inscription) => `letters "${inscription.text}" (${inscription.style}, ${inscription.font})`);
   const toothKey = (index: number) => Object.keys(CHARM_TEETH).find((key) => CHARM_TEETH[key] === index) ?? `tooth ${index}`;
@@ -241,6 +279,25 @@ function fitTooth(tooth: ToothDesign, config: TenantConfig, notes: Set<string>):
   if (!catalog.types.includes(next.type)) next.type = fallback.type;
   if (!catalog.settings.includes(next.setting)) next.setting = fallback.setting;
   if (!catalog.stones.includes(next.stone)) next.stone = fallback.stone;
+  // Named decorations live on plain teeth only (MAG-204 review): the face of
+  // an iced tooth is covered edge to edge, so there is nowhere to put one.
+  // Only ones the shop sells survive, in catalog order.
+  if (next.extras?.length) {
+    const kept = next.extras.filter((id) => (catalog.extras ?? []).includes(id));
+    if (next.type === 'iced' && kept.length) notes.add('Decorations don\'t go on iced teeth, so they came off.');
+    next.extras = next.type === 'iced' ? undefined : kept;
+    if (!next.extras?.length) delete next.extras;
+  }
+  // A diamond grade pairs with one stone, on iced teeth only (MAG-215).
+  if (next.grade && !(next.type === 'iced' && (catalog.grades ?? []).includes(next.grade) && gradePairsWithStone(next.grade, next.stone))) {
+    notes.add(next.type === 'iced' ? `${label(DIAMOND_GRADES, next.grade)} doesn't go with ${label(STONES, next.stone).toLowerCase()} here, so it came off.` : 'Diamond grades only go on iced teeth, so it came off.');
+    delete next.grade;
+  }
+  // A PVD coat tints plain metal only (MAG-214), and only where the shop offers it.
+  if (next.pvd && !(next.type === 'plain' && catalog.pvd)) {
+    if (next.type !== 'plain') notes.add('A PVD coat only goes on plain teeth, so it came off.');
+    delete next.pvd;
+  }
   if (next.type === 'iced') {
     // Stones cover the face: only solid, or a border of stones (open face, an opal centre) when the shop sells it.
     if (!(next.style === 'solid' || icedFinishes(catalog).includes(next.style))) next.style = 'solid';
@@ -335,8 +392,17 @@ export function planToSpec(raw: unknown, current: RenderSpec | null, config: Ten
   if (has(catalog.settings, look.setting)) patch.setting = look.setting as ToothDesign['setting'];
   if (has(catalog.stones, look.stone)) patch.stone = look.stone as ToothDesign['stone'];
   if (has(OPALS.map((opal) => opal.id), look.opal)) patch.opal = look.opal as ToothDesign['opal'];
+  if (has(catalog.grades ?? [], look.grade)) patch.grade = look.grade as GradeId;
+  if (catalog.pvd && has(PVD_COLORS.map((color) => color.id), look.pvd)) patch.pvd = look.pvd as PvdColorId;
+  // Named decorations, as asked (fitTooth keeps only the ones the shop sells,
+  // and only on plain teeth). Null keeps the current ones; [] takes them off.
+  const askedExtras = Array.isArray(plan.extras) ? plan.extras.filter((id): id is ExtraId => has(catalog.extras ?? [], id)) : null;
+  if (askedExtras !== null) patch.extras = askedExtras;
   // Choosing a plain-metal finish on an iced set means plain metal.
   if (patch.style && !['solid', 'open-face'].includes(patch.style) && !patch.type) patch.type = 'plain';
+  // Asking for a diamond grade means iced teeth (fitTooth drops it again
+  // when the stone takes no grade — moissanite — and says so).
+  if (patch.grade && !patch.type) patch.type = 'iced';
   if (patch.opal && !patch.style) patch.style = 'opals';
   if (patch.type === 'iced' && patch.style && patch.style !== 'solid' && !icedFinishes(catalog).includes(patch.style)) {
     notes.add(`With stones set, the ${label(STYLES, patch.style).toLowerCase()} finish doesn't apply.`);
@@ -425,8 +491,8 @@ export function planToSpec(raw: unknown, current: RenderSpec | null, config: Ten
 }
 
 const stripIndex = (tooth: ToothDesign & { index?: number }): ToothDesign => {
-  const { metal, karat, type, style, setting, stone, opal } = tooth;
-  return { metal, karat, type, style, setting, stone, ...(opal ? { opal } : {}) };
+  const { metal, karat, type, style, setting, stone, opal, grade, pvd, extras } = tooth;
+  return { metal, karat, type, style, setting, stone, ...(opal ? { opal } : {}), ...(grade ? { grade } : {}), ...(pvd ? { pvd } : {}), ...(extras?.length ? { extras: [...extras] } : {}) };
 };
 
 /** "Built it." or "Built the closest match." plus what's different. */

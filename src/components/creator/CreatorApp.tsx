@@ -8,7 +8,8 @@ import { monogram } from '../../lib/tenant/monogram';
 import { baseToothState } from '../../lib/hooks/useGrillzCustomization';
 import { toothCustomization } from '../../lib/toothCustomization';
 import { downscaleImage } from '../../lib/downscaleImage';
-import { depositFor, displayTotal } from '../../lib/pricing';
+import { depositFor, displayTotal, volumeHints } from '../../lib/pricing';
+import { randomizeDesign } from '../../lib/randomize';
 import { hasDesignHash, saveDesign, startingDesign } from '../../lib/savedDesign';
 import { describeBuild } from '../../lib/describe';
 import { confirmPhoneCode, forgetPhone, freshPhoneToken, rememberedPhone, startPhoneCode } from '../../lib/phoneAuth';
@@ -184,6 +185,11 @@ export default function CreatorApp() {
   const [after, setAfter] = useState<CreatorDesign | null>(null);
   const builds = useMemo(() => shopBuilds(shop).map((build) => ({ build, price: showPrices ? buildPrice(shop, build) : '' })), [shop, showPrices]);
   const breakdown = useMemo(() => price(shop, design), [shop, design]);
+  // The next set-price tier within reach ("4 more 14K teeth → −$50/tooth", MAG-216): live in the build strip, not just the engine.
+  const volHints = useMemo(() => {
+    const spec = toSpec(design);
+    return spec ? volumeHints(config.pricing, spec.teeth) : [];
+  }, [config.pricing, design]);
   // Charms the shop quotes: every total says so (owner, Nov 18).
   const quoted = Boolean(breakdown.quoted?.length) && config.pricing.display !== 'hidden';
 
@@ -226,6 +232,10 @@ export default function CreatorApp() {
   const [now, setNow] = useState(() => Date.now());
   const [ideaWords, setIdeaWords] = useState<string[]>([]);
   const [ideaPicture, setIdeaPicture] = useState<string | null>(null);
+
+  // ---------- roll a set in your budget (MAG-213) ----------
+  const [rollBudget, setRollBudget] = useState('');
+  const [rollMsg, setRollMsg] = useState<string | null>(null);
 
   // ---------- refs to measure ----------
   const root = useRef<HTMLDivElement | null>(null);
@@ -329,6 +339,26 @@ export default function CreatorApp() {
     setBubble(null);
     setWaiting(design.teeth.length > 0);
     setMode('door');
+  };
+  // "Roll a set in your budget" (MAG-213): the engine rolls a random set
+  // inside the budget from what this shop sells, priced with the same engine
+  // — the rolled total is exactly what the customer pays, and anything can be
+  // tweaked after. The current design is the roll's starting point.
+  const rollSet = () => {
+    const budget = Math.floor(Number(rollBudget.replace(/[^0-9.]/g, '')));
+    if (!Number.isFinite(budget) || budget <= 0) {
+      setRollMsg('Enter a budget in whole dollars.');
+      return;
+    }
+    const result = randomizeDesign(shop, budget, toSnapshot(design));
+    if (!result.ok) {
+      setRollMsg(`Nothing fits $${budget.toLocaleString()} here — the cheapest set is $${result.minTotal.toLocaleString()}.`);
+      return;
+    }
+    setRollMsg(null);
+    setRollBudget('');
+    startCreator(fromSnapshot(shop, result.snapshot), null);
+    say(`Rolled a set for $${result.total.toLocaleString()}. Tweak anything after.`);
   };
   const open = (p: PartId) => {
     if (bubble && !(bubble.kind === 'question' && (bubble.q === 'where' || bubble.q === 'many'))) setBubble(null);
@@ -1106,6 +1136,13 @@ export default function CreatorApp() {
               openAI('door');
               aiSend('door');
             }}
+            rollBudget={rollBudget}
+            rollMsg={rollMsg}
+            onRollBudget={(value) => {
+              setRollBudget(value);
+              setRollMsg(null);
+            }}
+            onRoll={rollSet}
             onBuild={(id) => {
               const b = builds.find((x) => x.build.id === id);
               if (b) startCreator(b.build.design, id);
@@ -1134,6 +1171,7 @@ export default function CreatorApp() {
                 inspo={inspo}
                 showPrices={showPrices}
                 totalText={`${priceText(breakdown.total)}${quoted ? ' + quote' : ''}`}
+                volumeHints={volHints}
                 grab={grabButton}
                 act={act}
               />
