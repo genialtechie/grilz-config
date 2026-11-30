@@ -37,20 +37,28 @@ import { toothCustomization } from '../lib/toothCustomization';
 import { InscriptionEditor } from './builder/InscriptionEditor';
 import { draftRow, inscriptionsFrom, newDraft, pickTooth, placeDrafts, unplaceDrafts, type InscriptionDraft } from '../lib/inscriptionDrafts';
 import { designLink, hasDesignHash, openingDesign, sameDesign, saveDesign, setWithoutInscriptions, startingDesign, startingPoster, type DesignSnapshot } from '../lib/savedDesign';
+import { randomizeDesign } from '../lib/randomize';
 import {
+  DIAMOND_GRADES,
   ICED_FINISHES,
   OPALS,
+  PVD_COLORS,
+  TOOTH_EXTRAS,
   VISION_MAX,
+  gradePairsWithStone,
+  gradesForStone,
   isGold,
   planMasks,
   groupTeeth,
+  sortExtras,
   summarizeDesign,
+  type ExtraId,
   type RenderSpec,
   type SetOptions,
   type ToothDesign,
 } from '../lib/renderSpec';
 import { CUTS, FANG_OPTIONS, FANG_TEETH, GRILLZ_TYPES, label, METALS, opalOf, SETTINGS, STONES, STYLES } from '../lib/renderSpec';
-import { depositFor, displayTotal, nearestOffered, offered, priceBreakdown } from '../lib/pricing';
+import { depositFor, displayTotal, extraPrice, gradePrice, nearestOffered, offered, priceBreakdown, volumeHints } from '../lib/pricing';
 import { fontPairClass, themeStyle } from '../lib/tenant/theme';
 import { monogram } from '../lib/tenant/monogram';
 import { useTenant } from '../lib/tenant/useTenant';
@@ -124,7 +132,7 @@ function ShopBrand({ brand }: { brand: ReturnType<typeof useTenant>['config']['b
   );
 }
 
-type LookGroupId = 'type' | 'stones' | 'setting' | 'finish' | 'fangs' | 'cut';
+type LookGroupId = 'type' | 'stones' | 'grade' | 'setting' | 'finish' | 'extras' | 'fangs' | 'cut';
 
 /**
  * One group of the Look step (MAG-148). On phones it is a row that names the
@@ -246,6 +254,10 @@ function Configurator() {
   const [receipt, setReceipt] = useState<LeadReceipt | null>(null);
   const [depositError, setDepositError] = useState('');
   const [showPhoto, setShowPhoto] = useState(false);
+  // "Roll it" (MAG-213): null until the customer types, then their budget in
+  // whole dollars; the roll message holds the nothing-fits note when no set fits.
+  const [budgetInput, setBudgetInput] = useState<string | null>(null);
+  const [rollMessage, setRollMessage] = useState<string | null>(null);
   const {
     selectedTeeth,
     toggleToothSelection,
@@ -326,11 +338,19 @@ function Configurator() {
   const fangsOn = setOptions.fangs && canHaveFangs;
   const effectiveSet: SetOptions = { ...setOptions, fangs: fangsOn, inscriptions };
   const pricing = priceBreakdown(tenant.config.pricing, teethDesigns, effectiveSet, tenant.config.catalog.addOns, promo);
+  // Live volume-discount hint (MAG-216): the next set-price tier within
+  // reach, recomputed from the same table as the total above.
+  const volumeHintList = volumeHints(tenant.config.pricing, teethDesigns);
   const deposit = depositFor(tenant.config.deposit, pricing.total);
   const brand = tenant.config.brand;
   const priceHidden = tenant.config.pricing.display === 'hidden';
   const totalText = (value: number) => displayTotal(tenant.config.pricing, value, formatPrice).text;
   const totalCost = pricing.total;
+  // "Roll it" prefill: $200 above the floored $100 of the current total, so
+  // the roll always has at least $100 of headroom ($101-$200) to improve on
+  // what the customer already has (a prefill equal to the total, or $1
+  // above it, could only keep or downgrade).
+  const rollPrefill = Math.max(1, Math.floor(totalCost / 100) * 100 + 200);
 
   // What the 3D model shows: every tooth in the set wears its design from the
   // first frame (the builder opens on a finished set, and choosing teeth adds
@@ -387,6 +407,17 @@ function Configurator() {
   const karatIds = catalog.karats.map((karat) => karat.id);
   const withPatch = (design: ToothDesign, patch: Partial<ToothDesign>) => {
     const next = { ...design, ...patch };
+    // Iced teeth take no named extras (MAG-204 review): switching a tooth to
+    // iced drops them, so a design can never carry an extra it cannot show.
+    if (next.type === 'iced') next.extras = [];
+    // A PVD coat only lives on a plain tooth: switching away from plain
+    // drops it, the same way — an iced face is covered in stones, and a
+    // coat would hide a photo.
+    if (next.type !== 'plain') next.pvd = undefined;
+    // A diamond grade only applies to iced teeth, and only the tiers for the
+    // tooth's stone (MAG-215): leaving iced, or switching to a stone the grade
+    // doesn't pair with, drops it.
+    if (next.type !== 'iced' || (next.grade && !gradePairsWithStone(next.grade, next.stone))) next.grade = undefined;
     return nearestOffered(shopPricing, next, stoneIds, karatIds) ?? design;
   };
   const icedOffers = (design: Partial<ToothDesign>) => offered(shopPricing, { ...shown, type: 'iced', ...design });
@@ -405,7 +436,7 @@ function Configurator() {
   const applyDesign = (patch: Partial<ToothDesign>) => {
     // Stones and settings differ stone by stone: go in close to show it. Any other choice: back out.
     const tooth = showcaseTooth();
-    setCloseUp(tooth !== undefined && (patch.stone || patch.setting) ? { teeth: [tooth], fill: 0.42 } : null);
+    setCloseUp(tooth !== undefined && (patch.stone || patch.setting || patch.grade) ? { teeth: [tooth], fill: 0.42 } : null);
     if (pickMode) {
       if (!activePicked.length) return;
       setOverrides((previous) => {
@@ -430,6 +461,12 @@ function Configurator() {
     posthog.capture('sample_look_group_toggled', { group: id, open: lookOpen !== id });
   };
 
+  // A named extra on or off the teeth being styled, per tooth.
+  const toggleExtra = (id: ExtraId) => {
+    const current = shown.extras ?? [];
+    applyDesign({ extras: sortExtras(current.includes(id) ? current.filter((item) => item !== id) : [...current, id]) });
+  };
+
   const updateSet = (patch: Partial<SetOptions>) => {
     // Fangs on: turn to a canine to show one. Any other set choice: back out.
     const canine = FANG_TEETH.find((index) => selectedSet.has(index));
@@ -442,7 +479,7 @@ function Configurator() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [setOptions, fangsOn, teethDesigns, inscriptionsKey],
   );
-  const designLines = renderSpec ? summarizeDesign(renderSpec, tenant.config.catalog.addOns) : [];
+  const designLines = renderSpec ? summarizeDesign(renderSpec, tenant.config.catalog.addOns, tenant.config.catalog.cuts) : [];
 
   const designProperties = () => ({
     selected_teeth: selectedTeeth.length,
@@ -453,6 +490,7 @@ function Configurator() {
     karat: isGold(base.metal) ? base.karat : 'none',
     grillz_type: base.type,
     style: base.style,
+    pvd_coat: base.pvd ?? 'none',
     any_iced: anyIced,
     fangs: fangsOn,
     cut: setOptions.cut,
@@ -647,6 +685,32 @@ function Configurator() {
     setCloseUp(null);
     posthog.capture('sample_look_started', { look: id });
   };
+
+  // "Roll it" (MAG-213): build a random set inside the customer's budget from
+  // what this shop sells. Only the teeth and their designs change — the cut,
+  // fit, add-ons and any text stay as they are.
+  const rollRandomSet = () => {
+    const budget = Math.floor(Number((budgetInput ?? String(rollPrefill)).replace(/[^0-9.]/g, '')));
+    if (!Number.isFinite(budget) || budget <= 0) {
+      setRollMessage('Enter a budget in whole dollars.');
+      return;
+    }
+    const result = randomizeDesign(tenant, budget, snapshot());
+    if (!result.ok) {
+      setRollMessage(
+        `Nothing fits $${budget.toLocaleString()} here — the cheapest set is $${result.minTotal.toLocaleString()}.`,
+      );
+      return;
+    }
+    const { snapshot: rolled, total } = result;
+    setSelectedTeeth(rolled.teeth);
+    setBase(rolled.base);
+    setOverrides(rolled.overrides);
+    setSetOptions((previous) => ({ ...previous, fangs: rolled.set.fangs }));
+    setCloseUp(null);
+    setRollMessage(null);
+    posthog.capture('sample_randomize_rolled', { budget, total });
+  };
   const lookActive = (design: DesignSnapshot) =>
     design.teeth.join() === selectedTeeth.join() &&
     JSON.stringify(design.base) === JSON.stringify(base) &&
@@ -794,7 +858,7 @@ function Configurator() {
             ? `Tap a tooth to style it on its own · ${coarsePointer ? 'pinch' : 'scroll'} to zoom`
             : `${zoomTip} · tap a tooth to look closer`;
 
-  const intro = STEP_INTROS[step];
+  const intro = step === 'look' && catalog.cuts.length === 0 ? { ...STEP_INTROS.look, text: 'Plain or iced, the finish, then fangs.' } : STEP_INTROS[step];
 
   return (
     <main
@@ -953,6 +1017,31 @@ function Configurator() {
                     </fieldset>
                   )}
                   <fieldset className="control-group">
+                    <legend>Roll a set in your budget</legend>
+                    <label>
+                      <span>Budget</span>
+                      <input
+                        className="vision-input"
+                        type="text"
+                        inputMode="numeric"
+                        aria-label="Budget in dollars"
+                        value={budgetInput ?? String(rollPrefill)}
+                        onChange={(event) => {
+                          setBudgetInput(event.target.value);
+                          setRollMessage(null);
+                        }}
+                      />
+                    </label>
+                    <button className="option-button" type="button" onClick={rollRandomSet}>
+                      <strong>Roll it</strong>
+                    </button>
+                    {rollMessage ? (
+                      <small className="field-hint field-hint--warn">{rollMessage}</small>
+                    ) : (
+                      <small className="field-hint">Picks a random set from what this shop sells — you can tweak it after.</small>
+                    )}
+                  </fieldset>
+                  <fieldset className="control-group">
                     <legend>Popular sets</legend>
                     <div className="preset-grid preset-grid--four">
                       {POPULAR.map((preset) => (
@@ -1110,6 +1199,43 @@ function Configurator() {
                           ))}
                         </div>
                       </LookGroup>
+                      {/* A grade refines the stone: only the tiers for this stone are offered (moissanite has none). */}
+                      {gradesForStone(shown.stone).some((grade) => catalog.grades.some((offered) => offered.id === grade.id)) && (
+                      <LookGroup
+                        id="grade"
+                        title="Diamond grade"
+                        summary={shown.grade ? label(DIAMOND_GRADES, shown.grade) : 'None'}
+                        collapsible={compactLook}
+                        open={lookOpen === 'grade'}
+                        onToggle={toggleLookGroup}
+                        revealed
+                      >
+                        <div className="option-grid option-grid--three">
+                          <OptionCard
+                            label="None"
+                            detail="Standard stone quality"
+                            hint={hints.extra(0, true)}
+                            selected={shown.grade === undefined}
+                            disabled={pickingNothing}
+                            onSelect={() => applyDesign({ grade: undefined })}
+                          />
+                          {gradesForStone(shown.stone)
+                            .filter((grade) => catalog.grades.some((offered) => offered.id === grade.id))
+                            .map((grade) => (
+                              <OptionCard
+                                key={grade.id}
+                                label={grade.label}
+                                detail={grade.detail}
+                                hint={hints.extra(gradePrice(tenant.config.pricing, grade.id), true)}
+                                selected={shown.grade === grade.id}
+                                disabled={pickingNothing}
+                                onSelect={() => applyDesign({ grade: grade.id })}
+                              />
+                            ))}
+                        </div>
+                        <small className="field-hint">Per tooth, on top of the stone price. Only the tiers for this stone are shown: Grown VVS goes with lab diamonds, the Natural tiers with natural diamonds.</small>
+                      </LookGroup>
+                      )}
                       <LookGroup
                         id="setting"
                         title="Setting"
@@ -1139,7 +1265,7 @@ function Configurator() {
                   <LookGroup
                     id="finish"
                     title="Finish"
-                    summary={`${label(STYLES, shown.style)}${opalOf(shown) ? ` · ${label(OPALS, opalOf(shown)!)}` : ''}`}
+                    summary={`${label(STYLES, shown.style)}${opalOf(shown) ? ` · ${label(OPALS, opalOf(shown)!)}` : ''}${shown.pvd ? ` · ${label(PVD_COLORS, shown.pvd)} PVD` : ''}`}
                     collapsible={compactLook}
                     open={lookOpen === 'finish'}
                     onToggle={toggleLookGroup}
@@ -1177,6 +1303,34 @@ function Configurator() {
                         ))}
                       </div>
                     )}
+                    {catalog.pvd && shown.type === 'plain' && (
+                      <div className="opal-row" role="group" aria-label="PVD colour coat">
+                        <span>PVD coat</span>
+                        {PVD_COLORS.map((color) => (
+                          <button
+                            key={color.id}
+                            type="button"
+                            className={shown.pvd === color.id ? 'opal-choice is-selected' : 'opal-choice'}
+                            onClick={() => applyDesign({ pvd: color.id })}
+                            aria-pressed={shown.pvd === color.id}
+                            disabled={pickingNothing}
+                          >
+                            <i style={{ background: color.swatch }} />
+                            {color.label}
+                          </button>
+                        ))}
+                        <button
+                          type="button"
+                          className={!shown.pvd ? 'opal-choice is-selected' : 'opal-choice'}
+                          onClick={() => applyDesign({ pvd: undefined })}
+                          aria-pressed={!shown.pvd}
+                          disabled={pickingNothing}
+                        >
+                          <i style={{ background: 'linear-gradient(135deg, #fff 46%, var(--muted) 47%, var(--muted) 53%, #fff 54%)' }} />
+                          None
+                        </button>
+                      </div>
+                    )}
                     {shown.type === 'iced' && (
                       <small className="field-hint">
                         {catalog.styles.some((style) => style.id === 'opals')
@@ -1185,6 +1339,39 @@ function Configurator() {
                       </small>
                     )}
                   </LookGroup>
+                  {catalog.extras.length > 0 && shown.type !== 'iced' && (
+                    <LookGroup
+                      id="extras"
+                      title="Extras"
+                      summary={(shown.extras ?? []).map((id) => label(TOOTH_EXTRAS, id)).join(', ') || 'None'}
+                      collapsible={compactLook}
+                      open={lookOpen === 'extras'}
+                      onToggle={toggleLookGroup}
+                    >
+                      <div className="choice-list">
+                        {catalog.extras.map((extra) => {
+                          const on = (shown.extras ?? []).includes(extra.id);
+                          const hint = hints.extra(extraPrice(tenant.config.pricing, extra.id), true);
+                          return (
+                            <button
+                              key={extra.id}
+                              className={on ? 'choice-row choice-row--selected' : 'choice-row'}
+                              type="button"
+                              role="checkbox"
+                              aria-checked={on}
+                              disabled={pickingNothing}
+                              onClick={() => toggleExtra(extra.id)}
+                            >
+                              <Plus size={17} />
+                              <span><strong>{extra.label}</strong>{(extra.detail || hint) && <small>{[extra.detail, hint].filter(Boolean).join(' · ')}</small>}</span>
+                              <span className="check-indicator">{on && <Check size={13} />}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                      <small className="field-hint">Per tooth, on the teeth you are styling — or the whole set when you are styling it as one.</small>
+                    </LookGroup>
+                  )}
                   {catalog.fangs && (
                     <LookGroup
                       id="fangs"
@@ -1210,6 +1397,7 @@ function Configurator() {
                       </div>
                     </LookGroup>
                   )}
+                  {catalog.cuts.length > 0 && (
                   <LookGroup
                     id="cut"
                     title="Cut"
@@ -1232,6 +1420,7 @@ function Configurator() {
                       ))}
                     </div>
                   </LookGroup>
+                  )}
                 </>
               )}
 
@@ -1375,6 +1564,11 @@ function Configurator() {
                       </dl>
                     </details>
                   )}
+                  {volumeHintList.map((hint) => (
+                    <p key={hint.key} className="inline-note">
+                      {hint.more} more {hint.label} {hint.more === 1 ? 'tooth' : 'teeth'} → −${hint.saving}/tooth
+                    </p>
+                  ))}
                   {tenant.promos && (
                     <PromoField
                       shop={tenant.slug}

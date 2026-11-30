@@ -1,12 +1,13 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { Archive, ArrowLeft, Eye, EyeOff, Pause, Play, Rocket, Save, Trash2, Upload, X } from 'lucide-react';
-import { CHARMS, CUTS, GRILLZ_TYPES, INSCRIPTION_STYLES, KARATS, MAX_ADD_ONS, METALS, MOLDS, SETTINGS, STONES, STYLES, type CutId } from '../lib/renderSpec';
+import { CHARMS, CUTS, DIAMOND_GRADES, GRILLZ_TYPES, INSCRIPTION_STYLES, KARATS, MAX_ADD_ONS, METALS, MOLDS, SETTINGS, STONES, STYLES, TOOTH_EXTRAS, type CutId, type ExtraId, type GradeId } from '../lib/renderSpec';
 import { describeChanges } from '../lib/tenant/diff';
 import { CUT_UNITS, FONT_PAIRS, PRICE_DISPLAYS, parseTenantConfig, type ICED_KEYS, type TenantConfig, type TenantPricing } from '../lib/tenant/schema';
-import { cutPrice, icedOpalPrice, metalPerTooth, type CutPrice } from '../lib/pricing';
+import { cutPrice, feeLabel, icedOpalPrice, metalPerTooth, type CutPrice } from '../lib/pricing';
 import { contrast, usableAccent } from '../lib/tenant/theme';
-import { getTenant, offboardShop, publish, publishAsMember, saveDraft, setStatus, STATUS_LABEL, uploadLogo, type ConfigRow, type TenantRow } from './data';
+import { getTenant, offboardShop, publish, publishAsMember, saveDraft, setStatus, STATUS_LABEL, uploadLogo, extendTrial, latestTrialExtension, type ConfigRow, type TenantRow, type TrialExtension } from './data';
+import { adminStatus, ADMIN_STATUS_LABEL, hasCard, trialDisplay } from '../lib/trial';
 import { LeadsPanel } from './LeadsPanel';
 import { TeamPanel } from '../dashboard/TeamPanel';
 import { ClaimLinkCard } from './ClaimLinkCard';
@@ -15,6 +16,8 @@ import { MARKET_DEFAULTS } from '../lib/metalMarket';
 import { MarketPricing } from './MarketPricing';
 import { StripeConnect } from '../dashboard/StripeConnect';
 import { SAMPLE_PRICING } from './templates';
+import { toggleOption, type OptionList } from './toggleOption';
+import { moneyKeystroke } from './moneyInput';
 
 // One page per shop: edit the config as a draft, preview it, publish it, and
 // switch the shop live or paused. Validation is the same zod schema the API
@@ -35,6 +38,9 @@ const FONT_LABEL: Record<(typeof FONT_PAIRS)[number], string> = { 'modern-sans':
 const DISPLAY_LABEL: Record<(typeof PRICE_DISPLAYS)[number], string> = { exact: 'Exact price', from: '"From" price', hidden: 'Price on request' };
 
 const RESET_LABEL: Record<string, string> = { 'ai.monthlyGenerations': 'AI photo allowance', 'brand.poweredBy': '"Powered by VVS Lab" footer' };
+
+/** The ticket's grade prices (MAG-215): seeded when a tier is switched on, and the shop can change them in Prices below. */
+const GRADE_PRICES: Record<GradeId, number> = { 'grown-vvs': 250, 'natural-si-vs': 450, 'natural-vs1': 650 };
 
 const parseRow = (row: ConfigRow | undefined): TenantConfig | null => {
   if (!row) return null;
@@ -69,13 +75,37 @@ function Issue({ issues, path }: { issues: Map<string, string>; path: string }) 
   return hit ? <small className="admin-error">{hit[1]}</small> : null;
 }
 
-function Money({ label, value, onChange, step = 5, suffix = '' }: { label: string; value: number | undefined; onChange: (value: number) => void; step?: number; suffix?: string }) {
+function Money({ label, value, onChange, step = 5, suffix = '', min = 0 }: { label: string; value: number | undefined; onChange: (value: number) => void; step?: number; suffix?: string; min?: number }) {
+  // The raw text, held so a half-typed number survives: a type="number"
+  // input sanitizes a lone "-" to "" on read AND on controlled write, so a
+  // negative could never be typed at all — it landed as +$60 (MAG-219
+  // re-review F1). Fields that allow negatives (min < 0) are therefore
+  // type="text" (inputMode="decimal" keeps the numeric keyboard) and publish
+  // through moneyKeystroke, which holds back intermediates ("-", "6.").
+  // The effect keeps the field in sync when the draft changes from outside
+  // (a toggle seeding a price, or a labour fallback following its style
+  // price). A blur reverts text that never parsed (e.g. pasted letters).
+  const [text, setText] = useState(value === undefined ? '' : String(value));
+  useEffect(() => { setText(value === undefined ? '' : String(value)); }, [value]);
   return (
     <label className="admin-field admin-field--money">
       <span>{label}</span>
       <div className="admin-prefix">
         {!suffix && <em>$</em>}
-        <input type="number" inputMode="decimal" min={0} step={step} value={value ?? ''} onChange={(event) => onChange(event.target.value === '' ? 0 : Number(event.target.value))} />
+        <input
+          type={min < 0 ? 'text' : 'number'}
+          inputMode="decimal"
+          min={min}
+          step={step}
+          value={text}
+          onChange={(event) => {
+            const raw = event.target.value;
+            setText(raw);
+            const parsed = moneyKeystroke(raw);
+            if (parsed !== undefined) onChange(parsed);
+          }}
+          onBlur={() => setText(value === undefined ? '' : String(value))}
+        />
         {suffix && <em>{suffix}</em>}
       </div>
     </label>
@@ -142,6 +172,97 @@ function IcedTable({ pricing, catalog, onChange }: { pricing: TenantPricing; cat
   );
 }
 
+/** Set prices (MAG-204): a row per metal (gold by karat), a column per set size. A cell is what the whole set costs in that metal; blank means no set price, so that metal stays per tooth. */
+function SetPricesTable({ pricing, catalog, onChange }: { pricing: TenantPricing; catalog: TenantConfig['catalog']; onChange: (table: TenantPricing['setPrices']) => void }) {
+  const rows = icedColumns(catalog);
+  const table = pricing.setPrices ?? [];
+  const setCell = (size: number, key: IcedKey, text: string) => {
+    const next = table.map((tier) => (tier.size === size ? { ...tier, prices: { ...tier.prices } } : tier));
+    const tier = next.find((item) => item.size === size)!;
+    if (text === '') delete tier.prices[key];
+    else tier.prices[key] = Math.max(0, Number(text));
+    onChange(next);
+  };
+  const setSize = (oldSize: number, text: string) => {
+    const size = Math.max(2, Math.min(32, Math.round(Number(text) || oldSize)));
+    onChange(table.map((tier) => (tier.size === oldSize ? { ...tier, size } : tier)));
+  };
+  return (
+    <div>
+      <div className="admin-iced-table" style={{ gridTemplateColumns: `minmax(110px, 1.4fr) repeat(${table.length}, minmax(64px, 1fr))` }}>
+        <span />
+        {table.map((tier) => (
+          <span key={tier.size} className="admin-set-size">
+            <input
+              type="number"
+              inputMode="numeric"
+              min={2}
+              max={32}
+              step={1}
+              aria-label="Set size in teeth"
+              value={tier.size}
+              onChange={(event) => setSize(tier.size, event.target.value)}
+            />
+            <button className="admin-icon-button" type="button" aria-label={`Remove the ${tier.size}-tooth set size`} onClick={() => onChange(table.filter((item) => item.size !== tier.size))}>
+              <X size={13} />
+            </button>
+          </span>
+        ))}
+        {rows.map((row) => (
+          <Fragment key={row.key}>
+            <strong>{row.label}</strong>
+            {table.map((tier) => (
+              <input
+                key={tier.size}
+                type="number"
+                inputMode="decimal"
+                min={0}
+                step={5}
+                placeholder="—"
+                aria-label={`${row.label}, ${tier.size} teeth, whole set price`}
+                value={tier.prices[row.key] ?? ''}
+                onChange={(event) => setCell(tier.size, row.key, event.target.value)}
+              />
+            ))}
+          </Fragment>
+        ))}
+      </div>
+      {table.length < 4 && (() => {
+        // The smallest size not already in the table, so Add can never create
+        // an unsavable duplicate (MAG-204 review): with the table ending at
+        // 32, "last + 4" capped at 32 used to duplicate it.
+        const used = new Set(table.map((tier) => tier.size));
+        const nextSize = Array.from({ length: 31 }, (_, i) => i + 2).find((size) => !used.has(size));
+        if (nextSize === undefined) return null;
+        return (
+          <button
+            className="admin-button admin-button--small"
+            type="button"
+            onClick={() => onChange([...table, { size: nextSize, prices: {} }])}
+          >
+            Add a set size
+          </button>
+        );
+      })()}
+      {(() => {
+        // A set price above what the teeth cost one by one is almost always
+        // a typo — and the dangerous typo runs the other way, a per-tooth
+        // price typed into a set cell selling the whole set for that price,
+        // which no check can catch (a set price below per tooth is the
+        // normal discount). Flag the checkable direction (MAG-204 review).
+        const overpriced = table.flatMap((tier) => rows.flatMap((row) => {
+          const price = tier.prices[row.key];
+          if (price === undefined) return [];
+          const perTooth = row.key === 'silver' || row.key === 'platinum' ? metalPerTooth(pricing, row.key, '10k') : metalPerTooth(pricing, 'yellow', row.key);
+          return price > tier.size * perTooth ? [`${row.label} · ${tier.size} teeth: $${price} is more than ${tier.size} × $${perTooth} = $${tier.size * perTooth}`] : [];
+        }));
+        if (!overpriced.length) return null;
+        return <p className="admin-muted admin-section__hint">Check these — the set price is higher than the teeth cost one by one, so customers pay the set price: {overpriced.join('; ')}.</p>;
+      })()}
+    </div>
+  );
+}
+
 function Checks({ options, selected, onToggle }: { options: readonly Option[]; selected: readonly string[]; onToggle: (id: string, on: boolean) => void }) {
   return (
     <div className="admin-checks">
@@ -154,6 +275,8 @@ function Checks({ options, selected, onToggle }: { options: readonly Option[]; s
     </div>
   );
 }
+
+const fmtDate = (iso: string) => new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
 
 export function ShopEditor({ mode = 'admin', slug: slugProp, role = 'admin' }: EditorProps = {}) {
   const params = useParams();
@@ -172,6 +295,8 @@ export function ShopEditor({ mode = 'admin', slug: slugProp, role = 'admin' }: E
   const [showPreview, setShowPreview] = useState(() => typeof window === 'undefined' || window.innerWidth > 1080);
   const [previewKey, setPreviewKey] = useState(0);
   const [cardReady, setCardReady] = useState(false);
+  const [extendDate, setExtendDate] = useState('');
+  const [lastExtension, setLastExtension] = useState<TrialExtension | null>(null);
   const saving = useRef<Promise<unknown> | null>(null);
 
   const reload = useCallback(async () => {
@@ -186,6 +311,12 @@ export function ShopEditor({ mode = 'admin', slug: slugProp, role = 'admin' }: E
   useEffect(() => {
     reload().catch((reason: Error) => setNotice({ kind: 'error', text: reason.message }));
   }, [reload]);
+
+  // Admin only: who last extended this shop's trial, and when.
+  useEffect(() => {
+    if (shop || !loaded?.tenant.id) return;
+    latestTrialExtension(loaded.tenant.id).then(setLastExtension).catch(() => undefined);
+  }, [shop, loaded?.tenant.id]);
 
   useEffect(() => {
     if (!dirty) return;
@@ -232,6 +363,23 @@ export function ShopEditor({ mode = 'admin', slug: slugProp, role = 'admin' }: E
   }
 
   const { tenant, configs } = loaded;
+  // The admin never claims a shop is live when its trial has ended: the public page already gates it, so the pill matches what customers see.
+  const status = adminStatus(tenant);
+  const trial = trialDisplay(tenant);
+  const trialLine =
+    trial.kind === 'trial'
+      ? `Trial ends ${fmtDate(trial.endsAt)} — ${trial.daysLeft} day${trial.daysLeft === 1 ? '' : 's'} left.`
+      : trial.kind === 'ended'
+        ? `Trial ended ${fmtDate(trial.endsAt)} — the page is paused until the trial is extended or a card is added.`
+        : trial.kind === 'paid'
+          ? `Paid${trial.renewsAt ? ` — renews ${fmtDate(trial.renewsAt)}` : ''}.`
+          : tenant.plan === 'trial'
+            ? 'On trial, with no end date set.'
+            : 'No trial started yet.';
+  // The extend buttons only make sense on a shop that has a trial to extend:
+  // a founding or paid shop has none (the server rejects those too), and a
+  // trial with no end date yet stays extendable — extending gives it an end.
+  const canExtend = (trial.kind === 'trial' || trial.kind === 'ended' || tenant.plan === 'trial') && !hasCard(tenant);
   const draft = configs.find((row) => row.status === 'draft');
   const published = configs.find((row) => row.status === 'published');
   const liveConfig = parseRow(published);
@@ -251,20 +399,7 @@ export function ShopEditor({ mode = 'admin', slug: slugProp, role = 'admin' }: E
     setNotice(null);
   };
 
-  /** Turning an option on gives it a sample price so the config stays valid. */
-  const toggle = (list: keyof Pick<TenantConfig['catalog'], 'metals' | 'karats' | 'types' | 'styles' | 'settings' | 'stones' | 'cuts' | 'molds'>, id: string, on: boolean) =>
-    update((next) => {
-      const current = next.catalog[list] as string[];
-      next.catalog[list] = (on ? [...current, id] : current.filter((item) => item !== id)) as never;
-      const order = { metals: METALS, karats: KARATS, types: GRILLZ_TYPES, styles: STYLES, settings: SETTINGS, stones: STONES, cuts: CUTS, molds: MOLDS }[list] as readonly Option[];
-      (next.catalog[list] as string[]).sort((a, b) => order.findIndex((item) => item.id === a) - order.findIndex((item) => item.id === b));
-      const prices = { metals: 'metalPerTooth', karats: 'karatMultiplier', styles: 'stylePerTooth', settings: 'settingPerTooth', stones: 'stonePerTooth' } as const;
-      const key = prices[list as keyof typeof prices];
-      if (on && key) {
-        const map = next.pricing[key] as Record<string, number>;
-        if (map[id] === undefined) map[id] = (SAMPLE_PRICING[key] as Record<string, number>)[id] ?? 0;
-      }
-    });
+  const toggle = (list: OptionList, id: string, on: boolean) => update((next) => toggleOption(next, list, id, on));
 
   const run = async (label: string, work: () => Promise<string | null>) => {
     setBusy(label);
@@ -323,6 +458,14 @@ export function ShopEditor({ mode = 'admin', slug: slugProp, role = 'admin' }: E
       await reload();
       return next === 'live' ? `${config.brand.name} is live at /b/${tenant.slug}.` : `${config.brand.name} is ${STATUS_LABEL[next].toLowerCase()}.`;
     });
+  // Admin only: extend the trial. A shop paused because its trial ended comes back live; the extension is logged with who did it.
+  const onExtend = (option: { days: number } | { date: string }) =>
+    run('trial', async () => {
+      const result = await extendTrial(tenant.id, option);
+      await reload();
+      setLastExtension(await latestTrialExtension(tenant.id).catch(() => null));
+      return `Trial extended to ${fmtDate(result.endsAt)}.${result.restored ? ' The page is live again.' : ''}`;
+    });
   const onOffboard = () =>
     run('status', async () => {
       try {
@@ -369,12 +512,12 @@ export function ShopEditor({ mode = 'admin', slug: slugProp, role = 'admin' }: E
           <h1>{config.brand.name}</h1>
           {shop ? (
             <p className="admin-muted">
-              <span className={`admin-pill admin-pill--${tenant.status}`}>{STATUS_LABEL[tenant.status]}</span>{' '}
+              <span className={`admin-pill admin-pill--${status}`}>{ADMIN_STATUS_LABEL[status]}</span>{' '}
               {dirty ? 'Saving…' : draft ? (changes.length ? `${changes.length} unpublished change${changes.length > 1 ? 's' : ''}` : 'Draft matches your live page') : 'Up to date'}
             </p>
           ) : (
             <p className="admin-muted">
-              <span className={`admin-pill admin-pill--${tenant.status}`}>{STATUS_LABEL[tenant.status]}</span>{' '}
+              <span className={`admin-pill admin-pill--${status}`}>{ADMIN_STATUS_LABEL[status]}</span>{' '}
               /b/{tenant.slug} · live config {published ? `v${published.version}` : 'none yet'}
               {draft ? ` · draft v${draft.version}` : ''}{dirty ? ' · unsaved changes' : ''}
             </p>
@@ -468,6 +611,37 @@ export function ShopEditor({ mode = 'admin', slug: slugProp, role = 'admin' }: E
       ) : (
         <div className={shop && showPreview ? 'dash-editor' : ''}>
         <div className="admin-sections">
+          {!shop && tenant.kind === 'shop' && (
+            <Section title="Trial" hint="The trial lives in the database, not Stripe — a card on file ends it and starts the plan. The jeweler gets a warning 7 days and 1 day before it ends, and so does Haleem.">
+              <p>{trialLine}</p>
+              {lastExtension && (
+                <p className="admin-muted">
+                  Last extended {fmtDate(lastExtension.at)}
+                  {lastExtension.data.days ? ` by ${lastExtension.data.days} days` : lastExtension.data.date ? ` to ${lastExtension.data.date}` : ''}.
+                </p>
+              )}
+              {canExtend && (
+                <>
+                  <div className="admin-actions">
+                    {[7, 14, 30].map((days) => (
+                      <button key={days} className="admin-button" type="button" disabled={!!busy} onClick={() => void onExtend({ days })}>+{days} days</button>
+                    ))}
+                  </div>
+                  <div className="admin-grid" style={{ marginTop: 12 }}>
+                    <label className="admin-field">
+                      <span>Extend to a date</span>
+                      <input type="date" value={extendDate} onChange={(event) => setExtendDate(event.target.value)} />
+                    </label>
+                    <div className="admin-field">
+                      <span>&nbsp;</span>
+                      <button className="admin-button" type="button" disabled={!!busy || !extendDate} onClick={() => void onExtend({ date: extendDate })}>Extend to date</button>
+                    </div>
+                  </div>
+                  <p className="admin-muted">Extending a shop paused by its trial brings the page back live.</p>
+                </>
+              )}
+            </Section>
+          )}
           <Section title="Brand">
             <div className="admin-grid">
               <label className="admin-field">
@@ -533,10 +707,46 @@ export function ShopEditor({ mode = 'admin', slug: slugProp, role = 'admin' }: E
               <>
                 <h3>Stone settings</h3><Checks options={SETTINGS} selected={catalog.settings} onToggle={(id, on) => toggle('settings', id, on)} />
                 <h3>Stones</h3><Checks options={STONES} selected={catalog.stones} onToggle={(id, on) => toggle('stones', id, on)} />
+                <h3>Diamond grades</h3>
+                <Checks
+                  options={DIAMOND_GRADES}
+                  selected={catalog.grades ?? []}
+                  onToggle={(id, on) => update((next) => {
+                    const grades = (next.catalog.grades ?? []) as GradeId[];
+                    const order = DIAMOND_GRADES.map((item) => item.id);
+                    next.catalog.grades = (on ? [...grades, id as GradeId] : grades.filter((item) => item !== id)).sort((a, b) => order.indexOf(a) - order.indexOf(b));
+                    // The ticket fixes the tier prices ($250/$450/$650):
+                    // switching one on seeds its price, so the shop is never
+                    // blocked on a price it didn't set — and a price left over
+                    // in this draft (toggled off, then back on before saving)
+                    // is kept as it was. A shop can change the price in the
+                    // Prices section below; the schema still blocks saving a
+                    // tier with no price at all ("Add a price for grown-vvs.").
+                    if (on) next.pricing.gradePerTooth = { ...next.pricing.gradePerTooth, [id]: next.pricing.gradePerTooth?.[id as GradeId] ?? GRADE_PRICES[id as GradeId] };
+                  })}
+                />
               </>
             )}
             <h3>Fit</h3><Checks options={CUTS} selected={catalog.cuts} onToggle={(id, on) => toggle('cuts', id, on)} />
             <h3>Molds</h3><Checks options={MOLDS} selected={catalog.molds} onToggle={(id, on) => toggle('molds', id, on)} />
+            <h3>Tooth extras</h3>
+            <Checks
+              options={TOOTH_EXTRAS}
+              selected={catalog.extras ?? []}
+              onToggle={(id, on) => update((next) => {
+                const extras = (next.catalog.extras ?? []) as ExtraId[];
+                const order = TOOTH_EXTRAS.map((item) => item.id);
+                next.catalog.extras = (on ? [...extras, id as ExtraId] : extras.filter((item) => item !== id)).sort((a, b) => order.indexOf(a) - order.indexOf(b));
+                // No price is seeded here: a new extra has no price until the
+                // shop sets one in the Prices section below, and saving stays
+                // blocked until it does ("Add a price for cross."). Seeding
+                // $0 would offer it free — and $0 is also a price a shop can
+                // choose on purpose (brushed, laser), so an invented $0 is
+                // indistinguishable from an intended one (MAG-204 review).
+                // A price left over in this draft (toggled off, then back on
+                // before saving) is kept as it was.
+              })}
+            />
             <h3>Extras</h3>
             <div className="admin-checks">
               <label className="admin-check"><input type="checkbox" checked={catalog.fangs} onChange={(event) => update((next) => { next.catalog.fangs = event.target.checked; })} /> Fangs</label>
@@ -548,6 +758,12 @@ export function ShopEditor({ mode = 'admin', slug: slugProp, role = 'admin' }: E
               <label className="admin-check"><input type="checkbox" checked={Boolean(catalog.charms?.enabled)} onChange={(event) => update((next) => {
                 next.catalog.charms = { enabled: event.target.checked, ids: next.catalog.charms?.ids ?? CHARMS.map((charm) => charm.id) };
               })} /> One-of-one charms</label>
+              <label className="admin-check"><input type="checkbox" checked={Boolean(catalog.pvd)} onChange={(event) => update((next) => {
+                next.catalog.pvd = event.target.checked || undefined;
+                // The coat is free — colour costs nothing extra on any metal
+                // (Haleem, Nov 25): the checkbox only turns the colours on
+                // or off, there is no price to seed or require.
+              })} /> PVD colour coat</label>
             </div>
             {catalog.inscription.enabled && (
               <Checks options={INSCRIPTION_STYLES} selected={catalog.inscription.styles} onToggle={(id, on) => update((next) => {
@@ -572,7 +788,11 @@ export function ShopEditor({ mode = 'admin', slug: slugProp, role = 'admin' }: E
               ))}
             </div>
             <div className="admin-grid admin-grid--prices">
-              <Money label="Service fee (per order)" value={pricing.base} onChange={(value) => update((next) => { next.pricing.base = value; })} />
+              <label className="admin-field">
+                <span>Fee name</span>
+                <input type="text" maxLength={40} placeholder="Service fee" value={pricing.baseLabel ?? ''} onChange={(event) => update((next) => { next.pricing.baseLabel = event.target.value || undefined; })} />
+              </label>
+              <Money label={`${feeLabel(pricing)} (per order)`} value={pricing.base} onChange={(value) => update((next) => { next.pricing.base = value; })} />
               <Money label="Minimum order" value={pricing.minimumOrder} onChange={(value) => update((next) => { next.pricing.minimumOrder = value; })} />
             </div>
             <h3>Metal</h3>
@@ -604,12 +824,40 @@ export function ShopEditor({ mode = 'admin', slug: slugProp, role = 'admin' }: E
                 </div>
               </>
             )}
-            <h3>Finish</h3>
+            <h3>Colour surcharge</h3>
+            <p className="admin-muted admin-section__hint">A flat amount per tooth on a metal, whatever the karat — white and rose gold usually cost extra. Added on top of the metal price, and on top of a set price too.</p>
             <div className="admin-grid admin-grid--prices">
-              {pick(STYLES, catalog.styles).map((style) => (
-                <Money key={style.id} label={style.label} value={pricing.stylePerTooth[style.id]} onChange={(value) => update((next) => { next.pricing.stylePerTooth[style.id] = value; })} />
+              {pick(METALS, catalog.metals).map((metal) => (
+                <Money
+                  key={metal.id}
+                  label={`${metal.label} extra`}
+                  value={pricing.colourSurcharge?.[metal.id] ?? 0}
+                  onChange={(value) => update((next) => {
+                    const surcharge = { ...next.pricing.colourSurcharge };
+                    if (value) surcharge[metal.id] = value;
+                    else delete surcharge[metal.id];
+                    next.pricing.colourSurcharge = Object.keys(surcharge).length ? surcharge : undefined;
+                  })}
+                />
               ))}
             </div>
+            <h3>Finish</h3>
+            <p className="admin-muted admin-section__hint">A finish can cost less than Solid: enter a negative price (e.g. −$60 for open-face, the windows style) and the builder shows it openly as a saving on the style card and in the total.</p>
+            <div className="admin-grid admin-grid--prices">
+              {pick(STYLES, catalog.styles).map((style) => (
+                <Money key={style.id} label={style.label} min={-100_000} value={pricing.stylePerTooth[style.id]} onChange={(value) => update((next) => { next.pricing.stylePerTooth[style.id] = value; })} />
+              ))}
+            </div>
+            {(catalog.extras?.length ?? 0) > 0 && (
+              <>
+                <h3>Tooth extras</h3>
+                <div className="admin-grid admin-grid--prices">
+                  {pick(TOOTH_EXTRAS, catalog.extras ?? []).map((extra) => (
+                    <Money key={extra.id} label={extra.label} value={pricing.extraPerTooth?.[extra.id] ?? 0} onChange={(value) => update((next) => { next.pricing.extraPerTooth = { ...next.pricing.extraPerTooth, [extra.id]: value }; })} />
+                  ))}
+                </div>
+              </>
+            )}
             {catalog.types.includes('iced') && (
               <>
                 <h3>Stones and settings</h3>
@@ -621,8 +869,19 @@ export function ShopEditor({ mode = 'admin', slug: slugProp, role = 'admin' }: E
                     <Money key={setting.id} label={`${setting.label} setting`} value={pricing.settingPerTooth[setting.id]} onChange={(value) => update((next) => { next.pricing.settingPerTooth[setting.id] = value; })} />
                   ))}
                 </div>
+                {(catalog.grades?.length ?? 0) > 0 && (
+                  <>
+                    <h3>Diamond grades</h3>
+                    <p className="admin-muted admin-section__hint">The quality of the stones on an iced tooth, per tooth on top of the stone price. Only the tiers for a tooth's stone are offered: Grown VVS goes with lab diamonds, the Natural tiers with natural diamonds.</p>
+                    <div className="admin-grid admin-grid--prices">
+                      {pick(DIAMOND_GRADES, catalog.grades ?? []).map((grade) => (
+                        <Money key={grade.id} label={grade.label} value={pricing.gradePerTooth?.[grade.id] ?? 0} onChange={(value) => update((next) => { next.pricing.gradePerTooth = { ...next.pricing.gradePerTooth, [grade.id]: value }; })} />
+                      ))}
+                    </div>
+                  </>
+                )}
                 <h3>Iced, all-in per tooth</h3>
-                <p className="admin-muted admin-section__hint">For shops whose iced price changes with the karat: one price per tooth that covers metal and stones. The setting price and open-face share still apply on top. Leave a cell blank if you don't offer that combination; customers won't see it.</p>
+                <p className="admin-muted admin-section__hint">For shops whose iced price changes with the karat: one price per tooth that covers metal and stones. The setting price, open-face share, and diamond grades still apply on top. Leave a cell blank if you don't offer that combination; customers won't see it.</p>
                 <label className="admin-check">
                   <input type="checkbox" checked={Boolean(pricing.icedPerTooth)} onChange={(event) => update((next) => { if (event.target.checked) next.pricing.icedPerTooth = startingIcedTable(next.pricing, next.catalog); else delete next.pricing.icedPerTooth; })} />
                   <span>Price iced teeth all-in by metal and karat</span>
@@ -634,7 +893,7 @@ export function ShopEditor({ mode = 'admin', slug: slugProp, role = 'admin' }: E
                     <p className="admin-muted admin-section__hint">An open face holds fewer stones than a full face. Charge a share of the stone and setting prices, plus your open-face labour.</p>
                     <div className="admin-grid admin-grid--prices">
                       <Money label="Share of stone price" step={5} suffix="%" value={pricing.icedOpenFace?.stoneShare ?? 100} onChange={(value) => update((next) => { next.pricing.icedOpenFace = { ...next.pricing.icedOpenFace, stoneShare: Math.min(100, value) }; })} />
-                      <Money label="Open-face labour" value={pricing.icedOpenFace?.perTooth ?? pricing.stylePerTooth['open-face']} onChange={(value) => update((next) => { next.pricing.icedOpenFace = { stoneShare: next.pricing.icedOpenFace?.stoneShare ?? 100, perTooth: value }; })} />
+                      <Money label="Open-face labour" min={-100_000} value={pricing.icedOpenFace?.perTooth ?? pricing.stylePerTooth['open-face']} onChange={(value) => update((next) => { next.pricing.icedOpenFace = { stoneShare: next.pricing.icedOpenFace?.stoneShare ?? 100, perTooth: value }; })} />
                     </div>
                   </>
                 )}
@@ -644,7 +903,7 @@ export function ShopEditor({ mode = 'admin', slug: slugProp, role = 'admin' }: E
                     <p className="admin-muted admin-section__hint">An opal centre with a border of stones round it. Charge a share of the stone and setting prices, plus the opal. Until you set them, these follow your open-face share and your Opals price.</p>
                     <div className="admin-grid admin-grid--prices">
                       <Money label="Share of stone price" step={5} suffix="%" value={icedOpalPrice(pricing).stoneShare} onChange={(value) => update((next) => { next.pricing.icedOpal = { ...next.pricing.icedOpal, stoneShare: Math.min(100, value) }; })} />
-                      <Money label="Opal and labour" value={icedOpalPrice(pricing).perTooth} onChange={(value) => update((next) => { next.pricing.icedOpal = { ...next.pricing.icedOpal, perTooth: value }; })} />
+                      <Money label="Opal and labour" min={-100_000} value={icedOpalPrice(pricing).perTooth} onChange={(value) => update((next) => { next.pricing.icedOpal = { ...next.pricing.icedOpal, perTooth: value }; })} />
                     </div>
                   </>
                 )}
@@ -664,6 +923,13 @@ export function ShopEditor({ mode = 'admin', slug: slugProp, role = 'admin' }: E
                 Add a set-size discount
               </button>
             )}
+            <h3>Set prices</h3>
+            <p className="admin-muted admin-section__hint">What a whole set costs in each metal: a 6/6 is 12 teeth, an 8/8 is 16, and so on. A set of that size or bigger uses the biggest size it reaches, so the price never jumps backwards. A set price wins over the percentage discount above for the metals that have one; the percentage still applies to the rest. Set prices don&apos;t apply to metal priced from the live market — those teeth use the day&apos;s quote instead, so a fixed set price can&apos;t turn the gold price&apos;s daily movement into a phantom saving.</p>
+            <label className="admin-check">
+              <input type="checkbox" checked={Boolean(pricing.setPrices)} onChange={(event) => update((next) => { if (event.target.checked) next.pricing.setPrices = [12, 16, 20, 24].map((size) => ({ size, prices: {} })); else delete next.pricing.setPrices; })} />
+              <span>Price whole sets by metal and karat</span>
+            </label>
+            {pricing.setPrices && <SetPricesTable pricing={pricing} catalog={catalog} onChange={(table) => update((next) => { next.pricing.setPrices = table; })} />}
             <h3>Back teeth</h3>
             <p className="admin-muted admin-section__hint">Premolars and molars are bigger than front teeth. Price them as a share of a front tooth's price: 100% is the same, 125% is a quarter more. Covers metal, finish, stones and setting.</p>
             <div className="admin-grid admin-grid--prices">

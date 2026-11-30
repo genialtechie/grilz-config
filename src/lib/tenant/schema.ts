@@ -3,15 +3,18 @@ import {
   ADD_ON_ID,
   CHARMS,
   CUTS,
+  DIAMOND_GRADES,
   MAX_ADD_ONS,
   GRILLZ_TYPES,
   INSCRIPTION_STYLES,
   KARATS,
   METALS,
   MOLDS,
+  PVD_COLORS,
   SETTINGS,
   STONES,
   STYLES,
+  TOOTH_EXTRAS,
 } from '../renderSpec.js';
 
 // A tenant (jeweler) config: everything that differs between shops. The option
@@ -27,16 +30,25 @@ export const GrillzTypeSchema = z.enum(ids(GRILLZ_TYPES));
 export const StyleIdSchema = z.enum(ids(STYLES));
 export const SettingIdSchema = z.enum(ids(SETTINGS));
 export const StoneIdSchema = z.enum(ids(STONES));
+export const GradeIdSchema = z.enum(ids(DIAMOND_GRADES));
+export const ExtraIdSchema = z.enum(ids(TOOTH_EXTRAS));
+export const PvdColorIdSchema = z.enum(ids(PVD_COLORS));
 export const CutIdSchema = z.enum(ids(CUTS));
 export const MoldIdSchema = z.enum(ids(MOLDS));
 export const InscriptionStyleIdSchema = z.enum(ids(INSCRIPTION_STYLES));
 export const CharmIdSchema = z.enum(ids(CHARMS));
 
 const money = z.number().min(0).max(100_000);
+/**
+ * A price that can go below zero: styles can be priced below the base style
+ * (MAG-219 — Trax lists Windows at -$60, and a shop prices it the same way).
+ * Everything else stays non-negative.
+ */
+const signedMoney = z.number().min(-100_000).max(100_000);
 const multiplier = z.number().min(0.1).max(10);
 const nonEmptyUnique = <T extends z.ZodTypeAny>(item: T) =>
   z.array(item).min(1).refine((list) => new Set(list).size === list.length, 'Each option can be listed once.');
-const priceMap = <K extends z.ZodEnum<[string, ...string[]]>>(key: K) => z.record(key, money);
+const priceMap = <K extends z.ZodEnum<[string, ...string[]]>>(key: K, value: z.ZodTypeAny = money) => z.record(key, value);
 
 export const FONT_PAIRS = ['serif-classic', 'modern-sans', 'editorial'] as const;
 export const PRICE_DISPLAYS = ['exact', 'from', 'hidden'] as const;
@@ -66,8 +78,15 @@ export const CatalogSchema = z.object({
   styles: nonEmptyUnique(StyleIdSchema),
   settings: nonEmptyUnique(SettingIdSchema),
   stones: nonEmptyUnique(StoneIdSchema),
-  cuts: nonEmptyUnique(CutIdSchema),
+  /** May be empty: no cut choice, and the builder hides the Cut group (MAG-205). */
+  cuts: z.array(CutIdSchema).refine((list) => new Set(list).size === list.length, 'Each option can be listed once.'),
   molds: nonEmptyUnique(MoldIdSchema),
+  /** Named tooth extras the shop sells (MAG-204); absent = none. */
+  extras: z.array(ExtraIdSchema).refine((list) => new Set(list).size === list.length, 'Each option can be listed once.').optional(),
+  /** PVD colour coat (MAG-214): the shop offers it; absent = not offered. Colour costs nothing extra. */
+  pvd: z.boolean().optional(),
+  /** Diamond grade tiers the shop sells (MAG-215); absent = none. */
+  grades: z.array(GradeIdSchema).refine((list) => new Set(list).size === list.length, 'Each option can be listed once.').optional(),
   fangs: z.boolean(),
   inscription: z.object({ enabled: z.boolean(), styles: nonEmptyUnique(InscriptionStyleIdSchema) }),
   /** The "Make it yours" step: free-text idea and inspiration upload. */
@@ -101,10 +120,19 @@ export const PricingSchema = z.object({
   source: z.enum(['default', 'quick', 'custom']).optional(),
   display: z.enum(PRICE_DISPLAYS),
   base: money,
+  /** What the per-order fee is called ("Appointment fee", "Mold kit"…); absent = "Service fee". */
+  baseLabel: z.string().trim().max(40).optional(),
   metalPerTooth: priceMap(MetalIdSchema),
   /** Applies to gold only (yellow, white, rose). */
   karatMultiplier: z.record(KaratIdSchema, multiplier),
-  stylePerTooth: priceMap(StyleIdSchema),
+  /**
+   * Per-tooth finish prices. A style can cost less than the base style
+   * (Solid, $0): a negative price is a below-base style, shown openly as
+   * -$60 / tooth in the builder and as a negative "Style & finish" line in
+   * the summary (MAG-219). The shop still sets every price — a style with
+   * no price is not offered, never free by accident.
+   */
+  stylePerTooth: priceMap(StyleIdSchema, signedMoney),
   stonePerTooth: priceMap(StoneIdSchema),
   settingPerTooth: priceMap(SettingIdSchema),
   extras: z.object({ fangs: money, permanent: money, photo: money }),
@@ -183,6 +211,33 @@ export const PricingSchema = z.object({
     .max(4)
     .refine((tiers) => new Set(tiers.map((tier) => tier.minTeeth)).size === tiers.length, 'Each set size can have one discount.')
     .optional(),
+  /**
+   * Set prices by metal (MAG-204): whole-set prices, gold by karat and the
+   * other metals by name (the same key as the iced table). A size entry's
+   * price is what the whole set costs in that metal; a missing cell is a
+   * metal with no set price. Absent = per-tooth prices, as before.
+   */
+  setPrices: z
+    .array(
+      z.object({
+        size: z.number().int().min(2).max(32),
+        prices: z.record(IcedKeySchema, money),
+      }),
+    )
+    .max(4)
+    .refine((tiers) => new Set(tiers.map((tier) => tier.size)).size === tiers.length, 'Each set size can have one price.')
+    .optional(),
+  /**
+   * A flat surcharge per tooth on a metal (MAG-204): white and rose gold cost
+   * a fixed amount over the base metal price, whatever the karat. Applies to
+   * fixed metal prices only — a market-linked quote already is that metal's
+   * price. Absent = no surcharge.
+   */
+  colourSurcharge: z.record(MetalIdSchema, money).optional(),
+  /** Named tooth extras, per tooth (MAG-204); absent = none offered. */
+  extraPerTooth: z.record(ExtraIdSchema, money).optional(),
+  /** Diamond grade tiers, per tooth (MAG-215); absent = none offered. */
+  gradePerTooth: z.record(GradeIdSchema, money).optional(),
 });
 
 export const DepositSchema = z.object({
@@ -194,6 +249,30 @@ export const DepositSchema = z.object({
   ]),
   link: z.string().url().optional(),
 });
+
+/** The pricing with cut prices kept only for the cuts on offer (none left = no `cuts` table). */
+export const pruneCutPrices = <P extends { cuts?: Partial<Record<string, unknown>> }>(pricing: P, offered: readonly string[]): P => {
+  if (!pricing.cuts) return pricing;
+  const kept = Object.fromEntries(Object.entries(pricing.cuts).filter(([id]) => offered.includes(id)));
+  const { cuts: _drop, ...rest } = pricing;
+  return (Object.keys(kept).length ? { ...rest, cuts: kept } : rest) as P;
+};
+
+/** The pricing with extra prices kept only for the extras on offer (none left = no `extraPerTooth` table). */
+export const pruneExtraPrices = <P extends { extraPerTooth?: Partial<Record<string, unknown>> }>(pricing: P, offered: readonly string[]): P => {
+  if (!pricing.extraPerTooth) return pricing;
+  const kept = Object.fromEntries(Object.entries(pricing.extraPerTooth).filter(([id]) => offered.includes(id)));
+  const { extraPerTooth: _drop, ...rest } = pricing;
+  return (Object.keys(kept).length ? { ...rest, extraPerTooth: kept } : rest) as P;
+};
+
+/** The pricing with grade prices kept only for the tiers on offer (none left = no `gradePerTooth` table). */
+export const pruneGradePrices = <P extends { gradePerTooth?: Partial<Record<string, unknown>> }>(pricing: P, offered: readonly string[]): P => {
+  if (!pricing.gradePerTooth) return pricing;
+  const kept = Object.fromEntries(Object.entries(pricing.gradePerTooth).filter(([id]) => offered.includes(id)));
+  const { gradePerTooth: _drop, ...rest } = pricing;
+  return (Object.keys(kept).length ? { ...rest, gradePerTooth: kept } : rest) as P;
+};
 
 export const TenantConfigSchema = z
   .object({
@@ -217,6 +296,8 @@ export const TenantConfigSchema = z
     need(catalog.styles, pricing.stylePerTooth, 'stylePerTooth');
     need(catalog.stones, pricing.stonePerTooth, 'stonePerTooth');
     need(catalog.settings, pricing.settingPerTooth, 'settingPerTooth');
+    need(catalog.extras ?? [], pricing.extraPerTooth ?? {}, 'extraPerTooth');
+    need(catalog.grades ?? [], pricing.gradePerTooth ?? {}, 'gradePerTooth');
     if (catalog.inscription.enabled) need(catalog.inscription.styles, pricing.inscription, 'inscription');
     if (deposit.mode === 'link' && !deposit.link) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['deposit', 'link'], message: 'Add the payment link.' });
     if (pricing.display === 'hidden' && deposit.mode !== 'none' && deposit.rule.type !== 'fixed') {
@@ -225,7 +306,10 @@ export const TenantConfigSchema = z
     if (catalog.types.includes('iced') && (!catalog.settings.length || !catalog.stones.length)) {
       ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['catalog', 'types'], message: 'Iced out needs at least one setting and stone.' });
     }
-  });
+  })
+  // Pricing only ever charges for cuts the shop offers: drop entries left over from cuts turned off.
+  // The same for named extras and diamond grade tiers.
+  .transform((config) => ({ ...config, pricing: pruneGradePrices(pruneExtraPrices(pruneCutPrices(config.pricing, config.catalog.cuts), config.catalog.extras ?? []), config.catalog.grades ?? []) }));
 
 export type TenantConfig = z.infer<typeof TenantConfigSchema>;
 export type TenantCatalog = TenantConfig['catalog'];

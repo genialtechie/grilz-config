@@ -297,7 +297,7 @@ export function planToSpec(raw: unknown, current: RenderSpec | null, config: Ten
   const notes = new Set<string>();
   const differences: string[] = [];
   const fresh = !current;
-  const base: RenderSpec = current ?? { ...defaultSet(catalog), teeth: [] };
+  const base: RenderSpec = current ?? { ...defaultSet(catalog, config.pricing), teeth: [] };
   const look = (plan.look && typeof plan.look === 'object' ? plan.look : {}) as Partial<DescribePlan['look']>;
 
   // Which teeth.
@@ -357,7 +357,7 @@ export function planToSpec(raw: unknown, current: RenderSpec | null, config: Ten
   }
 
   // The whole set.
-  const cut = has(catalog.cuts, plan.cut) ? (plan.cut as RenderSpec['cut']) : catalog.cuts.includes(base.cut) ? base.cut : defaultSet(catalog).cut;
+  const cut = has(catalog.cuts, plan.cut) ? (plan.cut as RenderSpec['cut']) : catalog.cuts.includes(base.cut) ? base.cut : defaultSet(catalog, config.pricing).cut;
   const fangs = catalog.fangs && (plan.fangs === null || plan.fangs === undefined ? base.fangs : plan.fangs) && FANG_TEETH.some((index) => indices.includes(index));
   const inSet = new Set(indices);
   let inscriptions: Inscription[] = base.inscriptions.filter((inscription) => inscription.teeth.every((index) => inSet.has(index)));

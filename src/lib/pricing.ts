@@ -1,4 +1,4 @@
-import { CHARMS, CUTS, fangCount, icedOpal, icedOpenFace, isGold, label, MOLDS, toothPosition, type AddOn, type CharmId, type CutId, type GrillzType, type InscriptionStyleId, type KaratId, type MetalId, type RenderTooth, type SetOptions, type SettingId, type StoneId, type StyleId, type ToothDesign } from './renderSpec.js';
+import { CHARMS, CUTS, DIAMOND_GRADES, fangCount, gradePairsWithStone, icedOpal, icedOpenFace, isGold, KARATS, label, METALS, MOLDS, TOOTH_EXTRAS, toothPosition, type AddOn, type CharmId, type CutId, type ExtraId, type GradeId, type GrillzType, type InscriptionStyleId, type KaratId, type MetalId, type RenderTooth, type SetOptions, type SettingId, type StoneId, type StyleId, type ToothDesign } from './renderSpec.js';
 import type { CUT_UNITS, ICED_KEYS, TenantDeposit, TenantPricing } from './tenant/schema.js';
 
 type IcedKey = (typeof ICED_KEYS)[number];
@@ -30,7 +30,41 @@ export const metalPerTooth = (pricing: TenantPricing, metal: MetalId, karat: Kar
   return Math.round((pricing.metalPerTooth[metal] ?? 0) * (isGold(metal) ? pricing.karatMultiplier[karat] ?? 1 : 1));
 };
 
+/** Whether a tooth's metal price comes from a market quote (metal-price items — the colour surcharge, set prices — don't apply on top of one; labour/finish charges like styles and extras still do). */
+export const metalQuoted = (pricing: TenantPricing, metal: MetalId, karat: KaratId) =>
+  Boolean(pricing.market?.enabled && pricing.market.quote?.perTooth[quoteKey(metal, karat)] !== undefined);
+
+/** The set-price table's row for a tooth: gold by karat, the others by name (the iced-table key). */
+export const setPriceKey = (metal: MetalId, karat: KaratId): IcedKey => icedKey(metal, karat);
+
+/** The label for a set-price row: a karat ("10K") or a metal ("Silver"). */
+export const setPriceKeyLabel = (key: IcedKey) => KARATS.find((karat) => karat.id === key)?.label ?? `${key[0].toUpperCase()}${key.slice(1)}`;
+
+/**
+ * The set price for this many teeth of one metal (gold by karat): the biggest
+ * set size at or below the count that has a price for it. Undefined without
+ * one — then the per-tooth price applies.
+ */
+export const setPriceCell = (pricing: TenantPricing, key: IcedKey, count: number) => {
+  const cell = (pricing.setPrices ?? [])
+    .filter((tier) => tier.size <= count && tier.prices[key] !== undefined)
+    .sort((a, b) => b.size - a.size)[0];
+  return cell ? { size: cell.size, price: cell.prices[key]! } : undefined;
+};
+
+/** A flat surcharge per tooth on a metal (white and rose gold cost extra, whatever the karat). */
+export const colourPerTooth = (pricing: TenantPricing, metal: MetalId) => pricing.colourSurcharge?.[metal] ?? 0;
+
+/** One named tooth extra's price per tooth. */
+export const extraPrice = (pricing: TenantPricing, extra: ExtraId) => pricing.extraPerTooth?.[extra] ?? 0;
+
+/** One diamond grade tier's price per tooth (MAG-215). */
+export const gradePrice = (pricing: TenantPricing, grade: GradeId) => pricing.gradePerTooth?.[grade] ?? 0;
+
 export type CutPrice = { amount: number; per: (typeof CUT_UNITS)[number] };
+
+/** What the shop calls its per-order fee. */
+export const feeLabel = (pricing: Pick<TenantPricing, 'baseLabel'>) => pricing.baseLabel?.trim() || 'Service fee';
 
 /** What a fit costs and how it's counted. Shops without cut prices keep the first rule: permanent look per order, deep cut free. */
 export const cutPrice = (pricing: TenantPricing, cut: CutId): CutPrice =>
@@ -54,9 +88,17 @@ export const offered = (pricing: TenantPricing, design: Pick<ToothDesign, 'type'
  */
 export const nearestOffered = (pricing: TenantPricing, design: ToothDesign, stones: readonly StoneId[], karats: readonly KaratId[]): ToothDesign | null => {
   if (offered(pricing, design)) return design;
+  // A grade pairs with one stone: changing the stone drops a grade that no
+  // longer pairs with it (MAG-215), so a design never carries a grade its
+  // stone can't show.
+  const withStone = (stone: StoneId): ToothDesign => {
+    const next = { ...design, stone };
+    if (next.grade && !gradePairsWithStone(next.grade, stone)) delete next.grade;
+    return next;
+  };
   const tries: ToothDesign[] = [
-    ...stones.map((stone) => ({ ...design, stone })),
-    ...(isGold(design.metal) ? karats.flatMap((karat) => [design.stone, ...stones].map((stone) => ({ ...design, karat, stone }))) : []),
+    ...stones.map(withStone),
+    ...(isGold(design.metal) ? karats.flatMap((karat) => [design.stone, ...stones].map((stone) => ({ ...withStone(stone), karat }))) : []),
   ];
   return tries.find((attempt) => offered(pricing, attempt)) ?? null;
 };
@@ -85,6 +127,70 @@ export const archCount = (teeth: readonly { index: number }[]) => new Set(teeth.
 export const volumeDiscount = (pricing: TenantPricing, teeth: number) =>
   (pricing.volume ?? []).filter((tier) => teeth >= tier.minTeeth).reduce((best, tier) => Math.max(best, tier.percentOff), 0);
 
+/** A live volume-discount hint: the next set-price tier within reach for one metal. */
+export type VolumeHint = { key: IcedKey; label: string; more: number; saving: number };
+
+/**
+ * The next set-price tier for each metal in the set, as a live hint in the
+ * summary — "4 more 14K teeth → −$50/tooth" (MAG-216). The saving is the
+ * per-tooth metal price at the next tier against what the tooth costs now:
+ * the current tier's price/size when the set already reaches one, else the
+ * fixed per-tooth metal price. Only the next tier up, only when it actually
+ * saves at least a dollar a tooth — a bigger tier's price can be worse per
+ * tooth if the shop's table is off, and a hint must never promise a saving
+ * that isn't there. And only when the whole jump is worth naming: a hint
+ * whose total saving (more × saving) is under $20 is noise, not a nudge —
+ * "4 more 10K teeth → −$1/tooth" is correct but worth $4 (Cowork's preview
+ * test). The $20 is a judgment call, tunable if Haleem wants a different bar.
+ * The count is every non-all-in tooth of the key, quoted or not — the same
+ * count priceBreakdown uses, because the tier the unquoted teeth pay is set
+ * by the whole key's count. A hint only fires when at least one tooth of the
+ * key actually takes a set price: a fully-quoted key gets no hint, since no
+ * tooth in it would ever pay a set price. Below the first tier, the current
+ * reference is the cheapest list price among the key's unquoted teeth, so
+ * the saving is a floor every tooth saves at least — and it never depends on
+ * which tooth comes first. All-in iced teeth take no set price and don't
+ * count. A shop hiding its prices gets no hint either. Display-only: the
+ * hint names the tier, it never applies anything. The % volume discount has
+ * no hint: it keys off the total tooth count, not a per-metal ladder, and it
+ * never applies to set-priced metal — a % hint on this set would not match
+ * what the customer pays.
+ */
+export const volumeHints = (pricing: TenantPricing, teeth: readonly RenderTooth[]): VolumeHint[] => {
+  if (pricing.display === 'hidden' || !(pricing.setPrices ?? []).length) return [];
+  const byKey = new Map<IcedKey, { count: number; takesSetPrice: boolean; minList: number }>();
+  teeth.forEach((tooth) => {
+    if (tooth.type === 'iced' && icedAllIn(pricing, tooth) !== undefined) return;
+    const key = setPriceKey(tooth.metal, tooth.karat);
+    const group = byKey.get(key) ?? { count: 0, takesSetPrice: false, minList: Infinity };
+    group.count += 1;
+    // A market-quoted tooth counts toward the tier (priceBreakdown's
+    // keyCounts counts it too) but never takes a set price itself — only an
+    // unquoted tooth of the key sets the current reference (re-review F1).
+    if (!metalQuoted(pricing, tooth.metal, tooth.karat)) {
+      group.takesSetPrice = true;
+      group.minList = Math.min(group.minList, metalPerTooth(pricing, tooth.metal, tooth.karat));
+    }
+    byKey.set(key, group);
+  });
+  const hints: VolumeHint[] = [];
+  byKey.forEach((group, key) => {
+    if (!group.takesSetPrice) return;
+    const next = (pricing.setPrices ?? [])
+      .filter((tier) => tier.size > group.count && tier.prices[key] !== undefined)
+      .sort((a, b) => a.size - b.size)[0];
+    if (!next) return;
+    const current = setPriceCell(pricing, key, group.count);
+    const nowPerTooth = current ? current.price / current.size : group.minList;
+    const saving = Math.round(nowPerTooth - next.prices[key]! / next.size);
+    if (saving < 1) return;
+    const more = next.size - group.count;
+    if (more * saving < 20) return;
+    hints.push({ key, label: setPriceKeyLabel(key), more, saving });
+  });
+  return hints.sort((a, b) => b.saving - a.saving);
+};
+
 /** A tooth's share of the front-tooth price, by where it sits (1 = the same as the front). */
 export const positionFactor = (pricing: TenantPricing, index: number) => {
   const position = toothPosition(index);
@@ -97,7 +203,7 @@ export const positionFactor = (pricing: TenantPricing, index: number) => {
  * before the shop's minimum applies.
  */
 export const priceBreakdown = (pricing: TenantPricing, teeth: RenderTooth[], set: SetOptions, addOns: readonly AddOn[] = [], promo: Promo | null = null): PriceBreakdown => {
-  const lines: PriceLine[] = [{ label: 'Service fee', amount: pricing.base }];
+  const lines: PriceLine[] = [{ label: feeLabel(pricing), amount: pricing.base }];
   if (teeth.length === 0) return { lines, total: pricing.base };
   const sum = (fn: (tooth: ToothDesign) => number) => teeth.reduce((total, tooth) => total + fn(tooth), 0);
   const add = (label: string, amount: number) => amount && lines.push({ label, amount });
@@ -110,9 +216,46 @@ export const priceBreakdown = (pricing: TenantPricing, teeth: RenderTooth[], set
   };
   // Iced teeth from the shop's all-in table replace metal plus stones.
   const allIn = (tooth: ToothDesign) => (tooth.type === 'iced' ? icedAllIn(pricing, tooth) : undefined);
-  const metalOf = (tooth: ToothDesign) => (allIn(tooth) === undefined ? metalPerTooth(pricing, tooth.metal, tooth.karat) : 0);
+  // Set prices replace the metal part: the biggest set size at or below how
+  // many teeth of this metal (gold by karat) the set has. Counted per key, so
+  // a mixed set only discounts the metal that reaches a set size.
+  const keyCounts = new Map<IcedKey, number>();
+  teeth.forEach((tooth) => {
+    if (allIn(tooth) === undefined) keyCounts.set(setPriceKey(tooth.metal, tooth.karat), (keyCounts.get(setPriceKey(tooth.metal, tooth.karat)) ?? 0) + 1);
+  });
+  const setPerTooth = (tooth: ToothDesign) => {
+    if (allIn(tooth) !== undefined) return undefined;
+    // A set price never overrides a market-linked quote: the quote is the
+    // shop's live price for that metal, and a fixed set price would turn the
+    // quote's daily movement into a phantom "saving" on the Set price line.
+    // Set prices apply to fixed-price metal only (MAG-204 review).
+    if (metalQuoted(pricing, tooth.metal, tooth.karat)) return undefined;
+    const cell = setPriceCell(pricing, setPriceKey(tooth.metal, tooth.karat), keyCounts.get(setPriceKey(tooth.metal, tooth.karat)) ?? 0);
+    return cell ? cell.price / cell.size : undefined;
+  };
+  const metalOf = (tooth: ToothDesign) => (allIn(tooth) === undefined ? (setPerTooth(tooth) ?? metalPerTooth(pricing, tooth.metal, tooth.karat)) : 0);
+  // Colour is a flat surcharge on the fixed metal price, on top of a set
+  // price too; all-in iced teeth already include everything.
+  const colourOf = (tooth: ToothDesign) => (allIn(tooth) === undefined && !metalQuoted(pricing, tooth.metal, tooth.karat) ? colourPerTooth(pricing, tooth.metal) : 0);
+  // Named extras never apply to iced teeth (MAG-204 review): the whole face
+  // is covered edge to edge, so there is nowhere to put a cross or a
+  // starburst — the same rule as the other finishes, which the builder
+  // already gates for iced teeth. The picker hides them there too.
+  const extrasOf = (tooth: ToothDesign) => (tooth.type === 'iced' ? 0 : (tooth.extras ?? []).reduce((total, extra) => total + extraPrice(pricing, extra), 0));
   const stonesOf = (tooth: ToothDesign) => (tooth.type === 'iced' && allIn(tooth) === undefined ? (pricing.stonePerTooth[tooth.stone] ?? 0) * openFaceShare(tooth) : 0);
   const settingOf = (tooth: ToothDesign) => (tooth.type === 'iced' ? (pricing.settingPerTooth[tooth.setting] ?? 0) * openFaceShare(tooth) : 0);
+  // A diamond grade is a stone-quality upgrade (MAG-215): it stacks on
+  // everything a stone price stacks on — the per-part model, an all-in iced
+  // price (the table is keyed by stone, not by grade, so the grade is not
+  // baked into the cell the way the colour surcharge's metal is), a set
+  // price and a market quote (a stone price, not a metal price — the settled
+  // engine rule is that only metal-price items are gated on quotes). Like
+  // the stone price, it takes the open-face border share: fewer stones round
+  // the frame, less of an upgrade to pay for.
+  const gradeOf = (tooth: ToothDesign) => {
+    const grade = tooth.type === 'iced' ? tooth.grade : undefined;
+    return grade && gradePairsWithStone(grade, tooth.stone) ? gradePrice(pricing, grade) * openFaceShare(tooth) : 0;
+  };
   // Open face takes its share of the stones: the part of the all-in price above the plain metal.
   const icedOf = (tooth: ToothDesign) => {
     const price = allIn(tooth);
@@ -121,25 +264,101 @@ export const priceBreakdown = (pricing: TenantPricing, teeth: RenderTooth[], set
     const plain = metalPerTooth(pricing, tooth.metal, tooth.karat);
     return Math.min(price, plain) + Math.max(0, price - plain) * openFaceShare(tooth);
   };
-  const metal = sum(metalOf);
+  // Metal is totalled per set-price row, rounded to the dollar: a set price
+  // divided by its size rarely splits evenly (e.g. $1,250 / 12). The Metal
+  // line shows the per-tooth total and the Set price line takes the saving
+  // off, like the set-size discount below — never both at once.
+  const metalGroups = [...keyCounts.entries()].map(([key, count]) => {
+    const teethOfKey = teeth.filter((tooth) => allIn(tooth) === undefined && setPriceKey(tooth.metal, tooth.karat) === key);
+    const list = teethOfKey.reduce((total, tooth) => total + metalPerTooth(pricing, tooth.metal, tooth.karat), 0);
+    // The cell only applies when a tooth of this metal actually takes a set
+    // price — market-quoted teeth never do (see setPerTooth above).
+    const cell = teethOfKey.some((tooth) => setPerTooth(tooth) !== undefined) ? setPriceCell(pricing, key, count) : undefined;
+    return { key, count, list, charged: cell ? Math.round((count * cell.price) / cell.size) : list, cell };
+  });
+  const metal = metalGroups.reduce((total, group) => total + group.list, 0);
   const iced = Math.round(sum(icedOf));
   const finishes = sum(finish);
   const stones = Math.round(sum(stonesOf));
   const settings = Math.round(sum(settingOf));
+  const grades = Math.round(sum(gradeOf));
+  const colour = sum(colourOf);
+  const extras = Math.round(sum(extrasOf));
   const allInTeeth = teeth.filter((tooth) => allIn(tooth) !== undefined).length;
   const metalTeeth = teeth.length - allInTeeth;
   add(`Metal · ${metalTeeth} teeth`, metal);
+  // Colour, per metal that charges it.
+  const colourGroups = new Map<MetalId, { count: number; amount: number }>();
+  teeth.forEach((tooth) => {
+    const amount = colourOf(tooth);
+    if (!amount) return;
+    const group = colourGroups.get(tooth.metal) ?? { count: 0, amount: 0 };
+    group.count += 1;
+    group.amount += amount;
+    colourGroups.set(tooth.metal, group);
+  });
+  colourGroups.forEach((group, metalId) => add(`${label(METALS, metalId)} colour · ${group.count} ${group.count === 1 ? 'tooth' : 'teeth'}`, group.amount));
+  // Why the metal total is lower (or higher) than per tooth: one line per set-priced metal.
+  metalGroups.forEach((group) => {
+    if (!group.cell || group.list === group.charged) return;
+    add(`Set price · ${setPriceKeyLabel(group.key)} · ${group.count} teeth`, -(group.list - group.charged));
+  });
   add(`Iced · ${allInTeeth} ${allInTeeth === 1 ? 'tooth' : 'teeth'}`, iced);
   add('Style & finish', finishes);
   add('Stones', stones);
   add('Mosaic setting', settings);
+  // Diamond grade tiers, per tier (iced teeth only — see gradeOf above).
+  const gradeGroups = new Map<GradeId, { count: number; amount: number }>();
+  teeth.forEach((tooth) => {
+    if (tooth.type !== 'iced' || !tooth.grade) return;
+    const group = gradeGroups.get(tooth.grade) ?? { count: 0, amount: 0 };
+    group.count += 1;
+    group.amount += gradeOf(tooth);
+    gradeGroups.set(tooth.grade, group);
+  });
+  gradeGroups.forEach((group, grade) => add(`${label(DIAMOND_GRADES, grade)} · ${group.count} ${group.count === 1 ? 'tooth' : 'teeth'}`, group.amount));
+  // Named extras, per extra (iced teeth take none — see extrasOf above).
+  const extraGroups = new Map<ExtraId, { count: number; amount: number }>();
+  teeth.forEach((tooth) =>
+    (tooth.type === 'iced' ? [] : (tooth.extras ?? [])).forEach((extra) => {
+      const group = extraGroups.get(extra) ?? { count: 0, amount: 0 };
+      group.count += 1;
+      group.amount += extraPrice(pricing, extra);
+      extraGroups.set(extra, group);
+    }),
+  );
+  extraGroups.forEach((group, extra) => add(`${label(TOOTH_EXTRAS, extra)} · ${group.count} ${group.count === 1 ? 'tooth' : 'teeth'}`, group.amount));
   // Back teeth at the shop's own share of the front price: the difference, on its own line.
   const back = teeth.filter((tooth) => positionFactor(pricing, tooth.index) !== 1);
-  const backAdjustment = Math.round(back.reduce((total, tooth) => total + (metalOf(tooth) + icedOf(tooth) + finish(tooth) + stonesOf(tooth) + settingOf(tooth)) * (positionFactor(pricing, tooth.index) - 1), 0));
+  const backDelta = (tooth: RenderTooth) => (metalOf(tooth) + icedOf(tooth) + finish(tooth) + stonesOf(tooth) + settingOf(tooth) + gradeOf(tooth) + colourOf(tooth) + extrasOf(tooth)) * (positionFactor(pricing, tooth.index) - 1);
+  // Split by whether the tooth's metal is set-priced: the % volume discount
+  // never applies to set-priced metal, so the back-teeth delta on those teeth
+  // must not sit in its base either — a cheaper back tooth would make the
+  // base negative and flip the "discount" into a surcharge. Colour and extras
+  // on set-priced teeth stay in the base: they are charged
+  // on top of the set price, so the % discount does apply to them (MAG-204
+  // review decision).
+  const backSet = Math.round(back.filter((tooth) => setPerTooth(tooth) !== undefined).reduce((total, tooth) => total + backDelta(tooth), 0));
+  const backRest = Math.round(back.filter((tooth) => setPerTooth(tooth) === undefined).reduce((total, tooth) => total + backDelta(tooth), 0));
+  const backAdjustment = backSet + backRest;
   add(`Back teeth · ${back.length} ${back.length === 1 ? 'tooth' : 'teeth'}`, backAdjustment);
-  // The set-size discount comes off everything charged per tooth.
+  // The set-size discount comes off everything charged per tooth — except the
+  // metal of teeth a set price already covers (MAG-204: set prices win for
+  // the metals that have them, the % applies to the rest), and except the
+  // back-teeth delta on those teeth (backRest above, not the whole
+  // backAdjustment).
+  const volumeMetal = teeth.reduce((total, tooth) => {
+    if (allIn(tooth) !== undefined || setPerTooth(tooth) !== undefined) return total;
+    return total + metalPerTooth(pricing, tooth.metal, tooth.karat);
+  }, 0);
   const percent = volumeDiscount(pricing, teeth.length);
-  if (percent) add(`Set discount · ${teeth.length} teeth, ${percent}% off`, -Math.round(((metal + iced + finishes + stones + settings + backAdjustment) * percent) / 100));
+  // A discount line can never be positive: on set-priced teeth the base can go
+  // negative (a below-base finish is the only component — set-priced metal is
+  // 0), which flipped the "discount" into a surcharge (MAG-219 re-review F2,
+  // the same bug class MAG-204 fixed once by excluding backSet). Clamping the
+  // line, not the base, preserves the MAG-204 decision that finishes on
+  // set-priced teeth sit in the % base.
+  if (percent) add(`Set discount · ${teeth.length} teeth, ${percent}% off`, Math.min(0, -Math.round(((volumeMetal + iced + finishes + stones + settings + grades + colour + extras + backRest) * percent) / 100)));
   if (teeth.some((tooth) => tooth.type === 'photo')) add('Photo artwork', pricing.extras.photo);
   // Fangs are built on the upper canines: none in the set, no fangs to charge for.
   const fangs = fangCount(teeth, set.fangs);
@@ -183,7 +402,11 @@ export const priceBreakdown = (pricing: TenantPricing, teeth: RenderTooth[], set
   const subtotal = lines.reduce((total, line) => total + line.amount, 0);
   if (pricing.minimumOrder > subtotal) lines.push({ label: 'Minimum order adjustment', amount: pricing.minimumOrder - subtotal });
   const quote = pricing.market?.enabled ? pricing.market.quote : undefined;
-  const market = quote && teeth.some((tooth) => quote.perTooth[quoteKey(tooth.metal, tooth.karat)] !== undefined)
+  // The market prices ride along only when at least one tooth was actually
+  // priced from the quote — not when every tooth took a set price, a fixed
+  // price or an all-in iced price instead (MAG-204 review).
+  const pricedFromQuote = (tooth: ToothDesign) => allIn(tooth) === undefined && setPerTooth(tooth) === undefined && metalQuoted(pricing, tooth.metal, tooth.karat);
+  const market = quote && teeth.some(pricedFromQuote)
     ? { asOf: quote.asOf, gold: quote.gold, silver: quote.silver, platinum: quote.platinum }
     : undefined;
   return {
@@ -213,9 +436,27 @@ export const priceHints = (pricing: TenantPricing) => {
     /** With `icedStone`, the all-in iced price for that stone when the shop has a table. */
     metal: (metal: MetalId, karat: KaratId, icedStone?: StoneId) => {
       const price = icedStone && pricing.icedPerTooth ? icedAllIn(pricing, { metal, karat, stone: icedStone }) : metalPerTooth(pricing, metal, karat);
-      return price === undefined ? undefined : hint(`${usd(price)} / tooth`);
+      if (price === undefined) return undefined;
+      // A colour surcharge shows on the card (fixed prices only: a market quote already is that metal's price).
+      const surcharge = icedStone || metalQuoted(pricing, metal, karat) ? 0 : colourPerTooth(pricing, metal);
+      // A set price changes what the tooth actually costs at set sizes, so
+      // say so on the card instead of showing only the per-tooth list price
+      // (MAG-204 review): the smallest set size with a price for this metal.
+      // No note for all-in iced or market-quoted metal — set prices apply to
+      // neither.
+      const setCell = icedStone || metalQuoted(pricing, metal, karat)
+        ? undefined
+        : (pricing.setPrices ?? []).filter((tier) => tier.prices[icedKey(metal, karat)] !== undefined).sort((a, b) => a.size - b.size)[0];
+      const setNote = setCell ? ` · ${setCell.size} teeth $${setCell.prices[icedKey(metal, karat)]}` : '';
+      return hint(`${usd(price + surcharge)} / tooth${setNote}`);
     },
-    style: (style: StyleId) => hint(pricing.stylePerTooth[style] ? `+${usd(pricing.stylePerTooth[style]!)} / tooth` : 'Included'),
+    style: (style: StyleId) => {
+      const price = pricing.stylePerTooth[style];
+      if (!price) return hint('Included');
+      // A below-base style (MAG-219): a negative price shows openly as a
+      // saving, not as "+$-60". Solid at $0 stays "Included".
+      return hint(`${price < 0 ? '-' : '+'}${usd(Math.abs(price))} / tooth`);
+    },
     /** All-in for the chosen metal and karat when the shop prices iced teeth from a table. */
     stone: (stone: StoneId, metal?: MetalId, karat?: KaratId) => {
       if (!pricing.icedPerTooth || !metal || !karat) return hint(`+${usd(pricing.stonePerTooth[stone] ?? 0)} / tooth`);

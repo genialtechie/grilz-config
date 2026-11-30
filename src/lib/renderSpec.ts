@@ -43,16 +43,69 @@ export const OPALS = [
   { id: 'blue', label: 'Blue', swatch: '#2f6fd0', render: 'deep blue opal with flashes of green and violet' },
 ] as const;
 
+/**
+ * PVD colour coat colours (MAG-214): a coloured coating on a plain tooth's
+ * metal — colour costs nothing extra on any metal (Haleem, Nov 25). The
+ * ticket's seven colours are authoritative — the teardown says "8 colors" in
+ * one line but lists these seven.
+ */
+export const PVD_COLORS = [
+  { id: 'pink', label: 'Pink', swatch: '#e2477f', render: 'a vivid pink PVD colour coat' },
+  { id: 'royal-blue', label: 'Royal blue', swatch: '#2246c9', render: 'a royal blue PVD colour coat' },
+  { id: 'black', label: 'Black', swatch: '#17171a', render: 'a black PVD colour coat' },
+  { id: 'red', label: 'Red', swatch: '#c41f32', render: 'a red PVD colour coat' },
+  { id: 'light-blue', label: 'Light blue', swatch: '#7fb3e8', render: 'a light blue PVD colour coat' },
+  { id: 'purple', label: 'Purple', swatch: '#7b3fd4', render: 'a purple PVD colour coat' },
+  { id: 'green', label: 'Green', swatch: '#2e9e5b', render: 'a green PVD colour coat' },
+] as const;
+
 export const SETTINGS = [
   { id: 'honeycomb', label: 'Honeycomb', detail: 'Tight hexagon pavé', image: card('setting-honeycomb'), render: 'tight pave: small round stones packed edge to edge in a honeycomb pattern, covering the whole face with no gaps or openings' },
   { id: 'mosaic', label: 'Mosaic', detail: 'Mixed stone sizes', image: card('setting-mosaic'), render: 'a mosaic setting of mixed stone sizes, larger stones surrounded by smaller ones' },
   { id: 'prong', label: 'Prong', detail: 'Uniform rows', image: card('setting-prong'), render: 'a uniform prong setting in neat rows of equal round stones' },
 ] as const;
 
+/**
+ * Named extras a shop can sell per tooth (MAG-204): decorations on a tooth
+ * beyond its finish. Fang, open face, diamond dust and engraving are NOT here
+ * — fang is the set-level Fangs option and the other three are finishes
+ * (STYLES), each with its own price already, so nothing is charged twice.
+ */
+export const TOOTH_EXTRAS = [
+  { id: 'cross', label: 'Cross', detail: 'A small cross on the tooth', render: 'a small cross inlaid in the front of the tooth' },
+  { id: 'star', label: 'Star', detail: 'A small star on the tooth', render: 'a small star inlaid in the front of the tooth' },
+  { id: 'heart', label: 'Heart', detail: 'A small heart on the tooth', render: 'a small heart inlaid in the front of the tooth' },
+  { id: 'lightning', label: 'Lightning bolt', detail: 'A lightning bolt on the tooth', render: 'a lightning bolt inlaid in the front of the tooth' },
+  { id: '3d', label: '3D design', detail: 'A raised 3D shape on the tooth', render: 'a raised three-dimensional shape on the front of the tooth' },
+  { id: 'diamond-shapes', label: 'Diamond shapes', detail: 'Diamond-shaped stones or cut-outs', render: 'diamond-shaped stones set into the front of the tooth' },
+  { id: '3d-animal', label: '3D animal', detail: 'A raised 3D animal on the tooth', render: 'a raised three-dimensional animal on the front of the tooth' },
+  { id: 'starburst', label: 'Starburst', detail: 'A starburst pattern cut into the metal', render: 'a starburst pattern cut into the front of the tooth' },
+  { id: 'pineapple', label: 'Pineapple', detail: 'A pineapple motif on the tooth', render: 'a pineapple motif on the front of the tooth' },
+  { id: 'princess', label: 'Princess', detail: 'A princess-cut detail on the tooth', render: 'a princess-cut detail on the front of the tooth' },
+  { id: 'nugget', label: 'Nugget', detail: 'A nugget-textured finish on the tooth', render: 'a nugget texture across the front of the tooth' },
+  { id: 'enamel-fill', label: 'Enamel colour fill', detail: 'Coloured enamel inlaid in the design', render: 'coloured enamel inlaid in the front of the tooth' },
+  { id: 'brushed', label: 'Brushed', detail: 'A brushed matte finish', render: 'a brushed matte finish on the front of the tooth' },
+  { id: 'laser', label: 'Laser', detail: 'Laser-etched detail', render: 'laser-etched detail on the front of the tooth' },
+] as const;
+
 export const STONES = [
   { id: 'moissanite', label: 'Moissanite', detail: 'VVS, passes diamond tester', image: card('stone-moissanite'), render: 'moissanite stones' },
   { id: 'lab', label: 'Lab diamond', detail: 'Real diamond, lab-grown', image: card('stone-lab'), render: 'lab-grown diamonds' },
   { id: 'natural', label: 'Natural diamond', detail: 'VS clarity', image: card('stone-natural'), render: 'natural diamonds' },
+] as const;
+
+/**
+ * Diamond grade tiers in the ice step (MAG-215): the quality of the stones
+ * on an iced tooth, priced per tooth on top of the stone price (Trax: Grown
+ * VVS +$250, Natural SI-VS +$450, Natural VS1 +$650). A tier pairs with one
+ * stone — grown is lab-grown, natural is a natural diamond — so the picker
+ * only shows the tiers for the tooth's stone; moissanite has no tiers (its
+ * quality is already "VVS, passes diamond tester").
+ */
+export const DIAMOND_GRADES = [
+  { id: 'grown-vvs', label: 'Grown VVS', detail: 'Lab-grown diamond, VVS clarity', render: 'lab-grown diamonds, VVS clarity', stone: 'lab' },
+  { id: 'natural-si-vs', label: 'Natural SI-VS', detail: 'Natural diamond, SI-VS clarity', render: 'natural diamonds, SI-VS clarity', stone: 'natural' },
+  { id: 'natural-vs1', label: 'Natural VS1', detail: 'Natural diamond, VS1 clarity', render: 'natural diamonds, VS1 clarity', stone: 'natural' },
 ] as const;
 
 export const FANG_OPTIONS = [
@@ -78,9 +131,12 @@ export type KaratId = Id<typeof KARATS>;
 export type StyleId = Id<typeof STYLES>;
 export type SettingId = Id<typeof SETTINGS>;
 export type StoneId = Id<typeof STONES>;
+export type GradeId = Id<typeof DIAMOND_GRADES>;
+export type ExtraId = Id<typeof TOOTH_EXTRAS>;
 export type CutId = Id<typeof CUTS>;
 export type MoldId = Id<typeof MOLDS>;
 export type OpalId = Id<typeof OPALS>;
+export type PvdColorId = Id<typeof PVD_COLORS>;
 
 /** The design of one tooth. Teeth in a set can differ (e.g. front two plain, rest iced). */
 export type ToothDesign = {
@@ -90,8 +146,18 @@ export type ToothDesign = {
   style: StyleId;
   setting: SettingId;
   stone: StoneId;
+  /** Diamond grade tier, for iced teeth (absent = the stone's standard quality). */
+  grade?: GradeId;
   /** The opal's colour, for the opals style (white when absent). */
   opal?: OpalId;
+  /**
+   * A PVD colour coat on the metal (MAG-214): plain teeth only. A coating,
+   * not a finish — it sits on top of whatever style the tooth has, and is
+   * charged per tooth on top of the metal (and a set price).
+   */
+  pvd?: PvdColorId;
+  /** Named extras on this tooth, in catalog order (absent = none). */
+  extras?: ExtraId[];
 };
 
 /** Options that apply to the whole set. */
@@ -213,8 +279,17 @@ export const label = <T extends readonly { id: string; label: string }[]>(list: 
 /** The opal colour a tooth shows (only for the opals style, on a plain or iced tooth). */
 export const opalOf = (tooth: ToothDesign): OpalId | null => ((tooth.type === 'plain' || tooth.type === 'iced') && tooth.style === 'opals' ? tooth.opal ?? 'white' : null);
 
+/** The stone a grade tier pairs with (grown = lab-grown, natural = a natural diamond). */
+export const gradeStone = (grade: GradeId): StoneId => DIAMOND_GRADES.find((item) => item.id === grade)!.stone;
+/** Whether a grade tier pairs with a stone (moissanite takes no grade). */
+export const gradePairsWithStone = (grade: GradeId | undefined, stone: StoneId) => grade !== undefined && gradeStone(grade) === stone;
+/** The tiers a stone can take, in ticket order. */
+export const gradesForStone = (stone: StoneId) => DIAMOND_GRADES.filter((item) => item.stone === stone);
+/** The grade a tooth shows (only on iced teeth, and only its stone's tiers). */
+export const gradeOf = (tooth: ToothDesign): GradeId | null => (tooth.type === 'iced' && tooth.grade && gradePairsWithStone(tooth.grade, tooth.stone) ? tooth.grade : null);
+
 const designKey = (tooth: ToothDesign) =>
-  [tooth.metal, isGold(tooth.metal) ? tooth.karat : '', tooth.type, tooth.type === 'iced' && !icedBorder(tooth) ? 'solid' : tooth.style, tooth.type === 'iced' ? `${tooth.setting}/${tooth.stone}` : '', opalOf(tooth) ?? ''].join('|');
+  [tooth.metal, isGold(tooth.metal) ? tooth.karat : '', tooth.type, tooth.type === 'iced' && !icedBorder(tooth) ? 'solid' : tooth.style, tooth.type === 'iced' ? `${tooth.setting}/${tooth.stone}${gradeOf(tooth) ? `/${tooth.grade}` : ''}` : '', opalOf(tooth) ?? '', tooth.type === 'plain' ? tooth.pvd ?? '' : '', (tooth.extras ?? []).join(',')].join('|');
 
 /** Groups teeth that share a design, largest group first. */
 export const groupTeeth = <T extends ToothDesign & { index: number }>(teeth: T[]) => {
@@ -225,16 +300,23 @@ export const groupTeeth = <T extends ToothDesign & { index: number }>(teeth: T[]
 
 export const describeTooth = (tooth: ToothDesign) => {
   const metal = `${label(METALS, tooth.metal)}${isGold(tooth.metal) ? ` ${label(KARATS, tooth.karat)}` : ''}`;
+  const grade = gradeOf(tooth) ? `, ${label(DIAMOND_GRADES, gradeOf(tooth)!)}` : '';
   const surface =
     tooth.type === 'iced'
-      ? `Iced${icedOpenFace(tooth) ? ' open face' : icedOpal(tooth) ? ` with ${label(OPALS, opalOf(tooth)!).toLowerCase()} opal centre` : ''} · ${label(SETTINGS, tooth.setting)} · ${label(STONES, tooth.stone)}`
+      ? `Iced${icedOpenFace(tooth) ? ' open face' : icedOpal(tooth) ? ` with ${label(OPALS, opalOf(tooth)!).toLowerCase()} opal centre` : ''} · ${label(SETTINGS, tooth.setting)} · ${label(STONES, tooth.stone)}${grade}`
       : tooth.type === 'photo'
         ? 'Photo'
         : opalOf(tooth)
           ? `${label(OPALS, opalOf(tooth)!)} opals`
           : label(STYLES, tooth.style);
   const extraStyle = tooth.type === 'photo' && tooth.style !== 'solid' ? ` + ${label(STYLES, tooth.style)}` : '';
-  return `${metal} · ${surface}${extraStyle}`;
+  // A PVD coat is a property of the surface, so it reads with the finish,
+  // before the extras — and never on iced or photo teeth, which take none.
+  const coat = tooth.type === 'plain' && tooth.pvd ? ` · ${label(PVD_COLORS, tooth.pvd)} PVD coat` : '';
+  // Iced teeth take no extras (MAG-204 review): the face is covered edge to
+  // edge, so a stored extra is not charged and is not described either.
+  const extras = tooth.type === 'iced' ? '' : (tooth.extras ?? []).map((id) => label(TOOTH_EXTRAS, id)).join(', ');
+  return `${metal} · ${surface}${coat}${extraStyle}${extras ? ` + ${extras}` : ''}`;
 };
 
 /** "“Lainee” in script, engraved with pink enamel, across 6 lower teeth": for the order summary and emails. */
@@ -247,7 +329,8 @@ export const describeInscription = (inscription: Inscription) => {
 /** "Crown charm on the upper left central incisor": for the order summary and emails. */
 export const describeCharm = (charm: Charm) => `${label(CHARMS, charm.id)} charm on the ${wearerToothName(charm.tooth)}`;
 
-export const summarizeDesign = (spec: RenderSpec, addOns: readonly Pick<AddOn, 'id' | 'label'>[] = []): string[] => {
+/** `offeredCuts`: the cuts the shop sells; a design from a shop with none doesn't claim one. Omit it to always name the cut. */
+export const summarizeDesign = (spec: RenderSpec, addOns: readonly Pick<AddOn, 'id' | 'label'>[] = [], offeredCuts?: readonly string[]): string[] => {
   const upper = spec.teeth.filter((tooth) => tooth.index < 16).length;
   const lines = [`${upper} top + ${spec.teeth.length - upper} bottom`];
   const groups = groupTeeth(spec.teeth);
@@ -255,7 +338,7 @@ export const summarizeDesign = (spec: RenderSpec, addOns: readonly Pick<AddOn, '
   if (spec.fangs) lines.push('Fangs');
   spec.inscriptions.forEach((inscription) => lines.push(describeInscription(inscription)));
   (spec.charms ?? []).forEach((charm) => lines.push(describeCharm(charm)));
-  lines.push(label(CUTS, spec.cut));
+  if (!offeredCuts || offeredCuts.includes(spec.cut)) lines.push(label(CUTS, spec.cut));
   (spec.addOns ?? []).forEach((id) => lines.push(addOns.find((addOn) => addOn.id === id)?.label ?? id));
   if (spec.mold) lines.push(`Fit: ${label(MOLDS, spec.mold)}`);
   return lines;
@@ -264,6 +347,10 @@ export const summarizeDesign = (spec: RenderSpec, addOns: readonly Pick<AddOn, '
 // ---- Validation (server side) ----
 const oneOf = <T extends readonly { id: string }[]>(list: T, value: unknown): value is Id<T> =>
   typeof value === 'string' && list.some((item) => item.id === value);
+
+/** Named extras in catalog order (the order they display in). */
+export const sortExtras = (extras: readonly ExtraId[]) =>
+  [...extras].sort((a, b) => TOOTH_EXTRAS.findIndex((item) => item.id === a) - TOOTH_EXTRAS.findIndex((item) => item.id === b));
 
 /** Which options a shop sells; validation rejects anything else. Omit to allow the whole catalog. */
 export type EnabledOptions = {
@@ -281,6 +368,12 @@ export type EnabledOptions = {
   molds?: readonly string[];
   /** Charms the shop sells; absent or off = none. */
   charms?: { enabled: boolean; ids: readonly string[] };
+  /** Named tooth extras the shop sells; absent = none. */
+  extras?: readonly string[];
+  /** PVD colour coat (MAG-214): the shop offers it; absent = not offered. */
+  pvd?: boolean;
+  /** Diamond grade tiers the shop sells; absent = none. */
+  grades?: readonly string[];
 };
 
 /** Most charms on one design: one a tooth, on a full set. */
@@ -292,9 +385,30 @@ const parseTooth = (value: unknown): RenderTooth | null => {
   if (typeof tooth.index !== 'number' || !Number.isInteger(tooth.index) || tooth.index < 0 || tooth.index > 31) return null;
   if (!oneOf(METALS, tooth.metal) || !oneOf(KARATS, tooth.karat) || !oneOf(GRILLZ_TYPES, tooth.type)) return null;
   if (!oneOf(STYLES, tooth.style) || !oneOf(SETTINGS, tooth.setting) || !oneOf(STONES, tooth.stone)) return null;
+  if (tooth.grade !== undefined && !oneOf(DIAMOND_GRADES, tooth.grade)) return null;
   if (tooth.opal !== undefined && !oneOf(OPALS, tooth.opal)) return null;
+  if (tooth.pvd !== undefined && !oneOf(PVD_COLORS, tooth.pvd)) return null;
+  if (tooth.extras !== undefined) {
+    if (!Array.isArray(tooth.extras) || !tooth.extras.every((id) => oneOf(TOOTH_EXTRAS, id))) return null;
+    if (new Set(tooth.extras).size !== tooth.extras.length) return null;
+  }
   const opal = tooth.style === 'opals' && tooth.opal && tooth.opal !== 'white' ? { opal: tooth.opal as OpalId } : {};
-  return { index: tooth.index, metal: tooth.metal, karat: tooth.karat, type: tooth.type, style: tooth.style, setting: tooth.setting, stone: tooth.stone, ...opal };
+  // A grade pairs with one stone (grown = lab-grown, natural = a natural
+  // diamond) and only applies to iced teeth: a grade that doesn't pair, or
+  // one on a plain or photo tooth, is stripped — the same shape as opal,
+  // which only survives on the opals style.
+  const grade = tooth.type === 'iced' && tooth.grade && gradePairsWithStone(tooth.grade as GradeId, tooth.stone) ? { grade: tooth.grade as GradeId } : {};
+  // Extras never apply to iced teeth — same invariant as withPatch, which
+  // strips them when a tooth switches to iced. The parse boundary enforces
+  // it too, so a design posted straight to the server can't carry extras
+  // that silently reappear (and become chargeable) if the tooth later
+  // switches back to solid.
+  const extras = tooth.type === 'iced' ? {} : tooth.extras?.length ? { extras: sortExtras(tooth.extras as ExtraId[]) } : {};
+  // A PVD coat only lives on a plain tooth: the face of an iced tooth is
+  // covered edge to edge in stones, and a coat would hide a photo. Same
+  // invariant as withPatch, which strips it on any switch away from plain.
+  const pvd = tooth.type === 'plain' && tooth.pvd ? { pvd: tooth.pvd as PvdColorId } : {};
+  return { index: tooth.index, metal: tooth.metal, karat: tooth.karat, type: tooth.type, style: tooth.style, setting: tooth.setting, stone: tooth.stone, ...grade, ...opal, ...pvd, ...extras };
 };
 
 /** One inscription from the client, or null if it isn't valid. Accepts the old single-tooth shape. */
@@ -325,7 +439,10 @@ const sells = (tooth: RenderTooth, enabled: EnabledOptions) =>
   enabled.types.includes(tooth.type) &&
   (tooth.type === 'iced'
     ? enabled.settings.includes(tooth.setting) && enabled.stones.includes(tooth.stone) && (!icedBorder(tooth) || enabled.styles.includes(tooth.style))
-    : enabled.styles.includes(tooth.style));
+    : enabled.styles.includes(tooth.style)) &&
+  (!tooth.pvd || enabled.pvd) &&
+  (tooth.grade === undefined || (enabled.grades ?? []).includes(tooth.grade)) &&
+  (tooth.extras ?? []).every((extra) => (enabled.extras ?? []).includes(extra));
 
 export const parseRenderSpec = (value: unknown, enabled?: EnabledOptions): RenderSpec | null => {
   if (!value || typeof value !== 'object') return null;
@@ -362,7 +479,8 @@ export const parseRenderSpec = (value: unknown, enabled?: EnabledOptions): Rende
     const offered = new Set((enabled.addOns ?? []).map((addOn) => addOn.id));
     if (!addOns.every((id) => offered.has(id))) return null;
     if (!(teeth as RenderTooth[]).every((tooth) => sells(tooth, enabled))) return null;
-    if (!enabled.cuts.includes(spec.cut) || (spec.fangs && !enabled.fangs)) return null;
+    // A shop with no cuts has none to check against: the stored one is replaced below, never priced.
+    if ((enabled.cuts.length > 0 && !enabled.cuts.includes(spec.cut)) || (spec.fangs && !enabled.fangs)) return null;
     if (inscriptions.some((inscription) => !(enabled.inscription.enabled && enabled.inscription.styles.includes(inscription!.style)))) return null;
     if (!enabled.vision && spec.vision.trim()) return null;
   }
@@ -370,7 +488,7 @@ export const parseRenderSpec = (value: unknown, enabled?: EnabledOptions): Rende
     teeth: (teeth as RenderTooth[]).sort((a, b) => a.index - b.index),
     // Fangs are built on the upper canines: a set without one has none to charge for.
     fangs: fangCount(teeth as RenderTooth[], spec.fangs) > 0,
-    cut: spec.cut,
+    cut: enabled && enabled.cuts.length === 0 ? 'deep' : spec.cut,
     // Upper row first.
     inscriptions: (inscriptions as Inscription[]).sort((a, b) => a.teeth[0] - b.teeth[0]),
     // Keep the customer's note to plain printable text.
@@ -400,24 +518,40 @@ const describeLocation = (indices: number[], allCount: number) => {
 
 const pick = <T extends readonly { id: string }[]>(list: T, id: string): T[number] => list.find((item) => item.id === id)!;
 
+/** The named extras on a tooth, as render-prompt text ('' when there are none — and never on iced teeth, which take no extras). */
+const extrasSuffix = (tooth: ToothDesign) => {
+  if (tooth.type === 'iced') return '';
+  const extras = tooth.extras ?? [];
+  if (!extras.length) return '';
+  return `, with ${extras.map((id) => pick(TOOTH_EXTRAS, id).render).join(' and ')}`;
+};
+
+/** The stones on an iced tooth, as render-prompt text: a grade names the exact stones when one is picked. */
+const stoneRender = (tooth: ToothDesign) => (gradeOf(tooth) ? pick(DIAMOND_GRADES, gradeOf(tooth)!).render : pick(STONES, tooth.stone).render);
+
 const describeDesign = (tooth: ToothDesign) => {
   const metal = `${isGold(tooth.metal) ? `${tooth.karat.toUpperCase()} ` : ''}${pick(METALS, tooth.metal).render}`;
+  // A PVD coat tints the metal itself, so it reads on the metal phrase —
+  // every plain-tooth branch below carries it. Iced and photo teeth take
+  // no coat (stripped at the parse boundary), so they need no mention.
+  const coat = tooth.type === 'plain' && tooth.pvd ? `, coated in ${pick(PVD_COLORS, tooth.pvd).render}` : '';
+  const suffix = extrasSuffix(tooth);
   if (icedOpenFace(tooth)) {
-    return `${metal}, iced open face: each tooth is a metal outline frame paved edge to edge with sparkling ${pick(STONES, tooth.stone).render} set in ${pick(SETTINGS, tooth.setting).render}, and the natural white tooth shows through the open middle of the frame`;
+    return `${metal}, iced open face: each tooth is a metal outline frame paved edge to edge with sparkling ${stoneRender(tooth)} set in ${pick(SETTINGS, tooth.setting).render}, and the natural white tooth shows through the open middle of the frame${suffix}`;
   }
   if (icedOpal(tooth)) {
-    return `${metal}, opal inlay with a pave stone border: the middle of each tooth's face is an inlaid ${pick(OPALS, opalOf(tooth)!).render}, framed all round by a narrow border of sparkling ${pick(STONES, tooth.stone).render} in a ${label(SETTINGS, tooth.setting).toLowerCase()} setting; the stones stay on the border and never cover the opal`;
+    return `${metal}, opal inlay with a pave stone border: the middle of each tooth's face is an inlaid ${pick(OPALS, opalOf(tooth)!).render}, framed all round by a narrow border of sparkling ${stoneRender(tooth)} in a ${label(SETTINGS, tooth.setting).toLowerCase()} setting; the stones stay on the border and never cover the opal${suffix}`;
   }
   if (tooth.type === 'iced') {
     // Stones cover the whole face of an iced tooth, so other finishes (engraving…) do not apply.
-    return `${metal}, fully iced out: the entire front face is covered edge to edge in sparkling ${pick(STONES, tooth.stone).render} set in ${pick(SETTINGS, tooth.setting).render}; solid, no openings or cut-outs`;
+    return `${metal}, fully iced out: the entire front face is covered edge to edge in sparkling ${stoneRender(tooth)} set in ${pick(SETTINGS, tooth.setting).render}; solid, no openings or cut-outs${suffix}`;
   }
   if (tooth.type === 'photo') {
-    return `${metal} with a custom photo-realistic picture engraved and enamelled on the front, based on the reference image if one is provided`;
+    return `${metal} with a custom photo-realistic picture engraved and enamelled on the front, based on the reference image if one is provided${suffix}`;
   }
   const opal = opalOf(tooth);
-  if (opal) return `${metal} with ${pick(STYLES, tooth.style).render}: ${pick(OPALS, opal).render}`;
-  return `${metal} with ${pick(STYLES, tooth.style).render}`;
+  if (opal) return `${metal}${coat} with ${pick(STYLES, tooth.style).render}: ${pick(OPALS, opal).render}${suffix}`;
+  return `${metal}${coat} with ${pick(STYLES, tooth.style).render}${suffix}`;
 };
 
 const rowText = (count: number, row: 'upper' | 'lower') =>
@@ -425,19 +559,24 @@ const rowText = (count: number, row: 'upper' | 'lower') =>
 
 const shortDesign = (tooth: ToothDesign) => {
   const metal = `${isGold(tooth.metal) ? `${tooth.karat.toUpperCase()} ` : ''}${label(METALS, tooth.metal).toLowerCase()}`;
+  // Iced teeth take no extras (see describeTooth above).
+  const extras = tooth.type === 'iced' ? '' : (tooth.extras ?? []).map((id) => label(TOOTH_EXTRAS, id).toUpperCase()).join(', ');
+  const suffix = extras ? ` + ${extras}` : '';
+  // The coat rides on the same suffix, so section-edit prompts name it too.
+  const coat = tooth.type === 'plain' && tooth.pvd ? ` + ${label(PVD_COLORS, tooth.pvd).toUpperCase()} PVD COAT` : '';
   if (icedOpenFace(tooth)) {
-    return `ICED OPEN FACE, a stone-paved metal frame with the natural white tooth showing in the middle (${label(SETTINGS, tooth.setting).toLowerCase()} setting, ${pick(STONES, tooth.stone).render}) in ${metal}`;
+    return `ICED OPEN FACE, a stone-paved metal frame with the natural white tooth showing in the middle (${label(SETTINGS, tooth.setting).toLowerCase()} setting, ${stoneRender(tooth)}) in ${metal}${suffix}`;
   }
   if (icedOpal(tooth)) {
-    return `${label(OPALS, opalOf(tooth)!).toUpperCase()} OPAL inlay with a pave stone border (${label(SETTINGS, tooth.setting).toLowerCase()} setting, ${pick(STONES, tooth.stone).render}) in ${metal}`;
+    return `${label(OPALS, opalOf(tooth)!).toUpperCase()} OPAL inlay with a pave stone border (${label(SETTINGS, tooth.setting).toLowerCase()} setting, ${stoneRender(tooth)}) in ${metal}${suffix}`;
   }
   if (tooth.type === 'iced') {
-    return `ICED OUT, the whole face covered in sparkling ${pick(STONES, tooth.stone).render} (${label(SETTINGS, tooth.setting).toLowerCase()} setting) in ${metal}, no openings`;
+    return `ICED OUT, the whole face covered in sparkling ${stoneRender(tooth)} (${label(SETTINGS, tooth.setting).toLowerCase()} setting) in ${metal}, no openings${suffix}`;
   }
-  if (tooth.type === 'photo') return `PHOTO ENGRAVED, ${metal}`;
+  if (tooth.type === 'photo') return `PHOTO ENGRAVED, ${metal}${suffix}`;
   const opal = opalOf(tooth);
-  if (opal) return `${label(OPALS, opal).toUpperCase()} OPAL inlay in ${metal}`;
-  return `${label(STYLES, tooth.style).toUpperCase()} ${metal}, no stones`;
+  if (opal) return `${label(OPALS, opal).toUpperCase()} OPAL inlay in ${metal}${coat}${suffix}`;
+  return `${label(STYLES, tooth.style).toUpperCase()} ${metal}, no stones${coat}${suffix}`;
 };
 
 // The model numbers each row from the viewer's right (index 0) to the viewer's left (index 15),
