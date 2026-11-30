@@ -10,8 +10,8 @@
 .creator input, .creator textarea { font: inherit; color: inherit; }
 .creator h2, .creator h3, .creator p { margin: 0; }
 .creator :focus-visible { outline: 2px solid var(--s-fg); outline-offset: 2px; border-radius: 6px; }
-.creator .stage { position: relative; height: clamp(640px, 100svh, 1000px); overflow: hidden; color: var(--s-fg); background: radial-gradient(120% 90% at 50% 38%, #f6f5f2 0%, #e3e2dd 55%, #cfcec8 100%); isolation: isolate; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
-.creator .stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: pan-y; cursor: grab; }
+.creator .stage { position: relative; height: min(100dvh, 1000px); overflow: hidden; color: var(--s-fg); background: radial-gradient(120% 90% at 50% 38%, #f6f5f2 0%, #e3e2dd 55%, #cfcec8 100%); isolation: isolate; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
+.creator .stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; }
 .creator .stage canvas.pt { cursor: pointer; }
 .creator .load { position: absolute; inset: 0; display: grid; place-items: center; font: 500 11px/1 var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--s-mut); pointer-events: none; }
 .creator .bar { position: absolute; inset: 0 0 auto 0; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding-top: 16px; z-index: 6; pointer-events: none; }
@@ -304,23 +304,39 @@
 .creator .bar .pill.ink { background: linear-gradient(180deg, #1c1a18, #070504); border-color: transparent; color: #fff; box-shadow: 0 14px 34px -16px rgba(17,15,13,.55); transition: transform .2s ease, box-shadow .2s ease; }
 .creator .bar .pill.ink:hover { transform: translateY(-1px); box-shadow: 0 20px 40px -16px rgba(17,15,13,.6); }
 .creator[data-mode="door"] .stage { background-color: #f8f7f4; background-image: radial-gradient(rgba(0,0,0,.03) 1px, transparent 1px); background-size: 4px 4px; }
-.creator .stage { height: max(640px, 100svh); }
+.creator .stage { height: min(100dvh, 1000px); }
 /* In a frame on a shop's site (embed.js makes them 600 px and up) the builder fits the frame: no scrolling inside it. */
-.creator[data-framed] .stage { height: 100svh; }
+.creator[data-framed] .stage { height: 100dvh; }
 /* Short phone-width screens and frames: the quick question sits over the tool column, so the tools step aside while it's open (as Select teeth does). */
 @media (max-width: 899px) and (max-height: 760px) {
 .creator[data-bub] .tools { visibility: hidden; }
 }
 @media (max-width: 899px) {
-.creator .tray { max-height: none; top: calc(min(100svh, 1000px) * .46); }
-.creator[data-mode="ai"] .tray, .creator[data-mode="after"]:not([data-after="3"]) .tray { max-height: none; top: calc(min(100svh, 1000px) * .38); }
-.creator .bubble { bottom: calc(100svh - min(100svh, 1000px) * .46 + 10px); }
+/* The minimized sheet hugs its content (mobile, Nov 30): no top anchor, so the
+   edge sits right under the footer instead of leaving a dead band below it.
+   It caps at 54svh (62svh in AI/after modes) and the options scroll inside.
+   Maximized keeps top: 76px (see .tray.big below, which also lifts the cap). */
+.creator .tray { top: auto; height: auto; max-height: 54svh; }
+.creator[data-mode="ai"] .tray, .creator[data-mode="after"]:not([data-after="3"]) .tray { top: auto; height: auto; max-height: 62svh; }
+.creator .bubble { bottom: calc(54svh + 10px); }
+/* The options scroll only when the sheet is big: minimized, a vertical drag
+   anywhere on the sheet moves the sheet (useGrab), it never scrolls the list.
+   touch-action: pan-x lets the browser keep horizontal scrollers while vertical
+   drags reach the sheet's pointer handler instead of starting a page scroll. */
+.creator .tray:not(.big) { touch-action: pan-x; }
+.creator .tray:not(.big) .tbody { overflow: hidden; touch-action: pan-x; }
+.creator .tray.big .tbody { overflow-y: auto; touch-action: pan-y; }
+/* After Done the same rule holds for the after flow's body (its scrollable is
+   .after-body, not .tbody): minimized, a vertical drag anywhere on the sheet
+   moves the sheet; big, the body scrolls and the sheet stays put. */
+.creator .tray:not(.big) .after-body { overflow: hidden; touch-action: pan-x; }
+.creator .tray.big .after-body { overflow-y: auto; touch-action: pan-y; }
 }
 .creator .tray .tgrab { display: none; }
 @media (max-width: 899px) {
 .creator .tray .tgrab { display: grid; flex: none; margin: 4px auto -10px; }
 .creator .tray .thead { touch-action: none; }
-.creator .tray.big, .creator[data-mode] .tray.big { top: 76px; }
+.creator .tray.big, .creator[data-mode] .tray.big { top: 76px; max-height: none; }
 }
 @keyframes cr-marquee { to { transform: translateX(-50%); } }
 @keyframes cr-rise { from { opacity: 0; transform: translateY(24px); } to { opacity: 1; transform: none; } }
@@ -329,7 +345,10 @@
 }
 
 /* ===== added for the app (not in the lab's page.html) ===== */
-.creator { position: relative; min-height: 100svh; background-color: #f8f7f4; color: var(--fg); font: 400 16px/1.5 var(--sans); -webkit-font-smoothing: antialiased; }
+/* The builder is a fixed app shell, not a scrolling page: exactly one viewport
+   tall, nothing scrolls out from under it (mobile, Nov 30). The stage sets its
+   own height; the sheet and the 3D sit inside. */
+.creator { position: relative; height: 100dvh; overflow: hidden; overscroll-behavior: none; background-color: #f8f7f4; color: var(--fg); font: 400 16px/1.5 var(--sans); -webkit-font-smoothing: antialiased; }
 .creator button { cursor: pointer; font: inherit; color: inherit; }
 .creator .gut { padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
 .creator .viewer-canvas { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 0; }

@@ -264,6 +264,21 @@ export default function CreatorApp() {
   }, []);
 
   // ---------- opened ----------
+  // The builder is a fixed app shell (mobile, Nov 30): while it is mounted the
+  // document itself never scrolls, whatever the route behind it does. Restored
+  // on unmount, so the landing page keeps its scroll.
+  useEffect(() => {
+    const root = document.documentElement;
+    const overflow = root.style.overflow;
+    const overscroll = root.style.overscrollBehavior;
+    root.style.overflow = 'hidden';
+    root.style.overscrollBehavior = 'none';
+    return () => {
+      root.style.overflow = overflow;
+      root.style.overscrollBehavior = overscroll;
+    };
+  }, []);
+
   useEffect(() => {
     posthog.capture('creator_opened', { restored: start?.source ?? 'none' });
     // A shared link: take the design out of the address once it is read, so edits aren't confused with it.
