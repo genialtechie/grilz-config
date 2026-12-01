@@ -116,7 +116,7 @@ The redesign started Nov 14, 2026. The owner leads on taste and UX; Claude works
 ## Numbers so far
 
 - **Timeline:** blank canvas Nov 14 → prototype signed off Nov 17 → in the real app Nov 18 → preview address Nov 25.
-- **Prototype rounds:** 15 versions of the Creator Lab; the landing page in 14.
+- **Prototype rounds:** 15 versions of the Creator Lab (the front door arrived in v13–v14), before 6 versions of the earlier prototype.
 - **Build:** 4 parallel tracks plus 2 follow-up tracks; automated tests grew from 342 to 642 as features and fixes landed (Nov 18 → Dec 1).
 - **Phone codes:** about $0.01 per US text on Firebase's Blaze plan.
 
