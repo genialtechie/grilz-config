@@ -1,12 +1,14 @@
 // The free trial, shared by the server (public page gate, actions) and the dashboard.
 // 14 days, card optional. When it ends without a plan, the public builder stops
 // and the dashboard is locked to "Start your plan" and "Download your data".
-// Claim links and owner invites start a longer trial: 30 days, the offer we make
-// (MAG-220). Self-signup stays 14 unless Haleem changes it.
+// Every new shop gets the same offer (Haleem, Dec 1 2026): 14 days free, then
+// $149/mo, whether they sign up themselves or claim a shop we built. Shops
+// already promised more keep it: their trial end is stored on the shop, and
+// admin can extend a trial (MAG-220).
 
 export const TRIAL_DAYS = 14;
-/** Claim links and owner invites: the 30-day trial we promise (MAG-220). */
-export const CLAIM_TRIAL_DAYS = 30;
+/** Claim links and owner invites: the same 14 days as self-signup (Dec 1 2026; was 30, MAG-220). */
+export const CLAIM_TRIAL_DAYS = TRIAL_DAYS;
 
 export type TrialFields = { plan?: string | null; trial_ends_at?: string | null; trial_started_at?: string | null; billing_status?: string | null; current_period_end?: string | null };
 

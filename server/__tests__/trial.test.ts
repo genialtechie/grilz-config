@@ -60,8 +60,8 @@ describe('free trial', () => {
 });
 
 describe('trial admin (MAG-220)', () => {
-  it('claims and owner invites start a 30-day trial; self-signup stays 14', () => {
-    expect(CLAIM_TRIAL_DAYS).toBe(30);
+  it('every new shop gets 14 days: claims and owner invites match self-signup (Dec 1 2026)', () => {
+    expect(CLAIM_TRIAL_DAYS).toBe(14);
     expect(TRIAL_DAYS).toBe(14);
   });
 

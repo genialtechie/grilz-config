@@ -15,7 +15,7 @@ import { forgetTenant } from './tenants.js';
 
 // Claim links (MAG-89). VVS Lab builds a jeweler's shop ahead of time (a
 // draft with no owner). At the counter the jeweler scans a QR code for
-// /claim/<token>, enters their email, and the shop is theirs: owner, 30-day
+// /claim/<token>, enters their email, and the shop is theirs: owner, 14-day
 // trial (card optional), published with their email as the lead inbox and
 // switched live (MAG-90), the welcome email sent, and signed in on that phone.
 //
@@ -98,7 +98,7 @@ const closed = (state: Exclude<ClaimState, 'open'>) => reply(CLOSED[state][0], {
 async function handOver(db: Db, tenant: TenantRow, userId: string, email: string) {
   // Already on the team (as staff)? Then they're promoted.
   await db.insert('members', { tenant_id: tenant.id, user_id: userId, role: 'owner' }).catch(() => db.update('members', { tenant_id: `eq.${tenant.id}`, user_id: `eq.${userId}` }, { role: 'owner' }));
-  // The trial starts now, card optional: 30 days, the offer we make (MAG-220).
+  // The trial starts now, card optional: CLAIM_TRIAL_DAYS (14 since Dec 1 2026, the same as self-signup).
   // A shop already on a paid plan keeps it.
   const started = new Date().toISOString();
   await db.update('tenants', { id: `eq.${tenant.id}`, billing_status: 'in.(none,canceled)' }, { plan: 'trial', trial_started_at: started, trial_ends_at: new Date(Date.now() + CLAIM_TRIAL_DAYS * 864e5).toISOString() });
