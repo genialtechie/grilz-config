@@ -125,7 +125,7 @@ running free trial only. Replies go to `MARKETING_REPLY_TO` (falls back to
 | Day 1 | days 1–2 | Go live: their own checklist (logo, prices, switch on) | "Your builder is 10 minutes from live" | Nudge | Finish setting up | live |
 | Day 3 | days 3–4 | Share: Instagram bio and website; not live → "Your builder is still switched off" with the checklist | "Put your builder where customers already are" | Cool | Get my link and embed code | had a design request |
 | Day 7 | days 7–8 | Card deposits: paid up front, straight to their Stripe | "Take the deposit when they send the design" | Hype | Turn on card deposits | Stripe connected |
-| Ending | 3 or 2 days left | Keep it on: their requests and estimates, what switches off, what's kept, $199/mo | "3 days left on your trial" | Nudge | Keep my builder on | card added |
+| Ending | 3 or 2 days left | Keep it on: their requests and estimates, what switches off, what's kept, $149/mo | "3 days left on your trial" | Nudge | Keep my builder on | card added |
 | Last day | under a day left | Plain letter from Haleem: why not, or start the plan | "Last day of your trial" (from "Haleem at VVS Lab") | none | Start my plan (or reply) | card added |
 
 ## Win-back
@@ -137,7 +137,7 @@ the pause, so a shop paused again later gets them again.
 
 | When | Subject | Karat | Content | CTA |
 | --- | --- | --- | --- | --- |
-| +7 days (2-day window) | "Your builder is paused" | Tarnished | When and why it switched off; what's saved (designs, prices, N requests); $199/mo | Switch it back on |
+| +7 days (2-day window) | "Your builder is paused" | Tarnished | When and why it switched off; what's saved (designs, prices, N requests); $149/mo | Switch it back on |
 | +30 days | "Should we stop emailing you?" | none (plain) | Last email about it; all still there; reply with why, or do nothing | Switch it back on |
 
 ## Announcements

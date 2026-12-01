@@ -73,7 +73,7 @@ export function ClaimLinkCard({ tenantId, shopName }: { tenantId: string; shopNa
   return (
     <section className="admin-card admin-section claim-card">
       <h2>Claim link</h2>
-      <p className="admin-muted admin-section__hint">Built this shop for a jeweler? They scan the code, enter their email and it’s theirs: owner, 14-day free trial, signed in on their phone. A link works once and lasts 7 days.</p>
+      <p className="admin-muted admin-section__hint">Built this shop for a jeweler? They scan the code, enter their email and it’s theirs: owner, 30-day free trial, signed in on their phone. A link works once and lasts 7 days.</p>
       {error && <p className="admin-error" role="alert">{error}</p>}
       {!info ? (
         <p className="admin-muted">Loading…</p>

@@ -123,7 +123,7 @@ export default function ClaimPage() {
         <button className="auth-button" type="submit" disabled={busy || !email.trim()}>
           {busy ? <><Loader2 className="auth-spinner" size={18} /> Claiming…</> : 'Claim my shop'}
         </button>
-        <p className="auth-note">Free for 14 days, no card needed. By continuing you agree to the <a href="/terms" target="_blank" rel="noopener">Terms</a> and <a href="/privacy" target="_blank" rel="noopener">Privacy Policy</a>.</p>
+        <p className="auth-note">Free for 30 days, no card needed. By continuing you agree to the <a href="/terms" target="_blank" rel="noopener">Terms</a> and <a href="/privacy" target="_blank" rel="noopener">Privacy Policy</a>.</p>
       </form>
     </AuthPage>
   );

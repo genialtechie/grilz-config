@@ -164,7 +164,7 @@ async function ending(shop: TrialShop, origin: string, unsubscribe: string): Pro
     {
       brand,
       title: subject,
-      preheader: shop.leads > 0 ? `${shop.leads} design request${shop.leads === 1 ? '' : 's'} so far. Keep it on for $199/mo.` : 'Keep your builder on for $199/mo.',
+      preheader: shop.leads > 0 ? `${shop.leads} design request${shop.leads === 1 ? '' : 's'} so far. Keep it on for $149/mo.` : 'Keep your builder on for $149/mo.',
       footer: footer(shop, unsubscribe),
     },
     h(Headline, { brand, align: 'center', size: 50, text: `*${days}* left on your trial` }),
@@ -172,14 +172,14 @@ async function ending(shop: TrialShop, origin: string, unsubscribe: string): Pro
     h(Paragraph, { brand, margin: '18px 0 16px' }, 'Hey there,'),
     h(Paragraph, { brand }, recap),
     h(Paragraph, { brand }, `When the trial ends, ${possessive(shop.name)} builder switches off until you start your plan. Your designs, prices and requests are kept.`),
-    h(Paragraph, { brand }, h('strong', null, '$199 a month'), ', no setup fee, cancel any time.'),
+    h(Paragraph, { brand }, h('strong', null, '$149 a month'), ', no setup fee, cancel any time.'),
     h(CTA, { brand, href: dashboard(origin, shop) }, 'Keep my builder on'),
     h(SignOff, { brand }),
   );
   return {
     subject,
     html: await html(element),
-    text: `${days} left on your ${shop.name} trial.\n\nWhen it ends, the builder switches off until you start your plan ($199/mo, cancel any time). Your designs, prices and requests are kept.\n\nKeep your builder on: ${dashboard(origin, shop)}\n\nUnsubscribe: ${unsubscribe}`,
+    text: `${days} left on your ${shop.name} trial.\n\nWhen it ends, the builder switches off until you start your plan ($149/mo, cancel any time). Your designs, prices and requests are kept.\n\nKeep your builder on: ${dashboard(origin, shop)}\n\nUnsubscribe: ${unsubscribe}`,
   };
 }
 

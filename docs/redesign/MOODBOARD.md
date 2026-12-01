@@ -7,7 +7,7 @@ a legal footnote ("a Magpollo product"), never a header or builder logo.
 
 ## The brief in one line
 
-Two audiences, one stage: the landing page wins the **jeweler** (buyer, $199/mo);
+Two audiences, one stage: the landing page wins the **jeweler** (buyer, $149/mo);
 the builder wins the **jeweler's customer**, in the jeweler's brand. Both should open
 with the object (desire), not a form (data).
 

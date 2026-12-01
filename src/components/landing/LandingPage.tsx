@@ -186,12 +186,13 @@ export default function LandingPage() {
                 Start free as a jeweler
               </Link>
             </div>
-            {/* MAG-211: the offer is $149/mo founding after a 30-day trial. The
-                backend does not deliver that yet — self-signup still runs
-                TRIAL_DAYS = 14 (src/lib/trial.ts) and Stripe charges $199/mo
-                (server/billing.ts). An owner + Stripe decision is needed
-                before this copy is true; do not "fix" it back to 14/$199. */}
-            <p className="vl-fine">Free to design · Shops: 30 days free, then $149/mo founding</p>
+            {/* MAG-211 (decided Dec 1, 2026): the standard offer is $149/mo
+                founding after a 14-day free trial, no card. Claim links and
+                owner invites keep their own 30-day trial (CLAIM_TRIAL_DAYS
+                in src/lib/trial.ts). The $149 is the FOUNDING promo code on
+                the $199 Stripe price (server/billing.ts) — checkout lets the
+                shop type a code in, but nothing applies it yet. */}
+            <p className="vl-fine">Free to design · Shops: 14 days free, then $149/mo founding</p>
           </div>
         </section>
 
@@ -269,7 +270,7 @@ export default function LandingPage() {
                   <p className="vl-pbig">
                     $149<span> a month</span>
                   </p>
-                  <p>30 days free, no card. Your builder link, your prices, and requests and deposits sent straight to you.</p>
+                  <p>14 days free, no card. Your builder link, your prices, and requests and deposits sent straight to you.</p>
                   <div className="vl-btns2">
                     <Link className="vl-btn2 vl-ink" to={SIGN_UP} onClick={signup('price_card')}>
                       Start free
@@ -310,7 +311,7 @@ export default function LandingPage() {
           <section className="vl-band vl-final" aria-labelledby="vl-close">
             <div className="vl-in">
               <h2 id="vl-close">Put it in your bio tonight.</h2>
-              <p>30 days free, no card needed. Or DM “BUILD” and we’ll walk you through it.</p>
+              <p>14 days free, no card needed. Or DM “BUILD” and we’ll walk you through it.</p>
               <div className="vl-btns2">
                 <Link className="vl-btn2 vl-ink" to={SIGN_UP} onClick={signup('final_cta')}>
                   Start free trial

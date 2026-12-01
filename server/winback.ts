@@ -62,14 +62,14 @@ export async function winbackEmail(step: WinbackStep, shop: WinbackShop, origin:
       h(Paragraph, { brand, margin: '18px 0 16px' }, 'Hey there,'),
       h(Paragraph, { brand }, `${possessive(shop.name)} builder switched off ${why}, on ${longDate(shop.since)}. Customers who open your link can't send designs right now.`),
       h(Paragraph, { brand }, `Nothing's lost: ${saved} are saved. Start your plan and the builder is back on right away, exactly as you left it.`),
-      h(Paragraph, { brand }, h('strong', null, '$199 a month'), ', cancel any time.'),
+      h(Paragraph, { brand }, h('strong', null, '$149 a month'), ', cancel any time.'),
       h(CTA, { brand, href: link }, 'Switch it back on'),
       h(SignOff, { brand }),
     );
     return {
       subject,
       html: await html(element),
-      text: `${possessive(shop.name)} builder switched off ${why}, on ${longDate(shop.since)}.\n\nNothing's lost: ${saved} are saved. Start your plan ($199/mo, cancel any time) and it's back on right away: ${link}\n\nUnsubscribe: ${unsubscribe}`,
+      text: `${possessive(shop.name)} builder switched off ${why}, on ${longDate(shop.since)}.\n\nNothing's lost: ${saved} are saved. Start your plan ($149/mo, cancel any time) and it's back on right away: ${link}\n\nUnsubscribe: ${unsubscribe}`,
     };
   }
 
