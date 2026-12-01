@@ -330,16 +330,25 @@ describe('an unchecked opt-in locks the labour (MAG-225 follow-up)', () => {
     expect(quote(labour(40), teeth).total).toBe(3380);
   });
 
-  it('unchecked + a negative labour with a positive style: the finish is $0, not the style price', () => {
-    // The blocked labour is clamped to $0 (the same blocked value the
-    // style fallback uses), not silently replaced by the $40 style price.
+  it('unchecked + a negative labour with a positive style: the finish is the style price, not $0', () => {
+    // The labour overrides the style price, so a disallowed override is
+    // void and the fallback applies — the shop must not give the $40
+    // finish away free (12 teeth × $40 = $480).
     const priced: TenantPricing = {
       ...DEMO,
       icedOpenFace: { stoneShare: 100, perTooth: -30 },
     };
     const teeth = icedOpen(12);
-    expect(line(priced, teeth, 'Style & finish')).toBeUndefined();
-    expect(quote(priced, teeth).total).toBe(2900);
+    expect(line(priced, teeth, 'Style & finish')).toEqual({ label: 'Style & finish', amount: 480 });
+    expect(quote(priced, teeth).total).toBe(3380);
+  });
+
+  it('a negative iced labour parses — the clamp, not the schema, governs the quote', () => {
+    // MAG-225, Opus review: icedOpenFace.perTooth is signed money, so a
+    // shop that opts in can save a negative labour at all. The quote still
+    // gates it behind the box (see the tests above).
+    const parsed = parseTenantConfig({ ...VVSLAB_CONFIG, pricing: { ...VVSLAB_CONFIG.pricing, icedOpenFace: { stoneShare: 100, perTooth: -30, applyBelowBase: true } } });
+    expect(parsed.ok).toBe(true);
   });
 
   it('reads honestly in the publish diff — unchecking drops the discount', () => {

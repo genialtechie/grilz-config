@@ -122,18 +122,21 @@ export const icedOpalPrice = (pricing: TenantPricing) => ({
  * but a below-base (negative) finish price is plain-only unless the shop
  * opted in (applyBelowBase): the "windows" discount must not undercut a
  * full iced set. The opt-in gates the labour too: unchecked means
- * unchecked, so a negative labour typed in while the box is off is clamped
- * to $0 instead of discounting iced teeth. A positive labour is a charge,
- * not a discount, so it still applies, and the stored value is kept —
- * checking the box again restores it.
+ * unchecked, so a negative labour typed in while the box is off falls back
+ * to the open-face finish price instead of discounting iced teeth. The
+ * labour overrides the style price, so a disallowed override is void and
+ * the fallback applies. A positive labour is a charge, not a discount, so
+ * it still applies, and the stored value is kept — checking the box again
+ * restores it.
  */
 export const icedOpenFacePrice = (pricing: TenantPricing) => {
   const style = pricing.stylePerTooth['open-face'] ?? 0;
-  const perTooth = pricing.icedOpenFace?.perTooth ?? (style < 0 && !pricing.icedOpenFace?.applyBelowBase ? 0 : style);
-  return {
-    stoneShare: pricing.icedOpenFace?.stoneShare ?? 100,
-    perTooth: perTooth < 0 && !pricing.icedOpenFace?.applyBelowBase ? 0 : perTooth,
-  };
+  const gatedStyle = style < 0 && !pricing.icedOpenFace?.applyBelowBase ? 0 : style;
+  const stored = pricing.icedOpenFace?.perTooth;
+  const perTooth = stored === undefined
+    ? gatedStyle
+    : (stored < 0 && !pricing.icedOpenFace?.applyBelowBase ? gatedStyle : stored);
+  return { stoneShare: pricing.icedOpenFace?.stoneShare ?? 100, perTooth };
 };
 
 /**

@@ -932,7 +932,7 @@ export function ShopEditor({ mode = 'admin', slug: slugProp, role = 'admin' }: E
                       <input type="checkbox" checked={Boolean(pricing.icedOpenFace?.applyBelowBase)} onChange={(event) => update((next) => { next.pricing.icedOpenFace = patchIcedOpenFace(next.pricing.icedOpenFace, { applyBelowBase: event.target.checked || undefined }); })} />
                       <span>Let a below-base open-face price apply to iced teeth too</span>
                     </label>
-                    <p className="admin-muted admin-section__hint">A below-base (negative) open-face price applies to plain teeth only. Turn this on if you want the discount to apply to iced open-face teeth as well. While this is off, the labour above is locked, and a negative labour never discounts iced teeth.</p>
+                    <p className="admin-muted admin-section__hint">A below-base (negative) open-face price applies to plain teeth only. Turn this on if you want the discount to apply to iced open-face teeth as well. While this is off, the labour above is locked, and a negative labour never discounts iced teeth — the open-face finish price applies instead. A positive labour still applies as a charge.</p>
                   </>
                 )}
                 {catalog.styles.includes('opals') && (

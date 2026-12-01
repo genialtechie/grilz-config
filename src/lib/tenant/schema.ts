@@ -168,7 +168,7 @@ export const PricingSchema = z.object({
    * only, unless applyBelowBase is set: the "windows" discount must not
    * undercut a full iced set (MAG-225). The shop can opt in.
    */
-  icedOpenFace: z.object({ stoneShare: z.number().min(0).max(100), perTooth: money.optional(), applyBelowBase: z.boolean().optional() }).optional(),
+  icedOpenFace: z.object({ stoneShare: z.number().min(0).max(100), perTooth: signedMoney.optional(), applyBelowBase: z.boolean().optional() }).optional(),
   /**
    * Iced opal (MAG-169): an opal centre inside a border of stones. The same
    * shape as icedOpenFace: this share (%) of the stone and setting price plus
