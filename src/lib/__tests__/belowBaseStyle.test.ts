@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { MARKET_DEFAULTS } from '../metalMarket';
-import { priceBreakdown, priceHints } from '../pricing';
+import { priceBreakdown, priceHints, patchIcedOpenFace } from '../pricing';
 import { DEFAULT_SET, describeSpec, parseRenderSpec, type KaratId, type MetalId, type RenderTooth, type ToothDesign } from '../renderSpec';
 import { parseTenantConfig, type TenantPricing } from '../tenant/schema';
 import { describeChanges } from '../tenant/diff';
@@ -291,5 +291,31 @@ describe('a below-base style on iced open-face teeth (MAG-225)', () => {
     expect(parseTenantConfig(config).ok).toBe(true);
     const optedIn = { ...VVSLAB_CONFIG, pricing: { ...VVSLAB_CONFIG.pricing, icedOpenFace: { stoneShare: 100, applyBelowBase: true } } };
     expect(parseTenantConfig(optedIn).ok).toBe(true);
+  });
+});
+
+describe('patchIcedOpenFace — the editor helper (MAG-225, Opus review)', () => {
+  // The F2 fix: a labour edit in the admin used to rebuild the iced
+  // open-face object without applyBelowBase, silently dropping the opt-in.
+  // Every editor write now goes through this helper, so a patch keeps every
+  // field it does not touch.
+  const optedIn = { stoneShare: 100, applyBelowBase: true } as const;
+
+  it('a labour edit keeps the opt-in', () => {
+    expect(patchIcedOpenFace(optedIn, { perTooth: 40 })).toEqual({ stoneShare: 100, perTooth: 40, applyBelowBase: true });
+  });
+
+  it('clearing the labour (0) keeps the opt-in', () => {
+    expect(patchIcedOpenFace(optedIn, { perTooth: 0 })).toEqual({ stoneShare: 100, perTooth: 0, applyBelowBase: true });
+  });
+
+  it('unchecking drops the opt-in while keeping perTooth and stoneShare', () => {
+    const result = patchIcedOpenFace({ ...optedIn, perTooth: 40 }, { applyBelowBase: undefined });
+    expect(result).toEqual({ stoneShare: 100, perTooth: 40 });
+    expect(result.applyBelowBase).toBeUndefined();
+  });
+
+  it('defaults the stone share to 100 when nothing is stored yet', () => {
+    expect(patchIcedOpenFace(undefined, { perTooth: 40 })).toEqual({ stoneShare: 100, perTooth: 40 });
   });
 });

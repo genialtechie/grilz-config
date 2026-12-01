@@ -132,6 +132,22 @@ export const icedOpenFacePrice = (pricing: TenantPricing) => {
   };
 };
 
+/**
+ * Patch the shop's iced open-face setting (MAG-225, Opus review): every
+ * editor write goes through here so the stone-share default (100) lives in
+ * one place and a labour edit can never drop the opt-in (applyBelowBase) by
+ * rebuilding the object without it — the spread keeps every field the
+ * patch does not touch.
+ */
+export const patchIcedOpenFace = (
+  icedOpenFace: TenantPricing['icedOpenFace'],
+  patch: Partial<NonNullable<TenantPricing['icedOpenFace']>>,
+): NonNullable<TenantPricing['icedOpenFace']> => ({
+  ...icedOpenFace,
+  stoneShare: icedOpenFace?.stoneShare ?? 100,
+  ...patch,
+});
+
 /** The share (%) of the stone and setting price an iced tooth with a border takes. */
 const borderShare = (pricing: TenantPricing, tooth: ToothDesign) =>
   icedOpal(tooth) ? icedOpalPrice(pricing).stoneShare : icedOpenFacePrice(pricing).stoneShare;
