@@ -121,14 +121,18 @@ export const icedOpalPrice = (pricing: TenantPricing) => ({
  * for iced open-face teeth, or the open-face finish price as the fallback —
  * but a below-base (negative) finish price is plain-only unless the shop
  * opted in (applyBelowBase): the "windows" discount must not undercut a
- * full iced set. A set labour is the shop's explicit iced price, so it
- * applies as stored.
+ * full iced set. The opt-in gates the labour too: unchecked means
+ * unchecked, so a negative labour typed in while the box is off is clamped
+ * to $0 instead of discounting iced teeth. A positive labour is a charge,
+ * not a discount, so it still applies, and the stored value is kept —
+ * checking the box again restores it.
  */
 export const icedOpenFacePrice = (pricing: TenantPricing) => {
   const style = pricing.stylePerTooth['open-face'] ?? 0;
+  const perTooth = pricing.icedOpenFace?.perTooth ?? (style < 0 && !pricing.icedOpenFace?.applyBelowBase ? 0 : style);
   return {
     stoneShare: pricing.icedOpenFace?.stoneShare ?? 100,
-    perTooth: pricing.icedOpenFace?.perTooth ?? (style < 0 && !pricing.icedOpenFace?.applyBelowBase ? 0 : style),
+    perTooth: perTooth < 0 && !pricing.icedOpenFace?.applyBelowBase ? 0 : perTooth,
   };
 };
 

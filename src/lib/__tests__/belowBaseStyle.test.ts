@@ -294,6 +294,63 @@ describe('a below-base style on iced open-face teeth (MAG-225)', () => {
   });
 });
 
+describe('an unchecked opt-in locks the labour (MAG-225 follow-up)', () => {
+  // Haleem, Dec 1: unchecked means unchecked. The labour field is greyed
+  // out while the box is off, and a negative labour typed in while it is
+  // off must not discount iced teeth — the number must not silently win.
+  // The stored value is kept, so checking the box again restores it.
+  const DEMO = VVSLAB_CONFIG.pricing;
+  const icedOpen = (count: number) => setOf(count, 'yellow', '10k', { type: 'iced', style: 'open-face' });
+  const labour = (perTooth: number, applyBelowBase?: true): TenantPricing => ({
+    ...DEMO,
+    stylePerTooth: { ...DEMO.stylePerTooth, 'open-face': -60 },
+    icedOpenFace: { stoneShare: 100, perTooth, ...(applyBelowBase ? { applyBelowBase } : {}) },
+  });
+
+  it('unchecked + a negative labour: no iced discount — the stored number does not win', () => {
+    const teeth = icedOpen(12);
+    expect(line(labour(-30), teeth, 'Style & finish')).toBeUndefined();
+    // Metal $1,800 + stones $900 + finish $0 + fee $200. Before this fix
+    // the -$30 labour applied as stored: finish -$360, total $2,540.
+    expect(quote(labour(-30), teeth).total).toBe(2900);
+  });
+
+  it('checked + the same negative labour: the discount applies', () => {
+    const teeth = icedOpen(12);
+    expect(line(labour(-30, true), teeth, 'Style & finish')).toEqual({ label: 'Style & finish', amount: -360 });
+    expect(quote(labour(-30, true), teeth).total).toBe(2540);
+  });
+
+  it('unchecked + a positive labour: it still applies — a charge is not a discount', () => {
+    // Deliberate: the box gates below-base only, per its own label. A
+    // positive labour is the shop's explicit iced price, as the earlier
+    // "a set labour beats the style price" test pins.
+    const teeth = icedOpen(12);
+    expect(line(labour(40), teeth, 'Style & finish')).toEqual({ label: 'Style & finish', amount: 480 });
+    expect(quote(labour(40), teeth).total).toBe(3380);
+  });
+
+  it('unchecked + a negative labour with a positive style: the finish is $0, not the style price', () => {
+    // The blocked labour is clamped to $0 (the same blocked value the
+    // style fallback uses), not silently replaced by the $40 style price.
+    const priced: TenantPricing = {
+      ...DEMO,
+      icedOpenFace: { stoneShare: 100, perTooth: -30 },
+    };
+    const teeth = icedOpen(12);
+    expect(line(priced, teeth, 'Style & finish')).toBeUndefined();
+    expect(quote(priced, teeth).total).toBe(2900);
+  });
+
+  it('reads honestly in the publish diff — unchecking drops the discount', () => {
+    const changes = describeChanges(
+      { ...VVSLAB_CONFIG, pricing: labour(-30, true) },
+      { ...VVSLAB_CONFIG, pricing: labour(-30) },
+    );
+    expect(changes.map((change) => change.text)).toContain('Iced open face: 100% of stones + -$30 → 100% of stones + $0');
+  });
+});
+
 describe('patchIcedOpenFace — the editor helper (MAG-225, Opus review)', () => {
   // The F2 fix: a labour edit in the admin used to rebuild the iced
   // open-face object without applyBelowBase, silently dropping the opt-in.

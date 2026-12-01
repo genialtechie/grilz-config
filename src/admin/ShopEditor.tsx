@@ -76,7 +76,7 @@ function Issue({ issues, path }: { issues: Map<string, string>; path: string }) 
   return hit ? <small className="admin-error">{hit[1]}</small> : null;
 }
 
-function Money({ label, value, onChange, step = 5, suffix = '', min = 0 }: { label: string; value: number | undefined; onChange: (value: number) => void; step?: number; suffix?: string; min?: number }) {
+export function Money({ label, value, onChange, step = 5, suffix = '', min = 0, disabled = false }: { label: string; value: number | undefined; onChange: (value: number) => void; step?: number; suffix?: string; min?: number; disabled?: boolean }) {
   // The raw text, held so a half-typed number survives: a type="number"
   // input sanitizes a lone "-" to "" on read AND on controlled write, so a
   // negative could never be typed at all — it landed as +$60 (MAG-219
@@ -89,7 +89,7 @@ function Money({ label, value, onChange, step = 5, suffix = '', min = 0 }: { lab
   const [text, setText] = useState(value === undefined ? '' : String(value));
   useEffect(() => { setText(value === undefined ? '' : String(value)); }, [value]);
   return (
-    <label className="admin-field admin-field--money">
+    <label className={`admin-field admin-field--money${disabled ? ' admin-field--disabled' : ''}`}>
       <span>{label}</span>
       <div className="admin-prefix">
         {!suffix && <em>$</em>}
@@ -99,6 +99,7 @@ function Money({ label, value, onChange, step = 5, suffix = '', min = 0 }: { lab
           min={min}
           step={step}
           value={text}
+          disabled={disabled}
           onChange={(event) => {
             const raw = event.target.value;
             setText(raw);
@@ -925,13 +926,13 @@ export function ShopEditor({ mode = 'admin', slug: slugProp, role = 'admin' }: E
                     <p className="admin-muted admin-section__hint">An open face holds fewer stones than a full face. Charge a share of the stone and setting prices, plus your open-face labour. Iced open-face teeth use your open-face finish price unless you set a labour here.</p>
                     <div className="admin-grid admin-grid--prices">
                       <Money label="Share of stone price" step={5} suffix="%" value={pricing.icedOpenFace?.stoneShare ?? 100} onChange={(value) => update((next) => { next.pricing.icedOpenFace = patchIcedOpenFace(next.pricing.icedOpenFace, { stoneShare: Math.min(100, value) }); })} />
-                      <Money label="Open-face labour" min={-100_000} value={icedOpenFacePrice(pricing).perTooth} onChange={(value) => update((next) => { next.pricing.icedOpenFace = patchIcedOpenFace(next.pricing.icedOpenFace, { perTooth: value }); })} />
+                      <Money label="Open-face labour" min={-100_000} disabled={!pricing.icedOpenFace?.applyBelowBase} value={icedOpenFacePrice(pricing).perTooth} onChange={(value) => update((next) => { next.pricing.icedOpenFace = patchIcedOpenFace(next.pricing.icedOpenFace, { perTooth: value }); })} />
                     </div>
                     <label className="admin-check">
                       <input type="checkbox" checked={Boolean(pricing.icedOpenFace?.applyBelowBase)} onChange={(event) => update((next) => { next.pricing.icedOpenFace = patchIcedOpenFace(next.pricing.icedOpenFace, { applyBelowBase: event.target.checked || undefined }); })} />
                       <span>Let a below-base open-face price apply to iced teeth too</span>
                     </label>
-                    <p className="admin-muted admin-section__hint">A below-base (negative) open-face price applies to plain teeth only. Turn this on if you want the discount to apply to iced open-face teeth as well. It only matters when your open-face price is below $0.</p>
+                    <p className="admin-muted admin-section__hint">A below-base (negative) open-face price applies to plain teeth only. Turn this on if you want the discount to apply to iced open-face teeth as well. While this is off, the labour above is locked, and a negative labour never discounts iced teeth.</p>
                   </>
                 )}
                 {catalog.styles.includes('opals') && (
