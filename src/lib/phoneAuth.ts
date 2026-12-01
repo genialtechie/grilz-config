@@ -53,6 +53,11 @@ const say = (error: unknown, fallback: string) => {
   if (code === 'auth/invalid-verification-code') return "That code didn't match. Check it and try again.";
   if (code === 'auth/code-expired' || code === 'auth/missing-verification-id') return 'That code expired. Send a new one.';
   if (code === 'auth/network-request-failed') return 'No connection. Try again.';
+  // Set-up problems on our side (e.g. the Firebase project not on the paid plan, Dec 1): not worth retrying.
+  if (code === 'auth/billing-not-enabled' || code === 'auth/operation-not-allowed' || code === 'auth/unauthorized-domain') {
+    console.error('Phone codes failed:', code, error);
+    return withCode("We can't text codes right now. Please try again later.", code);
+  }
   if (code.includes('captcha')) return withCode("We couldn't check this device. Reload and try again.", code);
   // Set-up problems on the Firebase side (not the shopper's fault): say so plainly and log the code.
   if (code) console.error('Phone codes failed:', code, error);
