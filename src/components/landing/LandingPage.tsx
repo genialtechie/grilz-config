@@ -76,7 +76,7 @@ const FAQS = [
   },
   {
     q: 'Is there a contract?',
-    a: 'No. 14 days free with no card needed, then $199 a month. No setup fee, cancel any month.',
+    a: 'No. 14 days free with no card needed, then $149 a month. No setup fee, cancel any month.',
   },
 ];
 
@@ -156,7 +156,7 @@ export default function LandingPage() {
               <TrialButton placement="hero" />
               <BuilderButton placement="hero" />
             </div>
-            <p className="vvs-price-line">14 days free · then $199/mo · Month to month</p>
+            <p className="vvs-price-line">14 days free · then $149/mo · Month to month</p>
           </div>
         </section>
 
@@ -255,7 +255,7 @@ export default function LandingPage() {
         <section className="vvs-pricing" id="pricing" aria-labelledby="pricing-title">
           <div className="vvs-price-card">
             <h2 id="pricing-title" className="vvs-serif">
-              $199<span>/mo</span>
+              $149<span>/mo</span>
             </h2>
             <p className="vvs-price-sub">14 days free, no card needed. Then month to month, no setup fee.</p>
             <ul>
