@@ -117,25 +117,27 @@ export const icedOpalPrice = (pricing: TenantPricing) => ({
 });
 
 /**
- * Iced open face (MAG-225), as the shop priced it: the labour the shop set
- * for iced open-face teeth, or the open-face finish price as the fallback —
- * but a below-base (negative) finish price is plain-only unless the shop
- * opted in (applyBelowBase): the "windows" discount must not undercut a
- * full iced set. A set labour is the shop's explicit iced price, so it
- * applies as stored.
+ * Iced open face (MAG-225, Haleem Dec 1, option B): one on/off switch,
+ * "Set a separate price for iced open-face teeth" (icedOpenFace.custom).
+ * Off: iced open-face teeth use the shop's open-face price, never below $0
+ * (a "windows" discount must not undercut a full iced set), and any stored
+ * price is ignored — unchecked means unchecked (custom: false). A price
+ * saved before the switch existed (no custom key) counts as on. On: the stored price
+ * applies, a charge or a discount; nothing typed yet falls back as if off.
  */
 export const icedOpenFacePrice = (pricing: TenantPricing) => {
-  const style = pricing.stylePerTooth['open-face'] ?? 0;
-  return {
-    stoneShare: pricing.icedOpenFace?.stoneShare ?? 100,
-    perTooth: pricing.icedOpenFace?.perTooth ?? (style < 0 && !pricing.icedOpenFace?.applyBelowBase ? 0 : style),
-  };
+  const fallback = Math.max(0, pricing.stylePerTooth['open-face'] ?? 0);
+  // A price saved before the switch existed (no custom key) counts as on, so
+  // it keeps applying; unchecking the box stores custom: false.
+  const on = pricing.icedOpenFace?.custom ?? pricing.icedOpenFace?.perTooth !== undefined;
+  const own = on ? pricing.icedOpenFace?.perTooth : undefined;
+  return { stoneShare: pricing.icedOpenFace?.stoneShare ?? 100, perTooth: own ?? fallback, custom: on };
 };
 
 /**
  * Patch the shop's iced open-face setting (MAG-225, Opus review): every
  * editor write goes through here so the stone-share default (100) lives in
- * one place and a labour edit can never drop the opt-in (applyBelowBase) by
+ * one place and a price edit can never drop the switch (custom) by
  * rebuilding the object without it — the spread keeps every field the
  * patch does not touch.
  */
