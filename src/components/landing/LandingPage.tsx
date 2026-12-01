@@ -188,10 +188,10 @@ export default function LandingPage() {
             </div>
             {/* MAG-211 (decided Dec 1, 2026): the standard offer is $149/mo
                 founding after a 14-day free trial, no card. Claim links and
-                owner invites keep their own 30-day trial (CLAIM_TRIAL_DAYS
-                in src/lib/trial.ts). The $149 is the FOUNDING promo code on
-                the $199 Stripe price (server/billing.ts) — checkout lets the
-                shop type a code in, but nothing applies it yet. */}
+                owner invites get the same 14 days (CLAIM_TRIAL_DAYS in
+                src/lib/trial.ts, Dec 1 2026). Checkout charges $149: production
+                STRIPE_PRICE_ID points at the $149 price since Dec 1, 2026
+                (FOUNDING code archived). */}
             <p className="vl-fine">Free to design · Shops: 14 days free, then $149/mo founding</p>
           </div>
         </section>
