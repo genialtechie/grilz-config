@@ -53,8 +53,19 @@ const say = (error: unknown, fallback: string) => {
   if (code === 'auth/invalid-verification-code') return "That code didn't match. Check it and try again.";
   if (code === 'auth/code-expired' || code === 'auth/missing-verification-id') return 'That code expired. Send a new one.';
   if (code === 'auth/network-request-failed') return 'No connection. Try again.';
-  if (code.includes('captcha')) return "We couldn't check this device. Reload and try again.";
-  return fallback;
+  if (code.includes('captcha')) return withCode("We couldn't check this device. Reload and try again.", code);
+  // Set-up problems on the Firebase side (not the shopper's fault): say so plainly and log the code.
+  if (code) console.error('Phone codes failed:', code, error);
+  return withCode(fallback, code);
+};
+
+/** On previews and local runs, show Firebase's error code under the message so a failed test says why
+ * (Dec 1: "We couldn't send the code" with nothing else to go on). Shoppers on the live site never see it. */
+const withCode = (message: string, code: string) => {
+  if (!code || typeof location === 'undefined') return message;
+  const host = location.hostname;
+  const preview = host === 'localhost' || host.startsWith('new.') || host.endsWith('.vercel.app');
+  return preview ? `${message} (${code})` : message;
 };
 
 export async function startPhoneCode(phone: string): Promise<PhoneStart> {
