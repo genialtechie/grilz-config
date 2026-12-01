@@ -85,6 +85,37 @@ describe('tenant lookup', () => {
     await forgetTenant('vvslab');
   });
 
+  it('falls back to the bundled demo when the published config is invalid', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    // A catalog item with no price fails validation (parseTenantConfig rejects it).
+    const demoConfig = structuredClone(VVSLAB_CONFIG);
+    delete (demoConfig.pricing.stylePerTooth as Record<string, unknown>).solid;
+    mockFetch(async () => Response.json([row('vvslab', demoConfig, { kind: 'demo' })]));
+    expect(await getPublishedTenant('vvslab', env)).toEqual({ ok: true, tenant: TENANT_ZERO });
+    await forgetTenant('vvslab');
+  });
+
+  it('defaults a demo row without builderVersion to the v2 builder', async () => {
+    // A demo row written before MAG-212 has no builderVersion; the schema
+    // would default it to v1, silently downgrading the demo to the old builder.
+    const demoConfig = structuredClone(VVSLAB_CONFIG);
+    delete (demoConfig as { builderVersion?: unknown }).builderVersion;
+    vi.stubGlobal('fetch', vi.fn(async (input: string | URL | Request) => (String(input).includes('/rest/v1/tenants?') ? Response.json([row('vvslab', demoConfig, { kind: 'demo' })]) : Response.json([]))));
+    const lookup = await getPublishedTenant('vvslab', env);
+    expect(lookup.ok && lookup.tenant.version).toBe(2);
+    expect(lookup.ok && lookup.tenant.config.builderVersion).toBe('v2');
+    await forgetTenant('vvslab');
+  });
+
+  it('respects an explicit v1 builderVersion on the demo row', async () => {
+    const demoConfig = { ...structuredClone(VVSLAB_CONFIG), builderVersion: 'v1' as const };
+    vi.stubGlobal('fetch', vi.fn(async (input: string | URL | Request) => (String(input).includes('/rest/v1/tenants?') ? Response.json([row('vvslab', demoConfig, { kind: 'demo' })]) : Response.json([]))));
+    const lookup = await getPublishedTenant('vvslab', env);
+    expect(lookup.ok && lookup.tenant.version).toBe(2);
+    expect(lookup.ok && lookup.tenant.config.builderVersion).toBe('v1');
+    await forgetTenant('vvslab');
+  });
+
   it('never pauses the demo on a trial end', async () => {
     const demoConfig = { ...structuredClone(VVSLAB_CONFIG), catalog: { ...VVSLAB_CONFIG.catalog, pvd: true } };
     const expired = new Date(Date.now() - 864e5).toISOString();

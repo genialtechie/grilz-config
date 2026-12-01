@@ -97,7 +97,17 @@ export async function getPublishedTenant(slug: string, env: TenantEnv): Promise<
     if (!row || !published) {
       value = { ok: false, reason: 'not_found' };
     } else {
-      const parsed = parseTenantConfig(published.config);
+      // MAG-223 (Opus review): a demo row written before MAG-212 has no
+      // builderVersion, and the schema defaults a missing flag to v1 — so
+      // the demo would silently downgrade to the old builder. Inject v2
+      // for the demo slug only, and only when the key is omitted: an
+      // explicit v1 is respected. Pre-parse — after parsing, the omission
+      // signal is gone. Real shops are never touched.
+      const storedConfig =
+        slug === TENANT_ZERO.slug && typeof published.config === 'object' && published.config !== null && !('builderVersion' in published.config)
+          ? { ...(published.config as Record<string, unknown>), builderVersion: 'v2' }
+          : published.config;
+      const parsed = parseTenantConfig(storedConfig);
       if (!parsed.ok) {
         console.error('tenant config invalid', slug, parsed.issues.slice(0, 3));
         value = { ok: false, reason: 'not_found' };
