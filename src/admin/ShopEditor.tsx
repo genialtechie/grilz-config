@@ -923,16 +923,22 @@ export function ShopEditor({ mode = 'admin', slug: slugProp, role = 'admin' }: E
                 {catalog.styles.includes('open-face') && (
                   <>
                     <h3>Iced open face</h3>
-                    <p className="admin-muted admin-section__hint">An open face holds fewer stones than a full face. Charge a share of the stone and setting prices, plus your open-face labour. Iced open-face teeth use your open-face finish price unless you set a labour here.</p>
+                    <p className="admin-muted admin-section__hint">An open face holds fewer stones than a full face. Charge a share of the stone and setting prices. Iced open-face teeth use your open-face price (never below $0) unless you set a separate price below.</p>
                     <div className="admin-grid admin-grid--prices">
                       <Money label="Share of stone price" step={5} suffix="%" value={pricing.icedOpenFace?.stoneShare ?? 100} onChange={(value) => update((next) => { next.pricing.icedOpenFace = patchIcedOpenFace(next.pricing.icedOpenFace, { stoneShare: Math.min(100, value) }); })} />
-                      <Money label="Open-face labour" min={-100_000} disabled={!pricing.icedOpenFace?.applyBelowBase} value={icedOpenFacePrice(pricing).perTooth} onChange={(value) => update((next) => { next.pricing.icedOpenFace = patchIcedOpenFace(next.pricing.icedOpenFace, { perTooth: value }); })} />
+                      <Money label="Iced open-face price" min={-100_000} disabled={!icedOpenFacePrice(pricing).custom} value={icedOpenFacePrice(pricing).perTooth} onChange={(value) => update((next) => { next.pricing.icedOpenFace = patchIcedOpenFace(next.pricing.icedOpenFace, { perTooth: value }); })} />
                     </div>
                     <label className="admin-check">
-                      <input type="checkbox" checked={Boolean(pricing.icedOpenFace?.applyBelowBase)} onChange={(event) => update((next) => { next.pricing.icedOpenFace = patchIcedOpenFace(next.pricing.icedOpenFace, { applyBelowBase: event.target.checked || undefined }); })} />
-                      <span>Let a below-base open-face price apply to iced teeth too</span>
+                      <input type="checkbox" checked={icedOpenFacePrice(pricing).custom} onChange={(event) => update((next) => {
+                        const on = event.target.checked;
+                        // Turning it on starts from what iced teeth cost now, so nothing jumps.
+                        next.pricing.icedOpenFace = patchIcedOpenFace(next.pricing.icedOpenFace, on
+                          ? { custom: true, perTooth: next.pricing.icedOpenFace?.perTooth ?? icedOpenFacePrice(next.pricing).perTooth }
+                          : { custom: false });
+                      })} />
+                      <span>Set a separate price for iced open-face teeth</span>
                     </label>
-                    <p className="admin-muted admin-section__hint">A below-base (negative) open-face price applies to plain teeth only. Turn this on if you want the discount to apply to iced open-face teeth as well. While this is off, the labour above is locked, and a negative labour never discounts iced teeth — the open-face finish price applies instead. A positive labour still applies as a charge.</p>
+                    <p className="admin-muted admin-section__hint">Off: the price above is greyed out and ignored, and iced open-face teeth cost your open-face price. On: the price above applies to every iced open-face tooth. It can be a charge or a discount (below $0).</p>
                   </>
                 )}
                 {catalog.styles.includes('opals') && (

@@ -121,7 +121,7 @@ export function describeChanges(live: TenantConfig | null, draft: TenantConfig):
     const after = p1.molds?.[mold.id] ?? 0;
     if (before !== after) add('Prices', `${mold.label}: ${usd(before)} → ${usd(after)}`);
   });
-  const openFace = (pricing: typeof p0) => `${icedOpenFacePrice(pricing).stoneShare}% of stones + ${usd(icedOpenFacePrice(pricing).perTooth)}`;
+  const openFace = (pricing: typeof p0) => { const iced = icedOpenFacePrice(pricing); return `${iced.stoneShare}% of stones + ${usd(iced.perTooth)}${iced.custom ? ' (own price)' : ''}`; };
   if (openFace(p0) !== openFace(p1)) add('Prices', `Iced open face: ${openFace(p0)} → ${openFace(p1)}`);
   const opal = (pricing: typeof p0) => `${icedOpalPrice(pricing).stoneShare}% of stones + ${usd(icedOpalPrice(pricing).perTooth)}`;
   if (opal(p0) !== opal(p1)) add('Prices', `Iced opal: ${opal(p0)} → ${opal(p1)}`);

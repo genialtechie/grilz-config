@@ -137,7 +137,7 @@ describe('a below-base style (MAG-219)', () => {
   it('does not discount iced open-face teeth by default — a below-base style is plain-only (MAG-225)', () => {
     // 6 iced open-face 10K teeth, moissanite $75 a tooth, honeycomb $0:
     // metal $690 + stones $450 + finish $0 + fee $50. The -$60 style price
-    // is plain-only unless the shop opts in (applyBelowBase), so an iced
+    // is plain-only unless the shop sets its own iced price (custom), so an iced
     // open-face set costs the same as with the style at $0.
     const teeth = setOf(6, 'yellow', '10k', { type: 'iced', style: 'open-face' });
     expect(line(BELOW, teeth, 'Style & finish')).toBeUndefined();
@@ -149,9 +149,9 @@ describe('a below-base style (MAG-219)', () => {
   });
 
   it('applies to iced open-face teeth when the shop opts in (MAG-225)', () => {
-    // The same set with applyBelowBase: the -$60 style price flows through
+    // The same set with its own iced price of -$60: the discount flows through
     // to iced open-face teeth, as it did before MAG-225.
-    const optedIn: TenantPricing = { ...BELOW, icedOpenFace: { stoneShare: 100, applyBelowBase: true } };
+    const optedIn: TenantPricing = { ...BELOW, icedOpenFace: { stoneShare: 100, custom: true, perTooth: -60 } };
     const teeth = setOf(6, 'yellow', '10k', { type: 'iced', style: 'open-face' });
     expect(line(optedIn, teeth, 'Style & finish')).toEqual({ label: 'Style & finish', amount: -360 });
     expect(quote(optedIn, teeth).total).toBe(830);
@@ -214,171 +214,114 @@ describe('a below-base style in the config (MAG-219)', () => {
     expect(changes.map((change) => change.text)).toContain('Iced open face: 100% of stones + $40 → 100% of stones + $0');
   });
 
-  it('reads honestly in the publish diff when the shop opts in (MAG-225)', () => {
-    const optedIn = {
+  it('reads honestly in the publish diff when the shop sets its own iced price (MAG-225)', () => {
+    const own = {
       ...belowConfig,
-      pricing: { ...belowConfig.pricing, icedOpenFace: { stoneShare: 100, applyBelowBase: true } },
+      pricing: { ...belowConfig.pricing, icedOpenFace: { stoneShare: 100, custom: true, perTooth: -60 } },
     };
-    const changes = describeChanges(VVSLAB_CONFIG, optedIn);
-    expect(changes.map((change) => change.text)).toContain('Iced open face: 100% of stones + $40 → 100% of stones + -$60');
+    const changes = describeChanges(VVSLAB_CONFIG, own);
+    expect(changes.map((change) => change.text)).toContain('Iced open face: 100% of stones + $40 → 100% of stones + -$60 (own price)');
   });
 });
 
-describe('a below-base style on iced open-face teeth (MAG-225)', () => {
-  // Haleem's demo numbers (Nov 25 live test, 12 iced moissanite open-face
-  // teeth, 10K yellow, honeycomb, $200 fee): style +$40 -> $3,380, style
-  // -$60 -> $2,180 (old behaviour), full iced -> $2,900. The demo shop
-  // stores no open-face labour, so the style price was the whole finish.
+describe('iced open-face price: one on/off switch (MAG-225, Haleem Dec 1, option B)', () => {
+  // "Set a separate price for iced open-face teeth". Unchecked means
+  // unchecked: the field is greyed out and ignored, and iced open-face
+  // teeth use the shop's open-face price, never below $0. Checked: the
+  // number in the field applies, a charge or a discount.
+  // Demo numbers: 12 iced moissanite open-face teeth, 10K yellow,
+  // honeycomb, $200 fee. Metal $1,800 + stones $900 + fee $200 = $2,900
+  // before the finish.
   const DEMO = VVSLAB_CONFIG.pricing;
   const icedOpen = (count: number) => setOf(count, 'yellow', '10k', { type: 'iced', style: 'open-face' });
+  const withStyle = (style: number, icedOpenFace?: TenantPricing['icedOpenFace']): TenantPricing => ({
+    ...DEMO,
+    stylePerTooth: { ...DEMO.stylePerTooth, 'open-face': style },
+    ...(icedOpenFace ? { icedOpenFace } : {}),
+  });
 
-  it('keeps the +$40 case: a positive style price still falls back to iced open-face teeth', () => {
+  it('off: iced teeth use a positive open-face price (+$40)', () => {
     const teeth = icedOpen(12);
     expect(line(DEMO, teeth, 'Style & finish')).toEqual({ label: 'Style & finish', amount: 480 });
     expect(quote(DEMO, teeth).total).toBe(3380);
   });
 
-  it('is plain-only by default: a -$60 style gives iced open-face teeth no discount', () => {
-    const priced: TenantPricing = { ...DEMO, stylePerTooth: { ...DEMO.stylePerTooth, 'open-face': -60 } };
+  it('off: a below-$0 open-face price gives iced teeth no discount', () => {
     const teeth = icedOpen(12);
-    expect(line(priced, teeth, 'Style & finish')).toBeUndefined();
-    // The same as a full iced set ($2,900): metal $1,800 + stones $900 +
-    // finish $0 + fee $200. The old behaviour was $2,180.
-    expect(quote(priced, teeth).total).toBe(2900);
-    expect(quote(priced, setOf(12, 'yellow', '10k', { type: 'iced', style: 'solid' })).total).toBe(2900);
+    expect(line(withStyle(-60), teeth, 'Style & finish')).toBeUndefined();
+    expect(quote(withStyle(-60), teeth).total).toBe(2900);
   });
 
-  it('applies to iced open-face teeth when the shop opts in', () => {
-    const priced: TenantPricing = {
-      ...DEMO,
-      stylePerTooth: { ...DEMO.stylePerTooth, 'open-face': -60 },
-      icedOpenFace: { stoneShare: 100, applyBelowBase: true },
-    };
+  it('off: a stored price is ignored — a negative one gives no discount', () => {
     const teeth = icedOpen(12);
+    expect(quote(withStyle(40, { stoneShare: 100, custom: false, perTooth: -30 }), teeth).total).toBe(3380);
+    expect(quote(withStyle(-60, { stoneShare: 100, custom: false, perTooth: -30 }), teeth).total).toBe(2900);
+  });
+
+  it('off: a stored positive price is ignored too — nothing in a greyed-out field applies', () => {
+    const teeth = icedOpen(12);
+    // Stored $90 a tooth would be $1,080; off, the $40 open-face price applies.
+    expect(line(withStyle(40, { stoneShare: 100, custom: false, perTooth: 90 }), teeth, 'Style & finish')).toEqual({ label: 'Style & finish', amount: 480 });
+  });
+
+  it('on: a discount applies', () => {
+    const teeth = icedOpen(12);
+    const priced = withStyle(-60, { stoneShare: 100, custom: true, perTooth: -60 });
     expect(line(priced, teeth, 'Style & finish')).toEqual({ label: 'Style & finish', amount: -720 });
     expect(quote(priced, teeth).total).toBe(2180);
   });
 
-  it('a set labour beats the style price — it is the shop explicit iced price (trace)', () => {
-    // Labour $40 + style -$60: the finish is $40, not -$60 and not $80.
-    // The labour takes precedence; the style price is only the fallback
-    // when no labour is stored. This is why Haleem's $40 labour "didn't
-    // seem to add anything": no labour was stored on the demo shop, so the
-    // $40 he saw in the admin was the style price itself.
-    const priced: TenantPricing = {
-      ...DEMO,
-      stylePerTooth: { ...DEMO.stylePerTooth, 'open-face': -60 },
-      icedOpenFace: { stoneShare: 100, perTooth: 40 },
-    };
+  it('on: a charge applies, whatever the open-face price is', () => {
     const teeth = icedOpen(12);
-    expect(line(priced, teeth, 'Style & finish')).toEqual({ label: 'Style & finish', amount: 480 });
-    expect(quote(priced, teeth).total).toBe(3380);
+    expect(quote(withStyle(-60, { stoneShare: 100, custom: true, perTooth: 40 }), teeth).total).toBe(3380);
+    expect(line(withStyle(15, { stoneShare: 100, custom: true, perTooth: 25 }), teeth, 'Style & finish')).toEqual({ label: 'Style & finish', amount: 300 });
   });
 
-  it('an explicit $0 labour is used, not the style fallback (trace)', () => {
-    const priced: TenantPricing = {
-      ...DEMO,
-      stylePerTooth: { ...DEMO.stylePerTooth, 'open-face': -60 },
-      icedOpenFace: { stoneShare: 100, perTooth: 0 },
-    };
+  it('on: an explicit $0 is used', () => {
     const teeth = icedOpen(12);
+    const priced = withStyle(40, { stoneShare: 100, custom: true, perTooth: 0 });
     expect(line(priced, teeth, 'Style & finish')).toBeUndefined();
     expect(quote(priced, teeth).total).toBe(2900);
   });
 
-  it('the setting is optional in the schema — absent means plain-only', () => {
-    const config = { ...VVSLAB_CONFIG, pricing: { ...VVSLAB_CONFIG.pricing, icedOpenFace: { stoneShare: 100 } } };
-    expect(parseTenantConfig(config).ok).toBe(true);
-    const optedIn = { ...VVSLAB_CONFIG, pricing: { ...VVSLAB_CONFIG.pricing, icedOpenFace: { stoneShare: 100, applyBelowBase: true } } };
-    expect(parseTenantConfig(optedIn).ok).toBe(true);
-  });
-});
-
-describe('an unchecked opt-in locks the labour (MAG-225 follow-up)', () => {
-  // Haleem, Dec 1: unchecked means unchecked. The labour field is greyed
-  // out while the box is off, and a negative labour typed in while it is
-  // off must not discount iced teeth — the number must not silently win.
-  // The stored value is kept, so checking the box again restores it.
-  const DEMO = VVSLAB_CONFIG.pricing;
-  const icedOpen = (count: number) => setOf(count, 'yellow', '10k', { type: 'iced', style: 'open-face' });
-  const labour = (perTooth: number, applyBelowBase?: true): TenantPricing => ({
-    ...DEMO,
-    stylePerTooth: { ...DEMO.stylePerTooth, 'open-face': -60 },
-    icedOpenFace: { stoneShare: 100, perTooth, ...(applyBelowBase ? { applyBelowBase } : {}) },
-  });
-
-  it('unchecked + a negative labour: no iced discount — the stored number does not win', () => {
+  it('on with nothing typed yet: falls back to the open-face price, never below $0', () => {
     const teeth = icedOpen(12);
-    expect(line(labour(-30), teeth, 'Style & finish')).toBeUndefined();
-    // Metal $1,800 + stones $900 + finish $0 + fee $200. Before this fix
-    // the -$30 labour applied as stored: finish -$360, total $2,540.
-    expect(quote(labour(-30), teeth).total).toBe(2900);
+    expect(quote(withStyle(40, { stoneShare: 100, custom: true }), teeth).total).toBe(3380);
+    expect(quote(withStyle(-60, { stoneShare: 100, custom: true }), teeth).total).toBe(2900);
   });
 
-  it('checked + the same negative labour: the discount applies', () => {
+  it('a price saved before the switch existed keeps applying (no custom key = on)', () => {
     const teeth = icedOpen(12);
-    expect(line(labour(-30, true), teeth, 'Style & finish')).toEqual({ label: 'Style & finish', amount: -360 });
-    expect(quote(labour(-30, true), teeth).total).toBe(2540);
+    expect(line(withStyle(40, { stoneShare: 100, perTooth: 90 }), teeth, 'Style & finish')).toEqual({ label: 'Style & finish', amount: 1080 });
   });
 
-  it('unchecked + a positive labour: it still applies — a charge is not a discount', () => {
-    // Deliberate: the box gates below-base only, per its own label. A
-    // positive labour is the shop's explicit iced price, as the earlier
-    // "a set labour beats the style price" test pins.
-    const teeth = icedOpen(12);
-    expect(line(labour(40), teeth, 'Style & finish')).toEqual({ label: 'Style & finish', amount: 480 });
-    expect(quote(labour(40), teeth).total).toBe(3380);
+  it('the schema takes the switch and a signed price; absent means off', () => {
+    const base = VVSLAB_CONFIG.pricing;
+    expect(parseTenantConfig({ ...VVSLAB_CONFIG, pricing: { ...base, icedOpenFace: { stoneShare: 100 } } }).ok).toBe(true);
+    expect(parseTenantConfig({ ...VVSLAB_CONFIG, pricing: { ...base, icedOpenFace: { stoneShare: 100, custom: true, perTooth: -30 } } }).ok).toBe(true);
   });
 
-  it('unchecked + a negative labour with a positive style: the finish is the style price, not $0', () => {
-    // The labour overrides the style price, so a disallowed override is
-    // void and the fallback applies — the shop must not give the $40
-    // finish away free (12 teeth × $40 = $480).
-    const priced: TenantPricing = {
-      ...DEMO,
-      icedOpenFace: { stoneShare: 100, perTooth: -30 },
-    };
-    const teeth = icedOpen(12);
-    expect(line(priced, teeth, 'Style & finish')).toEqual({ label: 'Style & finish', amount: 480 });
-    expect(quote(priced, teeth).total).toBe(3380);
-  });
-
-  it('a negative iced labour parses — the clamp, not the schema, governs the quote', () => {
-    // MAG-225, Opus review: icedOpenFace.perTooth is signed money, so a
-    // shop that opts in can save a negative labour at all. The quote still
-    // gates it behind the box (see the tests above).
-    const parsed = parseTenantConfig({ ...VVSLAB_CONFIG, pricing: { ...VVSLAB_CONFIG.pricing, icedOpenFace: { stoneShare: 100, perTooth: -30, applyBelowBase: true } } });
-    expect(parsed.ok).toBe(true);
-  });
-
-  it('reads honestly in the publish diff — unchecking drops the discount', () => {
+  it('reads honestly in the publish diff — switching it off drops the own price', () => {
     const changes = describeChanges(
-      { ...VVSLAB_CONFIG, pricing: labour(-30, true) },
-      { ...VVSLAB_CONFIG, pricing: labour(-30) },
+      { ...VVSLAB_CONFIG, pricing: withStyle(40, { stoneShare: 100, custom: true, perTooth: -30 }) },
+      { ...VVSLAB_CONFIG, pricing: withStyle(40, { stoneShare: 100, custom: false, perTooth: -30 }) },
     );
-    expect(changes.map((change) => change.text)).toContain('Iced open face: 100% of stones + -$30 → 100% of stones + $0');
+    expect(changes.map((change) => change.text)).toContain('Iced open face: 100% of stones + -$30 (own price) → 100% of stones + $40');
   });
 });
 
 describe('patchIcedOpenFace — the editor helper (MAG-225, Opus review)', () => {
-  // The F2 fix: a labour edit in the admin used to rebuild the iced
-  // open-face object without applyBelowBase, silently dropping the opt-in.
-  // Every editor write now goes through this helper, so a patch keeps every
-  // field it does not touch.
-  const optedIn = { stoneShare: 100, applyBelowBase: true } as const;
+  // Every editor write goes through this helper, so a patch keeps every
+  // field it does not touch (the F2 fix).
+  const on = { stoneShare: 100, custom: true } as const;
 
-  it('a labour edit keeps the opt-in', () => {
-    expect(patchIcedOpenFace(optedIn, { perTooth: 40 })).toEqual({ stoneShare: 100, perTooth: 40, applyBelowBase: true });
+  it('a price edit keeps the switch on', () => {
+    expect(patchIcedOpenFace(on, { perTooth: 40 })).toEqual({ stoneShare: 100, perTooth: 40, custom: true });
   });
 
-  it('clearing the labour (0) keeps the opt-in', () => {
-    expect(patchIcedOpenFace(optedIn, { perTooth: 0 })).toEqual({ stoneShare: 100, perTooth: 0, applyBelowBase: true });
-  });
-
-  it('unchecking drops the opt-in while keeping perTooth and stoneShare', () => {
-    const result = patchIcedOpenFace({ ...optedIn, perTooth: 40 }, { applyBelowBase: undefined });
-    expect(result).toEqual({ stoneShare: 100, perTooth: 40 });
-    expect(result.applyBelowBase).toBeUndefined();
+  it('switching off keeps the stored price for next time', () => {
+    const result = patchIcedOpenFace({ ...on, perTooth: 40 }, { custom: false });
+    expect(result).toEqual({ stoneShare: 100, perTooth: 40, custom: false });
   });
 
   it('defaults the stone share to 100 when nothing is stored yet', () => {
