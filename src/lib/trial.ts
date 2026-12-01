@@ -8,6 +8,20 @@ export const TRIAL_DAYS = 14;
 /** Claim links and owner invites: the 30-day trial we promise (MAG-220). */
 export const CLAIM_TRIAL_DAYS = 30;
 
+/**
+ * How long this shop's free trial runs, in whole days: the span from when it
+ * started to when it ends. Both paths write the start (self-signup 14 days,
+ * claim links / owner invites 30), so the span says which offer the shop is
+ * on. Rows from before the start was recorded fall back to the 14-day
+ * self-signup trial — every trial before MAG-220 was 14 days.
+ */
+export function trialLengthDays(shop: { trial_started_at?: string | null; trial_ends_at?: string | null }): number {
+  if (shop.trial_started_at && shop.trial_ends_at) {
+    return Math.max(1, Math.round((new Date(shop.trial_ends_at).getTime() - new Date(shop.trial_started_at).getTime()) / 864e5));
+  }
+  return TRIAL_DAYS;
+}
+
 export type TrialFields = { plan?: string | null; trial_ends_at?: string | null; trial_started_at?: string | null; billing_status?: string | null; current_period_end?: string | null };
 
 /** On a card (trialing/active/past_due) means Stripe owns the trial from here. */

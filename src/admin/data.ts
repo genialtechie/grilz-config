@@ -202,7 +202,7 @@ export async function myShops(): Promise<MyShop[]> {
   const db = supabase();
   const { data: user } = await db.auth.getUser();
   if (!user.user) return [];
-  const rows = must(await db.from('members').select('role,tenants(id,slug,name,kind,status,published_version,created_at,plan,trial_ends_at,billing_status,current_period_end)').eq('user_id', user.user.id)) as unknown as { role: MemberRole; tenants: (TenantRow & { plan: string; trial_ends_at: string | null; billing_status: string; current_period_end: string | null }) | null }[];
+  const rows = must(await db.from('members').select('role,tenants(id,slug,name,kind,status,published_version,created_at,plan,trial_ends_at,trial_started_at,billing_status,current_period_end)').eq('user_id', user.user.id)) as unknown as { role: MemberRole; tenants: (TenantRow & { plan: string; trial_ends_at: string | null; billing_status: string; current_period_end: string | null }) | null }[];
   return rows.filter((row) => row.tenants).map((row) => ({ ...(row.tenants as TenantRow), role: row.role })).sort((a, b) => a.name.localeCompare(b.name));
 }
 

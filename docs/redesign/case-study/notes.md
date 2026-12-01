@@ -4,7 +4,7 @@ Working notes for a portfolio case study of the VVS Lab redesign: what was made,
 
 ## The project
 
-VVS Lab is a 3D custom grillz builder that jewelers put on their own website. A customer designs a set (teeth, metal, finish, stones, extras), sees the price as they go, and sends the design to the jeweler with a studio photo, often with a deposit. Jewelers pay $199 a month after a 14-day trial. It is a Magpollo product with its own brand.
+VVS Lab is a 3D custom grillz builder that jewelers put on their own website. A customer designs a set (teeth, metal, finish, stones, extras), sees the price as they go, and sends the design to the jeweler with a studio photo, often with a deposit. Jewelers pay $149 a month after a 14-day trial. It is a Magpollo product with its own brand.
 
 The redesign started Nov 14, 2026. The owner leads on taste and UX; Claude works as the design and engineering partner, building each idea as a working prototype rather than static mock-ups.
 

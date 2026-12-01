@@ -13,6 +13,7 @@ import {
   trialDisplay,
   trialEndForDate,
   trialExpired,
+  trialLengthDays,
   trialStartMs,
 } from '../../src/lib/trial';
 
@@ -22,6 +23,12 @@ const H = 3600_000;
 
 describe('free trial', () => {
   it('is 14 days', () => expect(TRIAL_DAYS).toBe(14));
+
+  it('reads the trial length off the shop: 14 self-signup, 30 claim', () => {
+    expect(trialLengthDays({ trial_started_at: at(0), trial_ends_at: at(14) })).toBe(14);
+    expect(trialLengthDays({ trial_started_at: at(0), trial_ends_at: at(30) })).toBe(30);
+    expect(trialLengthDays({ trial_ends_at: at(14) })).toBe(14);
+  });
 
   it('gates when the trial ends without a card, and not before', () => {
     expect(trialExpired({ plan: 'trial', trial_ends_at: at(-0.01), billing_status: 'none' }, now)).toBe(true);
