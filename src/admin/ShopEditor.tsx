@@ -14,6 +14,7 @@ import { TeamPanel } from '../dashboard/TeamPanel';
 import { ClaimLinkCard } from './ClaimLinkCard';
 import { WebsitePanel } from '../dashboard/WebsitePanel';
 import { MARKET_DEFAULTS } from '../lib/metalMarket';
+import { commitPolicyText, DEFAULT_POLICIES, POLICY_QUESTIONS, type PolicyKey, setPolicyText } from '../lib/tenant/policies';
 import { MarketPricing } from './MarketPricing';
 import { StripeConnect } from '../dashboard/StripeConnect';
 import { SAMPLE_PRICING } from './templates';
@@ -727,6 +728,25 @@ export function ShopEditor({ mode = 'admin', slug: slugProp, role = 'admin' }: E
               Show &quot;Powered by VVS Lab&quot; in the footer
             </label>
             )}
+          </Section>
+
+          <Section title="Delivery, returns & warranty" hint="What shoppers are told on the landing page's questions and on Your grill before they send. Leave one blank and the site says the shop confirms the details — nothing is promised for the shop.">
+            <div className="admin-grid">
+              {(['delivery', 'returns', 'warranty'] as PolicyKey[]).map((key) => (
+                <label className="admin-field" key={key}>
+                  <span>{POLICY_QUESTIONS[key]}</span>
+                  <textarea
+                    value={config.policies?.[key] ?? ''}
+                    placeholder={DEFAULT_POLICIES[key]}
+                    maxLength={400}
+                    rows={3}
+                    onChange={(event) => update((next) => { next.policies = setPolicyText(next.policies, key, event.target.value); })}
+                    onBlur={() => update((next) => { next.policies = commitPolicyText(next.policies, key); })}
+                  />
+                  <Issue issues={issues} path={`policies.${key}`} />
+                </label>
+              ))}
+            </div>
           </Section>
 
           <Section title="What they sell" hint="Anything switched off disappears from every step of the builder.">

@@ -7,6 +7,7 @@ import { depositFor, priceBreakdown } from '../../../lib/pricing';
 import { promoTerms, type Promo } from '../../../lib/promo';
 import { VISION_MAX, type MoldId, type RenderSpec } from '../../../lib/renderSpec';
 import { useAiRender } from '../../../lib/hooks/useAiRender';
+import { policyAnswer } from '../../../lib/tenant/policies';
 import { useTenant } from '../../../lib/tenant/useTenant';
 import type { AfterFlowProps } from '../contract';
 import {
@@ -393,6 +394,7 @@ export function AfterFlow({ design, onKeepEditing, onStartOver }: AfterFlowProps
           shop={shop}
           headRef={headRef}
           price={tenant.config.pricing.display === 'hidden' || !breakdown ? null : { lines: breakdown.lines, total, quoted: breakdown.quoted ?? [] }}
+          delivery={policyAnswer(tenant.config, 'delivery')}
           fittings={fittings}
           mold={mold}
           onMold={setMold}

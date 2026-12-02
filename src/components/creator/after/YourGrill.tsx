@@ -13,6 +13,8 @@ export type YourGrillProps = {
   headRef: RefObject<HTMLHeadingElement>;
   /** The price lines and total, or null when the shop hides prices. `quoted`: parts the shop prices itself (charms). */
   price: { lines: PriceLine[]; total: number; quoted?: string[] } | null;
+  /** How long till they get it (the shop's delivery answer, MAG-211). */
+  delivery: string | null;
   fittings: MoldId[];
   mold: MoldId | undefined;
   onMold: (mold: MoldId) => void;
@@ -65,6 +67,7 @@ export function YourGrill(props: YourGrillProps) {
             {props.price?.quoted?.length ? `${shop} quotes your ${props.price.quoted.length === 1 ? 'charm' : 'charms'} on top of the estimate. ` : ''}
             {shop} confirms the {props.price ? 'exact ' : ''}price after your fitting.
           </p>
+          {props.delivery && <p className="note">{props.delivery}</p>}
           {props.price && (
             <details className="why">
               <summary>What’s in the price</summary>

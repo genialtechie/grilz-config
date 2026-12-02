@@ -287,6 +287,19 @@ export const TenantConfigSchema = z
     deposit: DepositSchema,
     leads: z.object({ email: z.array(z.string().email()).max(5), sms: z.array(z.string().max(30)).max(3) }),
     ai: z.object({ monthlyGenerations: z.number().int().min(0).max(100_000) }),
+    /**
+     * What the shop tells shoppers about delivery, returns and warranty
+     * (MAG-211): shown in the landing FAQ and on Your grill. Absent = the
+     * platform's generic answers (see lib/tenant/policies.ts), which say the
+     * shop confirms the details. A shop writes its own in the dashboard.
+     */
+    policies: z
+      .object({
+        delivery: z.string().trim().min(10).max(400).optional(),
+        returns: z.string().trim().min(10).max(400).optional(),
+        warranty: z.string().trim().min(10).max(400).optional(),
+      })
+      .optional(),
     // MAG-212: which builder the shop's customers get. Stored configs written
     // before the flag default to v1 in the transform below — the old builder
     // stays until the shop (or an admin for them) opts in.

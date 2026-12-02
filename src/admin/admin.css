@@ -52,8 +52,9 @@
 .admin-form { padding: 20px; display: grid; gap: 16px; }
 .admin-field { display: grid; gap: 6px; border: 0; padding: 0; margin: 0; min-width: 0; }
 .admin-field > span, .admin-field > legend { font-weight: 600; font-size: 13px; }
-.admin-field input, .admin-field select, .admin-lead select { width: 100%; min-height: 38px; padding: 0 10px; border: 1px solid var(--a-line); border-radius: 8px; background: #fff; color: var(--a-text); font: inherit; box-sizing: border-box; }
-.admin-field input:focus, .admin-field select:focus { outline: 2px solid #1f1b1622; border-color: #b9ae9f; }
+.admin-field input, .admin-field textarea, .admin-field select, .admin-lead select { width: 100%; min-height: 38px; padding: 0 10px; border: 1px solid var(--a-line); border-radius: 8px; background: #fff; color: var(--a-text); font: inherit; box-sizing: border-box; }
+.admin-field textarea { min-height: 76px; padding: 10px; resize: vertical; line-height: 1.45; }
+.admin-field input:focus, .admin-field textarea:focus, .admin-field select:focus { outline: 2px solid #1f1b1622; border-color: #b9ae9f; }
 .admin-field--disabled { opacity: 0.5; }
 .admin-field--disabled input { cursor: not-allowed; }
 .admin-prefix { display: flex; align-items: center; border: 1px solid var(--a-line); border-radius: 8px; background: #fff; overflow: hidden; }

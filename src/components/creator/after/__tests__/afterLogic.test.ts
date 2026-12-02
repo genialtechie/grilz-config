@@ -1,4 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import type { TenantConfig } from '../../../../lib/tenant/schema';
+import { buildTenant, type Tenant } from '../../../../lib/tenant/tenant';
+import { VVSLAB_CONFIG } from '../../../../lib/tenant/vvslab';
 import {
   canTakeDeposit,
   cleanCode,
@@ -6,6 +9,7 @@ import {
   depositWords,
   developed,
   e164,
+  fitLine,
   fittingsFor,
   followHandle,
   formatPhone,
@@ -27,6 +31,26 @@ describe('who the shopper is talking to', () => {
   it('offers no in-store fitting on VVS Lab’s own site', () => {
     expect(fittingsFor(['kit', 'own', 'store'], true)).toEqual(['kit', 'own']);
     expect(fittingsFor(['kit', 'own', 'store'], false)).toEqual(['kit', 'own', 'store']);
+  });
+  it('the vvslab demo config itself offers no in-store fitting', () => {
+    expect(VVSLAB_CONFIG.catalog.molds).not.toContain('store');
+    expect(VVSLAB_CONFIG.catalog.molds).toEqual(['kit', 'own']);
+  });
+  it('keeps in-store fitting for jeweler shops, even with the same molds on offer', () => {
+    // The rule is the slug, never the config: each jeweler offers all three
+    // fits, vvslab offers the same three in its config and still loses store.
+    const offered = (tenant: Tenant) => fittingsFor(tenant.config.catalog.molds, tenant.slug === 'vvslab');
+    const withStore: TenantConfig = { ...VVSLAB_CONFIG, catalog: { ...VVSLAB_CONFIG.catalog, molds: ['kit', 'own', 'store'] } };
+    expect(offered(buildTenant('mr-frost-jewelry-and-co', withStore))).toEqual(['kit', 'own', 'store']);
+    expect(offered(buildTenant('luckey-the-jeweler', withStore))).toEqual(['kit', 'own', 'store']);
+    expect(offered(buildTenant('slum-goddess-grillz', withStore))).toEqual(['kit', 'own', 'store']);
+    expect(offered(buildTenant('vvslab', withStore))).toEqual(['kit', 'own']);
+  });
+  it('says the fit in one sentence, without the store on the own site', () => {
+    expect(fitLine(['kit', 'own', 'store'])).toBe('A mailed mold kit, their own mold or scan, or in store.');
+    expect(fitLine(['kit', 'own'])).toBe('A mailed mold kit or their own mold or scan.');
+    expect(fitLine(['kit'])).toBe('A mailed mold kit.');
+    expect(fitLine([])).toBe('');
   });
   it('keeps the picked fitting when offered, else the shop’s first', () => {
     expect(pickFitting(['kit', 'own'], 'own')).toBe('own');
