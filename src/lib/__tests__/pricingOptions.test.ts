@@ -5,7 +5,13 @@ import { parseTenantConfig, type TenantPricing } from '../tenant/schema';
 import { VVSLAB_CONFIG } from '../tenant/vvslab';
 import { describeChanges } from '../tenant/diff';
 
-const base = VVSLAB_CONFIG.pricing;
+// The demo's pricing before the newer options (iced table, cut prices, mold
+// fees — MAG-234 copied all three in from Frost): the tests below pin the
+// options themselves, so the fixture strips those back out.
+const base: TenantPricing = { ...VVSLAB_CONFIG.pricing };
+delete base.cuts;
+delete base.molds;
+delete base.icedPerTooth;
 const plain: RenderTooth = { index: 7, metal: 'yellow', karat: '10k', type: 'plain', style: 'solid', setting: 'honeycomb', stone: 'moissanite' };
 const iced: RenderTooth = { ...plain, type: 'iced' };
 const set = (tooth: RenderTooth, count: number) => Array.from({ length: count }, () => tooth);
@@ -22,8 +28,10 @@ describe('pricing options', () => {
 
   it('charges iced open face a share of the stones plus its own labour', () => {
     const pricing: TenantPricing = { ...base, minimumOrder: 0, icedOpenFace: { stoneShare: 50, perTooth: 25 } };
-    const lines = priceBreakdown(pricing, [{ ...iced, style: 'open-face' }], DEFAULT_SET).lines;
-    expect(lines.find((line) => line.label === 'Stones')?.amount).toBe(Math.round(base.stonePerTooth.moissanite! / 2));
+    // Lab stones ($160 on the demo) — moissanite is $0 now (MAG-234), so
+    // there would be no Stones line to take a share of.
+    const lines = priceBreakdown(pricing, [{ ...iced, style: 'open-face', stone: 'lab' }], DEFAULT_SET).lines;
+    expect(lines.find((line) => line.label === 'Stones')?.amount).toBe(Math.round(base.stonePerTooth.lab! / 2));
     expect(lines.find((line) => line.label === 'Style & finish')?.amount).toBe(25);
   });
 

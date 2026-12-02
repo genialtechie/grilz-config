@@ -46,7 +46,9 @@ describe('quick pricing', () => {
   });
 
   it('reads the answers back from a shop’s prices', () => {
-    expect(quickAnswers(start)).toEqual({ gold: 150, iced: 225, fee: { kind: 'service', amount: 200 } });
+    // Moissanite is $0 on the demo now (MAG-234), so the iced answer reads
+    // $150 — the gold price with no stone on top.
+    expect(quickAnswers(start)).toEqual({ gold: 150, iced: 150, fee: { kind: 'service', amount: 200 } });
     const pricing = quickPricing(start, { gold: 100, iced: 175, fee: { kind: 'minimum', amount: 400 } });
     expect(quickAnswers(pricing)).toEqual({ gold: 100, iced: 175, fee: { kind: 'minimum', amount: 400 } });
   });
@@ -67,7 +69,12 @@ describe('quick pricing', () => {
   });
 
   it('the starting prices follow the same ratios', () => {
-    const derived = quickPricing(start, quickAnswers(start));
-    expect(totals(derived)).toEqual(totals(start));
+    // The demo's own prices no longer follow the quick ratios (MAG-234:
+    // Frost prices moissanite at $0 but lab at $160 and natural at $950, so
+    // the iced answer reads $150 and re-deriving lab from it gives $0).
+    // The round trip is pinned on a shop whose prices do follow them.
+    const ratioStart = { ...start, stonePerTooth: { moissanite: 75, lab: 160, natural: 325 } };
+    const derived = quickPricing(ratioStart, quickAnswers(ratioStart));
+    expect(totals(derived)).toEqual(totals(ratioStart));
   });
 });

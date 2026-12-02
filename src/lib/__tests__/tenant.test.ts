@@ -96,9 +96,12 @@ describe('shop catalog', () => {
 describe('pricing', () => {
   it('applies the minimum order', () => {
     const c = budget();
+    // The demo's deep cut ($250/order, MAG-234) now rides along in the budget
+    // shop's subtotal, so the minimum has to sit above $440 to bite.
+    c.pricing.minimumOrder = 500;
     const result = priceBreakdown(c.pricing, DESIGNS.single.teeth, DESIGNS.single);
-    expect(result.total).toBe(400);
-    expect(result.lines.at(-1)).toEqual({ label: 'Minimum order adjustment', amount: 400 - (100 + 90) });
+    expect(result.total).toBe(500);
+    expect(result.lines.at(-1)).toEqual({ label: 'Minimum order adjustment', amount: 500 - (100 + 90 + 250) });
   });
 
   it('computes percent and fixed deposits', () => {
@@ -111,6 +114,8 @@ describe('pricing', () => {
   it('follows the price display mode', () => {
     const fmt = (v: number) => `$${v}`;
     const c = clone();
+    // The demo itself displays 'from' now (MAG-234), so pin 'exact' first.
+    c.pricing.display = 'exact';
     expect(displayTotal(c.pricing, 1200, fmt).text).toBe('$1200');
     c.pricing.display = 'from';
     expect(displayTotal(c.pricing, 1200, fmt).text).toBe('From $1200');
