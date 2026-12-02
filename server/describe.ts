@@ -143,7 +143,7 @@ const effortFor = (env: DescribeEnv) => {
 };
 const numberEnv = (value: string | undefined, fallback: number) => (Number(value) > 0 ? Math.floor(Number(value)) : fallback);
 
-/** Test seams: a stand-in for firebase-admin and for OpenAI. */
+/** Test seams: a stand-in for the Firebase token check and for OpenAI. */
 export type DescribeDeps = { verifier?: TokenVerifier; model?: ModelCall; db?: Db | null };
 
 export async function handleDescribe(payload: unknown, ip: string, env: DescribeEnv, deps: DescribeDeps = {}): Promise<DescribeResult> {
