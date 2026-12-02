@@ -38,28 +38,35 @@ export const VVSLAB_CONFIG: TenantConfig = {
 };
 
 /**
- * VVS Lab's own-site prices (MAG-234, Dec 2): the most expensive live shop, so the
- * demo never undercuts a jeweler. Monty (loafboymonty, v2) had the highest total
- * across six standard builds (6 top 10K, 6x6 10K, 6 top 14K, 8 iced 10K, 6 silver,
- * 6 silver iced) among the real live shops. Used wherever the own site is served:
- * the landing page and /configurator (the app's default tenant, no fetch), the
- * server's bundled fallback, and the published database config (/b/vvslab) carries
- * the same prices.
+ * VVS Lab's own-site prices (MAG-234): Mr Frost Jewelry & Co. (live v4), owner's pick Dec 2.
+ * Used wherever the own site is served: the landing page and /configurator (the app's
+ * default tenant, no fetch), the server's bundled fallback, and the published database
+ * config (/b/vvslab) carries the same prices.
  * VVSLAB_CONFIG.pricing stays the sample prices: new shops start from them and
  * the pricing tests are worked out on them.
  */
 export const OWN_SITE_PRICING: TenantConfig['pricing'] = {
   currency: 'USD',
-  display: 'exact',
+  source: 'custom',
+  display: 'from',
   base: 200,
-  metalPerTooth: { yellow: 200, white: 200, rose: 200, silver: 115, platinum: 420 },
+  metalPerTooth: { yellow: 150, white: 150, rose: 150, silver: 85, platinum: 315 },
   karatMultiplier: { '10k': 1, '14k': 1.4, '18k': 1.85, '22k': 2.3 },
-  stylePerTooth: { solid: 0, 'open-face': 55, 'diamond-cut': 50, 'diamond-dust': 50, engraving: 60, opals: 120 },
-  stonePerTooth: { moissanite: 75, lab: 160, natural: 325 },
-  settingPerTooth: { honeycomb: 0, mosaic: 25, prong: 0 },
-  extras: { fangs: 200, permanent: 100, photo: 250 },
-  inscription: { cut: 75, iced: 150, engraved: 50 },
+  stylePerTooth: { solid: 0, 'open-face': 80, 'diamond-cut': 40, 'diamond-dust': 120, engraving: 45, opals: 150 },
+  stonePerTooth: { moissanite: 0, lab: 160, natural: 950 },
+  settingPerTooth: { honeycomb: 0, mosaic: 1950, prong: 0 },
+  extras: { fangs: 220, permanent: 180, photo: 450 },
+  icedPerTooth: {
+    lab: { '10k': 310, '14k': 370, '18k': 438, silver: 245, platinum: 475 },
+    natural: { '10k': 1100, '14k': 1160, '18k': 1228, silver: 1035, platinum: 1265 },
+    moissanite: { '10k': 150, '14k': 210, '18k': 278, silver: 85, platinum: 315 },
+  },
+  fangsPer: 'fang',
+  inscription: { cut: 175, iced: 150, engraved: 150 },
   minimumOrder: 0,
+  molds: { kit: 200, own: 200 },
+  cuts: { deep: { amount: 250, per: 'order' }, permanent: { amount: 180, per: 'order' } },
+  gradePerTooth: { 'grown-vvs': 250, 'natural-si-vs': 450, 'natural-vs1': 650 },
 };
 
 /** The demo as VVS Lab's own site serves it: the demo config with the own-site prices. */
