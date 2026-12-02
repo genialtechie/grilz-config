@@ -62,6 +62,16 @@ export const e164 = (value: string) => `+1${phoneDigits(value)}`;
 
 export type ContactError = { field: 'name' | 'phone'; message: string };
 
+/** The failures that are the shopper's to fix: the number itself. */
+const NUMBER_CODES = ['auth/invalid-phone-number', 'auth/missing-phone-number', 'number/invalid'];
+/**
+ * When a code can't be texted, may the shopper send the lead anyway, unverified? Yes for anything that is
+ * not their number (network, billing, unauthorized domain, captcha, quota, set-up); no for a bad number.
+ */
+export const canSendAnyway = (code?: string): boolean => !NUMBER_CODES.includes(code ?? '');
+/** What the shopper reads when the text fails but the lead can still go in. */
+export const SEND_ANYWAY_MESSAGE = "We couldn't text a code right now. Send anyway and we'll confirm your number.";
+
 /** What stops the send, about the first field that needs it. A verified phone needs no number. */
 export const contactError = (contact: { name: string; phone: string }, phoneVerified = false): ContactError | null => {
   if (contact.name.trim().length < 2) return { field: 'name', message: 'Add your first name.' };

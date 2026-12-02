@@ -22,6 +22,8 @@ import {
   isEmail,
   nextScreen,
   pickFitting,
+  SEND_ANYWAY_MESSAGE,
+  canSendAnyway,
   shopNameFor,
   studioPhotoArgs,
   type ContactError,
@@ -66,6 +68,8 @@ export function AfterFlow({ design, onKeepEditing, onStartOver }: AfterFlowProps
   const [name, setName] = useState(() => returning?.name ?? rememberedName());
   const [phone, setPhone] = useState('');
   const [fieldError, setFieldError] = useState<ContactError | null>(null);
+  // The text failed for a reason that isn't their number: the lead may go in unverified ("Send anyway").
+  const [sendAnyway, setSendAnyway] = useState(false);
   const [more, setMore] = useState(false);
   const [note, setNote] = useState('');
   const [promoCode, setPromoCode] = useState('');
@@ -218,6 +222,14 @@ export function AfterFlow({ design, onKeepEditing, onStartOver }: AfterFlowProps
     }
   };
 
+  // Send the lead without a verified phone: the shopper's typed number, phone_verified false.
+  const sendAnywayNow = () => {
+    if (busy) return;
+    setSendAnyway(false);
+    setFieldError(null);
+    void deliver(phone, '');
+  };
+
   const textCode = async (to: string, again = false) => {
     setBusy('texting');
     const started = await startPhoneCode(e164(to));
@@ -225,7 +237,12 @@ export function AfterFlow({ design, onKeepEditing, onStartOver }: AfterFlowProps
     if (!started.ok) {
       if (again) setCodeError(started.error);
       else {
-        setFieldError({ field: 'phone', message: started.error });
+        if (canSendAnyway(started.code)) {
+          setSendAnyway(true);
+          setFieldError({ field: 'phone', message: SEND_ANYWAY_MESSAGE });
+        } else {
+          setFieldError({ field: 'phone', message: started.error });
+        }
         phoneRef.current?.focus();
       }
       return;
@@ -417,8 +434,13 @@ export function AfterFlow({ design, onKeepEditing, onStartOver }: AfterFlowProps
           }}
           onPhone={(value) => {
             setPhone(value);
-            if (fieldError?.field === 'phone') setFieldError(null);
+            if (fieldError?.field === 'phone') {
+              setFieldError(null);
+              setSendAnyway(false);
+            }
           }}
+          sendAnyway={sendAnyway}
+          onSendAnyway={sendAnywayNow}
           error={fieldError}
           nameRef={nameRef}
           phoneRef={phoneRef}

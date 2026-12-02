@@ -20,6 +20,7 @@ import {
   pickFitting,
   resendState,
   sentFooter,
+  canSendAnyway,
   shopNameFor,
   studioPhotoArgs,
 } from '../afterLogic';
@@ -173,5 +174,18 @@ describe('the photo developing', () => {
     expect(photoCaption('developing', 40)).toBe('Developing your studio photo… almost there');
     expect(photoCaption('ready', 40)).toBe('Your studio photo');
     expect(photoCaption('none', 0)).toBe('Your design, as sent');
+  });
+});
+
+describe('canSendAnyway — when a failed text can still send the lead unverified', () => {
+  it('allows a send for anything that is not the shopper’s number', () => {
+    for (const code of ['auth/network-request-failed', 'auth/billing-not-enabled', 'auth/unauthorized-domain', 'auth/captcha-check-failed', 'auth/quota-exceeded', 'auth/too-many-requests', 'config/missing', undefined]) {
+      expect(canSendAnyway(code), String(code)).toBe(true);
+    }
+  });
+  it('refuses a bad number, so the field error stays', () => {
+    for (const code of ['auth/invalid-phone-number', 'auth/missing-phone-number', 'number/invalid']) {
+      expect(canSendAnyway(code), code).toBe(false);
+    }
   });
 });
