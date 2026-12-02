@@ -14,7 +14,7 @@ import { TeamPanel } from '../dashboard/TeamPanel';
 import { ClaimLinkCard } from './ClaimLinkCard';
 import { WebsitePanel } from '../dashboard/WebsitePanel';
 import { MARKET_DEFAULTS } from '../lib/metalMarket';
-import { DEFAULT_POLICIES, POLICY_QUESTIONS, type PolicyKey } from '../lib/tenant/policies';
+import { commitPolicyText, DEFAULT_POLICIES, POLICY_QUESTIONS, type PolicyKey, setPolicyText } from '../lib/tenant/policies';
 import { MarketPricing } from './MarketPricing';
 import { StripeConnect } from '../dashboard/StripeConnect';
 import { SAMPLE_PRICING } from './templates';
@@ -740,12 +740,8 @@ export function ShopEditor({ mode = 'admin', slug: slugProp, role = 'admin' }: E
                     placeholder={DEFAULT_POLICIES[key]}
                     maxLength={400}
                     rows={3}
-                    onChange={(event) =>
-                      update((next) => {
-                        const policies = { ...next.policies, [key]: event.target.value.trim() || undefined };
-                        next.policies = Object.values(policies).some(Boolean) ? policies : undefined;
-                      })
-                    }
+                    onChange={(event) => update((next) => { next.policies = setPolicyText(next.policies, key, event.target.value); })}
+                    onBlur={() => update((next) => { next.policies = commitPolicyText(next.policies, key); })}
                   />
                   <Issue issues={issues} path={`policies.${key}`} />
                 </label>

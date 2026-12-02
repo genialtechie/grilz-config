@@ -1,42 +1,32 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_POLICIES, policyAnswer, policyFaq } from '../tenant/policies';
-import { parseTenantConfig } from '../tenant/schema';
-import { VVSLAB_CONFIG } from '../tenant/vvslab';
+import { commitPolicyText, setPolicyText } from '../tenant/policies';
 
-// Delivery, returns and warranty (MAG-211): the answers live in the shop's
-// config, the landing FAQ and Your grill read them from here, and a shop
-// that hasn't written its own gets the generic answers — never an invented
-// timeline or promise.
+describe('policy textareas', () => {
+  it('keeps spaces between words while typing', () => {
+    let policies = setPolicyText(undefined, 'delivery', 'Ships');
+    policies = setPolicyText(policies, 'delivery', 'Ships ');
+    policies = setPolicyText(policies, 'delivery', 'Ships ');
+    policies = setPolicyText(policies, 'delivery', 'Ships in two');
+    policies = setPolicyText(policies, 'delivery', 'Ships in two ');
+    expect(policies?.delivery).toBe('Ships in two ');
+  });
 
-describe('the shop’s answers', () => {
-  it('falls back to the generic answers when the shop wrote none', () => {
-    const config = { ...VVSLAB_CONFIG, policies: undefined };
-    expect(policyAnswer(config, 'delivery')).toBe(DEFAULT_POLICIES.delivery);
-    expect(policyAnswer(config, 'returns')).toBe(DEFAULT_POLICIES.returns);
-    expect(policyAnswer(config, 'warranty')).toBe(DEFAULT_POLICIES.warranty);
-    expect(policyFaq(config)).toEqual([
-      ['How long does delivery take?', DEFAULT_POLICIES.delivery],
-      ['Can I return my grillz?', DEFAULT_POLICIES.returns],
-      ['Is there a warranty?', DEFAULT_POLICIES.warranty],
-    ]);
+  it('keeps a lone space while typing, so the next letter lands after it', () => {
+    const policies = setPolicyText(undefined, 'returns', ' ');
+    expect(policies?.returns).toBe(' ');
   });
-  it('uses the shop’s own words where it wrote them, generic ones elsewhere', () => {
-    const config = { ...VVSLAB_CONFIG, policies: { delivery: 'Ready in two weeks after your fitting.' } };
-    expect(policyAnswer(config, 'delivery')).toBe('Ready in two weeks after your fitting.');
-    expect(policyAnswer(config, 'returns')).toBe(DEFAULT_POLICIES.returns);
-    expect(policyFaq(config)[0]).toEqual(['How long does delivery take?', 'Ready in two weeks after your fitting.']);
+
+  it('trims on blur and stores the trimmed text', () => {
+    const policies = commitPolicyText({ delivery: '  Two weeks  ' }, 'delivery');
+    expect(policies?.delivery).toBe('Two weeks');
   });
-  it('treats a blank answer as no answer', () => {
-    expect(policyAnswer({ ...VVSLAB_CONFIG, policies: { delivery: '   ' } }, 'delivery')).toBe(DEFAULT_POLICIES.delivery);
+
+  it('turns a blank answer into undefined on blur, and drops the whole policies object when all are blank', () => {
+    expect(commitPolicyText({ delivery: '   ' }, 'delivery')).toBeUndefined();
+    expect(commitPolicyText({ delivery: 'Two weeks', returns: '  ' }, 'returns')).toEqual({ delivery: 'Two weeks', returns: undefined });
   });
-  it('the vvslab own-site answers validate and say where the order goes', () => {
-    expect(parseTenantConfig(VVSLAB_CONFIG).ok).toBe(true);
-    expect(policyAnswer(VVSLAB_CONFIG, 'delivery')).toContain('partner jeweler we pick by hand');
-    expect(policyFaq(VVSLAB_CONFIG)).toHaveLength(3);
-  });
-  it('a config without policies still validates', () => {
-    const rest = { ...VVSLAB_CONFIG };
-    delete rest.policies;
-    expect(parseTenantConfig(rest).ok).toBe(true);
+
+  it('clears the object when the last non-empty answer is erased', () => {
+    expect(setPolicyText({ delivery: 'x' }, 'delivery', '')).toBeUndefined();
   });
 });

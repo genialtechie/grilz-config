@@ -35,3 +35,18 @@ export const policyAnswer = (config: Pick<TenantConfig, 'policies'>, key: Policy
 /** The three questions, in order, with the shop's answers. */
 export const policyFaq = (config: Pick<TenantConfig, 'policies'>): [string, string][] =>
   POLICY_ORDER.map((key) => [POLICY_QUESTIONS[key], policyAnswer(config, key)] as [string, string]);
+
+/**
+ * While the shop types: keep the raw text, spaces and all. Trimming here would
+ * delete the space as soon as it's typed. Only an empty answer is dropped.
+ */
+export const setPolicyText = (policies: Policies | undefined, key: PolicyKey, raw: string): Policies | undefined => {
+  const next: Policies = { ...policies, [key]: raw };
+  return Object.values(next).some(Boolean) ? next : undefined;
+};
+
+/** On blur (and so before Save): trim, and a blank answer becomes undefined (the generic one). */
+export const commitPolicyText = (policies: Policies | undefined, key: PolicyKey): Policies | undefined => {
+  const next: Policies = { ...policies, [key]: (policies?.[key] ?? '').trim() || undefined };
+  return Object.values(next).some(Boolean) ? next : undefined;
+};
