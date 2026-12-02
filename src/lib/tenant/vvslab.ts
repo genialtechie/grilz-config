@@ -49,3 +49,38 @@ export const VVSLAB_CONFIG: TenantConfig = {
   // passed parity, not before. Existing shops default to v1 in the schema.
   builderVersion: 'v2',
 };
+
+/**
+ * VVS Lab's own-site prices (MAG-234): Mr Frost Jewelry & Co. (live v4), owner's pick Dec 2.
+ * Used wherever the own site is served: the landing page and /configurator (the app's
+ * default tenant, no fetch), the server's bundled fallback, and the published database
+ * config (/b/vvslab) carries the same prices.
+ * VVSLAB_CONFIG.pricing stays the sample prices: new shops start from them and
+ * the pricing tests are worked out on them.
+ */
+export const OWN_SITE_PRICING: TenantConfig['pricing'] = {
+  currency: 'USD',
+  source: 'custom',
+  display: 'from',
+  base: 200,
+  metalPerTooth: { yellow: 150, white: 150, rose: 150, silver: 85, platinum: 315 },
+  karatMultiplier: { '10k': 1, '14k': 1.4, '18k': 1.85, '22k': 2.3 },
+  stylePerTooth: { solid: 0, 'open-face': 80, 'diamond-cut': 40, 'diamond-dust': 120, engraving: 45, opals: 150 },
+  stonePerTooth: { moissanite: 0, lab: 160, natural: 950 },
+  settingPerTooth: { honeycomb: 0, mosaic: 1950, prong: 0 },
+  extras: { fangs: 220, permanent: 180, photo: 450 },
+  icedPerTooth: {
+    lab: { '10k': 310, '14k': 370, '18k': 438, silver: 245, platinum: 475 },
+    natural: { '10k': 1100, '14k': 1160, '18k': 1228, silver: 1035, platinum: 1265 },
+    moissanite: { '10k': 150, '14k': 210, '18k': 278, silver: 85, platinum: 315 },
+  },
+  fangsPer: 'fang',
+  inscription: { cut: 175, iced: 150, engraved: 150 },
+  minimumOrder: 0,
+  molds: { kit: 200, own: 200 },
+  cuts: { deep: { amount: 250, per: 'order' }, permanent: { amount: 180, per: 'order' } },
+  gradePerTooth: { 'grown-vvs': 250, 'natural-si-vs': 450, 'natural-vs1': 650 },
+};
+
+/** The demo as VVS Lab's own site serves it: the demo config with the own-site prices. */
+export const OWN_SITE_CONFIG: TenantConfig = { ...VVSLAB_CONFIG, pricing: OWN_SITE_PRICING };

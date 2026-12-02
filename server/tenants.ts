@@ -1,7 +1,7 @@
 import { dangerouslyDeleteByTag } from '@vercel/functions';
 import { withMarketQuote } from '../src/lib/metalMarket.js';
 import { parseTenantConfig, type TenantConfig } from '../src/lib/tenant/schema.js';
-import { VVSLAB_CONFIG } from '../src/lib/tenant/vvslab.js';
+import { OWN_SITE_CONFIG } from '../src/lib/tenant/vvslab.js';
 import { trialExpired } from '../src/lib/trial.js';
 import { latestSpot } from './metalPrices.js';
 
@@ -43,7 +43,7 @@ export const TENANT_ZERO: PublishedTenant = {
   status: 'live',
   kind: 'demo',
   version: 0,
-  config: VVSLAB_CONFIG,
+  config: OWN_SITE_CONFIG,
 };
 
 export const isValidSlug = (slug: string) => SLUG.test(slug);
