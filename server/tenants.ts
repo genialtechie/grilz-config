@@ -61,6 +61,11 @@ type Row = {
   tenant_configs: { version: number; config: unknown }[];
 };
 
+/**
+ * The demo (VVS Lab's own site) reads what admin published for "vvslab", like
+ * any shop (Dec 2). It is always a demo and never paused or closed: without a
+ * database, or when the lookup fails or isn't live, the bundled copy serves.
+ */
 export async function getPublishedTenant(slug: string, env: TenantEnv): Promise<TenantLookup> {
   if (!isValidSlug(slug)) return { ok: false, reason: 'invalid_slug' };
   const hit = cache.get(slug);
