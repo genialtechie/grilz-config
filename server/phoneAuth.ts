@@ -2,9 +2,10 @@ import { createHash } from 'node:crypto';
 
 // Verified phones for shoppers (owner's pick, Nov 17: Firebase phone auth). The
 // browser signs in with a texted code (src/lib/phoneAuth.ts) and sends the
-// Firebase ID token; this checks it with firebase-admin and reads the phone
-// Firebase verified. firebase-admin is loaded only when a token is checked, so
-// the functions that never see one don't pay for it at cold start.
+// Firebase ID token; this checks its signature against Google's public keys
+// (with jose, the way Firebase documents for third-party JWT libraries) and
+// reads the phone Firebase verified. firebase-admin isn't used: its jwks-rsa
+// dependency require()s an ES-module-only jose and crashed on Vercel (Dec 2).
 //
 // Dev mode: without Firebase, tokens "dev:<10 digits>" pass when
 // ALLOW_DEV_PHONE=1, never on a Vercel production deployment.
@@ -40,22 +41,49 @@ const devPhone = (token: string): string | null => {
   return match ? `+1${match[1]}` : null;
 };
 
+const GOOGLE_KEYS = 'https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com';
 let cached: { key: string; verify: TokenVerifier } | null = null;
 
-/** The firebase-admin verifier for this env, made once per instance. */
+/** The Firebase project the tokens must come from. */
+const projectIdOf = (env: PhoneEnv) => {
+  if (env.FIREBASE_PROJECT_ID) return env.FIREBASE_PROJECT_ID;
+  try {
+    return env.FIREBASE_SERVICE_ACCOUNT ? ((JSON.parse(env.FIREBASE_SERVICE_ACCOUNT) as { project_id?: string }).project_id ?? '') : '';
+  } catch {
+    return '';
+  }
+};
+
+type KeyGetter = Parameters<typeof import('jose').jwtVerify>[1];
+
+/**
+ * Checks a Firebase ID token the way verifyIdToken does: RS256, signed by one of
+ * Google's securetoken keys, issued by and for this project, not expired, with a
+ * user id and a sign-in time in the past. `keys` is swapped for local keys in tests.
+ */
+export function firebaseTokenVerifier(projectId: string, keys: KeyGetter): TokenVerifier {
+  return async (token) => {
+    const { jwtVerify } = await import('jose');
+    const { payload } = await jwtVerify(token, keys, {
+      algorithms: ['RS256'],
+      issuer: `https://securetoken.google.com/${projectId}`,
+      audience: projectId,
+      clockTolerance: 5,
+    });
+    if (typeof payload.sub !== 'string' || !payload.sub || payload.sub.length > 128) throw new Error('token has no user');
+    if (typeof payload.auth_time !== 'number' || payload.auth_time > Date.now() / 1000 + 5) throw new Error('bad auth_time');
+    return payload as DecodedPhoneToken;
+  };
+}
+
+/** The verifier for this env, against Google's live keys (cached by jose), made once per instance. */
 async function adminVerifier(env: PhoneEnv): Promise<TokenVerifier> {
-  const key = `${env.FIREBASE_PROJECT_ID ?? ''}|${env.FIREBASE_SERVICE_ACCOUNT ?? ''}`;
-  if (cached?.key === key) return cached.verify;
-  const [{ initializeApp, getApps, cert }, { getAuth }] = await Promise.all([import('firebase-admin/app'), import('firebase-admin/auth')]);
-  const account = env.FIREBASE_SERVICE_ACCOUNT ? (JSON.parse(env.FIREBASE_SERVICE_ACCOUNT) as { project_id?: string }) : null;
-  const projectId = env.FIREBASE_PROJECT_ID || account?.project_id;
-  const name = 'vvs-phone';
-  const app =
-    getApps().find((existing) => existing.name === name) ??
-    initializeApp({ ...(account ? { credential: cert(account as Parameters<typeof cert>[0]) } : {}), ...(projectId ? { projectId } : {}) }, name);
-  const auth = getAuth(app);
-  const verify: TokenVerifier = (token) => auth.verifyIdToken(token);
-  cached = { key, verify };
+  const projectId = projectIdOf(env);
+  if (cached?.key === projectId) return cached.verify;
+  if (!projectId) throw new Error('no Firebase project id');
+  const { createRemoteJWKSet } = await import('jose');
+  const verify = firebaseTokenVerifier(projectId, createRemoteJWKSet(new URL(GOOGLE_KEYS)));
+  cached = { key: projectId, verify };
   return verify;
 }
 
