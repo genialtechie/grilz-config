@@ -309,9 +309,11 @@ describe('builder parity (MAG-210 merge)', () => {
     // 6 × $115 metal + 6 × $40 rose colour + $50 fee (no set price under 12 teeth).
     checkParity(luckey, spec(topSix('rose', '10k')), 980);
   });
-  it('Luckey 12 teeth iced moissanite is $2,500 on both builders (MAG-234 exception)', () => {
-    // The one standard build where Luckey beats Frost: set $1,250 + 12 × $100
-    // stones + $50 fee = $2,500 vs Frost's all-in table $2,450 (see Frost below).
+  it('Luckey 12 teeth iced moissanite is $2,500 on both builders (Luckey set price beats Frost by $50)', () => {
+    // Luckey beats Frost on set-size iced-moissanite builds (12/16/20/24
+    // teeth) and some iced-lab sets; this is the 12-tooth instance: set
+    // $1,250 + 12 × $100 stones + $50 fee = $2,500 vs Frost's all-in
+    // table $2,450 (see Frost below).
     checkParity(luckey, spec(setOf(12, 'yellow', '10k', { type: 'iced' })), 2500);
   });
 
