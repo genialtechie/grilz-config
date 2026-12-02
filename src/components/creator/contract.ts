@@ -1,6 +1,7 @@
 // The hand-off points between the four build tracks (Nov 17). Change a type here only together with
 // every track that uses it, and note it in docs/redesign/build/LOG.md.
 import type { RenderSpec } from '../../lib/renderSpec';
+import type { PhotoStill } from '../../lib/photoStage';
 
 /** What the builder hands to the screens after Done. */
 export type CreatorDesign = {
@@ -14,6 +15,10 @@ export type CreatorDesign = {
   deposit: number | null;
   /** A still of the 3D (data URL) for the lead and the studio photo. */
   preview: string;
+  /** Tooth masks for mixed designs (one per tooth group that differs), for the studio photo. */
+  masks?: { indices: number[]; mask: string }[];
+  /** The photo stage's still (the exact piece, posed and lit), for the studio photo. */
+  photo?: PhotoStill | null;
   /** Their own words and picture when the AI built it, sent to the shop as "their idea". */
   idea?: { words?: string; picture?: string };
 };

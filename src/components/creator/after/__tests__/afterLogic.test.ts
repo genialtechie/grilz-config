@@ -21,7 +21,27 @@ import {
   resendState,
   sentFooter,
   shopNameFor,
+  studioPhotoArgs,
 } from '../afterLogic';
+
+// The studio photo: the after flow must send the photo still and the tooth masks, as the
+// old builder does. Without them /api/render refuses a mixed design ("Invalid tooth masks").
+describe('studioPhotoArgs — what the after flow sends to the studio photo', () => {
+  const still = { image: 'data:image/jpeg;base64,AAAA', labels: 'data:image/png;base64,BBBB' };
+  const masks = [{ indices: [1, 2], mask: 'data:image/png;base64,CCCC' }];
+
+  it('sends the photo still and the masks the builder captured', () => {
+    const args = studioPhotoArgs({ preview: 'data:image/png;base64,PREV', masks, photo: still });
+    expect(args.photo).toEqual(still);
+    expect(args.masks).toEqual(masks);
+    expect(args.preview).toBe('data:image/png;base64,PREV');
+  });
+
+  it('sends null and no masks when the builder captured neither (no 3D)', () => {
+    const args = studioPhotoArgs({ preview: '' });
+    expect(args).toEqual({ preview: '', masks: [], photo: null });
+  });
+});
 
 describe('who the shopper is talking to', () => {
   it('is VVS Lab on its own site, the shop elsewhere', () => {
