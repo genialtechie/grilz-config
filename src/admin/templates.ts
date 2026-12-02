@@ -15,6 +15,9 @@ const base = (name: string): TenantConfig => ({
   deposit: { mode: 'none', rule: { type: 'fixed', amount: 100 } },
   leads: { email: [], sms: [] },
   ai: { monthlyGenerations: 300 },
+  // The vvslab delivery answer is the own site's (a partner jeweler picked by
+  // hand): a new shop writes its own, and until then gets the generic answers.
+  policies: undefined,
 });
 
 export const TEMPLATES: { id: string; label: string; detail: string; build: (name: string) => TenantConfig }[] = [

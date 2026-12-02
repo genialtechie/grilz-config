@@ -3,7 +3,7 @@ import { checkSnapshot } from '../../../lib/savedDesign';
 import { parseRenderSpec } from '../../../lib/renderSpec';
 import { buildTenant } from '../../../lib/tenant/tenant';
 import { VVSLAB_CONFIG } from '../../../lib/tenant/vvslab';
-import { back, canUndo, freshHistory, openPart, track, undo, HISTORY_MAX } from '../history';
+import { back, canUndo, freshHistory, openPart, track, undo, HISTORY_MAX, type History } from '../history';
 import { IDLE_MS, nextQuestion, seemsStuck } from '../guide';
 import {
   apply,
@@ -63,6 +63,38 @@ describe('history', () => {
     let h = freshHistory();
     for (let i = 0; i < HISTORY_MAX + 10; i++) h = track(h, String(i));
     expect(h.past.length).toBe(HISTORY_MAX);
+  });
+  it('steps back over an AI build to the design it replaced', () => {
+    // CreatorApp's undo: every design change in build mode is tracked, and
+    // runAI seeds the stack with the design the AI build replaces — the
+    // sequence below is the app's, with designs as their JSON (what track
+    // stores). A manual edit, then an AI build from the tray, then Undo.
+    const blank = JSON.stringify(blankDesign(shop));
+    const edited = JSON.stringify(setRange(blankDesign(shop), 6, 6));
+    const ai = JSON.stringify(setRange(blankDesign(shop), 8, 8));
+    let h = freshHistory();
+    h = track(h, blank);
+    h = track(h, edited);
+    // The AI build lands: the effect tracks it, pushing the edited design.
+    h = track(h, ai);
+    expect(undo(h)!.design).toBe(edited);
+    expect(undo(undo(h)!.history)!.design).toBe(blank);
+  });
+  it('an AI build from the start page undoes to the build that was waiting', () => {
+    // runAI from the door seeds the stack with `before`: the restored build
+    // when one was waiting (not a blank set), so Undo brings it back.
+    const waiting = JSON.stringify(setRange(blankDesign(shop), 6, 6));
+    const ai = JSON.stringify(setRange(blankDesign(shop), 8, 8));
+    let h: History = { past: [], last: waiting };
+    h = track(h, ai);
+    expect(undo(h)!.design).toBe(waiting);
+  });
+  it('an AI build from the start page with nothing waiting undoes to blank', () => {
+    const blank = JSON.stringify(blankDesign(shop));
+    const ai = JSON.stringify(setRange(blankDesign(shop), 8, 8));
+    let h: History = { past: [], last: blank };
+    h = track(h, ai);
+    expect(undo(h)!.design).toBe(blank);
   });
   it('Back returns to the part you were on, then the start page', () => {
     let stack = openPart<string>([], 'teeth', 'metal');
@@ -157,6 +189,60 @@ describe('the design', () => {
     expect(builds.map((b) => b.id)).toEqual(['gold6', 'gold66', 'iced8', 'fangs', 'tone', 'open', 'oneof']);
     expect(buildPrice(shop, builds[1])).toBe('From $2,000');
     expect(builds.find((b) => b.id === 'tone')!.design.designs[7].metal).toBe('white');
+  });
+  it('only offers presets the shop sells every part of', () => {
+    // A gold-only shop: no iced, no white gold, no fangs, no charms — so only
+    // the two plain gold presets survive, and the price still comes from its
+    // own config (service fee $200 + 6 × $150 = $1,100 for Gold 6 top).
+    const plainShop = buildTenant('plain-shop', {
+      ...VVSLAB_CONFIG,
+      catalog: {
+        ...VVSLAB_CONFIG.catalog,
+        metals: ['yellow'],
+        karats: ['10k'],
+        types: ['plain'],
+        styles: ['solid'],
+        settings: ['honeycomb'],
+        stones: ['moissanite'],
+        cuts: ['deep'],
+        molds: ['kit'],
+        fangs: false,
+        inscription: { enabled: false, styles: ['cut'] },
+        vision: false,
+        charms: undefined,
+      },
+    });
+    const builds = shopBuilds(plainShop);
+    expect(builds.map((b) => b.id)).toEqual(['gold6', 'gold66']);
+    expect(buildPrice(plainShop, builds[0])).toBe('From $1,100');
+    // Fangs off alone takes Iced fangs out, and leaves Iced 8 bottom in.
+    const noFangs = buildTenant('no-fangs', { ...VVSLAB_CONFIG, catalog: { ...VVSLAB_CONFIG.catalog, fangs: false } });
+    expect(shopBuilds(noFangs).map((b) => b.id)).not.toContain('fangs');
+    expect(shopBuilds(noFangs).map((b) => b.id)).toContain('iced8');
+    // No white gold takes Two-tone out, and leaves the rest in.
+    const noWhite = buildTenant('no-white', { ...VVSLAB_CONFIG, catalog: { ...VVSLAB_CONFIG.catalog, metals: ['yellow', 'rose', 'silver', 'platinum'] } });
+    expect(shopBuilds(noWhite).map((b) => b.id)).not.toContain('tone');
+    expect(shopBuilds(noWhite).map((b) => b.id)).toContain('gold66');
+  });
+  it('prices presets from the shop’s set prices, never a hardcoded number', () => {
+    // Lawrence Turner’s set prices (Engine, Dec 1), on the approved tiers
+    // 6/12/16/20: 6 top $500, 6+6 $900, 8+8 $1,100, 10+10 $1,250.
+    const weezy = buildTenant('weezy-wit-da-drip', {
+      ...VVSLAB_CONFIG,
+      pricing: {
+        ...VVSLAB_CONFIG.pricing,
+        setPrices: [
+          { size: 6, prices: { '10k': 500 } },
+          { size: 12, prices: { '10k': 900 } },
+          { size: 16, prices: { '10k': 1100 } },
+          { size: 20, prices: { '10k': 1250 } },
+        ],
+      },
+    });
+    const builds = shopBuilds(weezy);
+    // Service fee $200 on top of the whole-set price.
+    expect(buildPrice(weezy, builds.find((b) => b.id === 'gold6')!)).toBe('From $700');
+    expect(buildPrice(weezy, builds.find((b) => b.id === 'gold66')!)).toBe('From $1,100');
   });
 });
 

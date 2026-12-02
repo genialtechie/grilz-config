@@ -37,6 +37,13 @@ export const VVSLAB_CONFIG: TenantConfig = {
   deposit: { mode: 'stripe', rule: { type: 'percent', value: 25, min: 100, roundTo: 10 } },
   leads: { email: [], sms: [] },
   ai: { monthlyGenerations: 1000 },
+  // MAG-211: the own site's answers to the shoppers' questions. Delivery goes
+  // to a partner jeweler picked by hand (owner, Nov 24); returns and warranty
+  // fall back to the platform's generic answers (see lib/tenant/policies.ts).
+  // These words still need the owner's sign-off (see the MAG-211 PR).
+  policies: {
+    delivery: 'Your grill is made to order by a partner jeweler we pick by hand, after your fitting. We confirm how long yours takes when you send your design.',
+  },
   // MAG-212: the demo runs the new builder. New signups inherit it because
   // the signup templates clone this config — once the Opus re-review has
   // passed parity, not before. Existing shops default to v1 in the schema.

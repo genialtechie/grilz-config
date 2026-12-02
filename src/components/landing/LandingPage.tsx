@@ -5,6 +5,8 @@ import '@fontsource/geist/400.css';
 import '@fontsource/geist/500.css';
 import '@fontsource/geist/600.css';
 import { useTenant } from '../../lib/tenant/useTenant';
+import { policyFaq } from '../../lib/tenant/policies';
+import { fitLine, fittingsFor } from '../creator/after/afterLogic';
 import { GETS, Q_GET, Q_SELL, WORDS } from './content';
 import { showcaseBuilds } from './showcase';
 import './style.css';
@@ -80,6 +82,18 @@ export default function LandingPage() {
   const posthog = usePostHog();
   const tenant = useTenant();
   const builds = useMemo(() => showcaseBuilds(tenant), [tenant]);
+  // MAG-211: the shoppers' questions, answered from the shop's config — and
+  // the fit row says only what this shop offers, so the own site never
+  // promises an in-store fitting (fittingsFor drops 'store' for vvslab).
+  const fittings = useMemo(() => fittingsFor(tenant.config.catalog.molds, tenant.slug === 'vvslab'), [tenant.config.catalog.molds, tenant.slug]);
+  const gets = useMemo(
+    () =>
+      GETS.map(([title, note]) => (title === 'The fit' ? ([title, fitLine(fittings)] as [string, string]) : ([title, note] as [string, string]))).filter(
+        ([, note]) => note.length > 0,
+      ),
+    [fittings],
+  );
+  const getFaq = useMemo(() => [...Q_GET, ...policyFaq(tenant.config)], [tenant.config]);
   const [shown, setShown] = useState(0);
   const [pieceOn, setPieceOn] = useState(false);
   const [pieceReady, setPieceReady] = useState(false);
@@ -216,7 +230,7 @@ export default function LandingPage() {
                 <h2 id="vl-send">What happens when you hit send</h2>
                 <p className="vl-lede">Your design reaches the jeweler exactly as you built it. Shops: this is every request.</p>
                 <ul className="vl-gets">
-                  {GETS.map(([title, note]) => (
+                  {gets.map(([title, note]) => (
                     <li key={title}>
                       <b>{title}</b>
                       <span>{note}</span>
@@ -298,7 +312,7 @@ export default function LandingPage() {
               <div className="vl-qcols" data-tab={qtab}>
                 <div className="vl-qcol vl-get" id="vl-q-get" role="tabpanel" aria-labelledby="vl-h3-get">
                   <h3 id="vl-h3-get">Getting grillz</h3>
-                  <Faq list={Q_GET} />
+                  <Faq list={getFaq} />
                 </div>
                 <div className="vl-qcol vl-sell" id="vl-q-sell" role="tabpanel" aria-labelledby="vl-h3-sell">
                   <h3 id="vl-h3-sell">Selling grillz</h3>

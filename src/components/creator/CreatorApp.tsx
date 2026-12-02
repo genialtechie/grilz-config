@@ -25,6 +25,7 @@ import { QuickQuestion, type Bubble } from './QuickQuestion';
 import { StartPanel } from './StartPanel';
 import { useGrab } from './useGrab';
 import { canUndo, freshHistory, openPart, track, undo as undoStep, back as backStep, type History } from './history';
+import { nextTurn } from './views';
 import { nextQuestion, seemsStuck, QUIET_AFTER_CLOSE_MS, QUIET_AFTER_KEEP_MS, UNDO_MS, type QuestionId } from './guide';
 import { contactError, digits } from './phone';
 import {
@@ -784,7 +785,15 @@ export default function CreatorApp() {
     const text = ai.text.trim();
     const pic = ai.picture;
     const fromStart = from === 'door';
-    const before = fromStart ? { design: blankDesign(shop), visited: {}, picks: [] } : snap();
+    // MAG-211: an AI build from the start page undoes to the build that was
+    // waiting there (restored from this device), not to a blank set — the
+    // undo stack and the "AI built it" bubble both restore `before`. Before
+    // this, a restored build was lost from Undo the moment AI rebuilt it.
+    const before = fromStart
+      ? design.teeth.length
+        ? snap()
+        : { design: blankDesign(shop), visited: {}, picks: [] }
+      : snap();
     setAi((a) => ({ ...a, busy: true, error: '', step: 'talk' }));
     const result = await describeBuild({ tenant: tenant.slug, words: text || undefined, picture: pic ?? undefined, phoneToken: token, current: fromStart ? undefined : toSpec(design) ?? undefined });
     if (!result.ok) {
@@ -812,7 +821,10 @@ export default function CreatorApp() {
     if (text) setIdeaWords((w) => [...w, text]);
     if (pic) setIdeaPicture(pic);
     if (fromStart) {
-      setHistory({ past: [], last: JSON.stringify(blankDesign(shop)) });
+      // Seed the undo stack with what the AI build replaces, so the tracking
+      // effect (a design change in build mode) pushes it onto `past` and the
+      // Undo tool steps back over the AI build to it.
+      setHistory({ past: [], last: JSON.stringify(before.design) });
       setNav([]);
     }
     setAi((a) => ({
@@ -1067,8 +1079,9 @@ export default function CreatorApp() {
               aria-label="Turn the piece"
               onClick={() => {
                 touch();
-                turnAt.current = ((turnAt.current + 2) % 3) - 1;
-                setView({ side: turnAt.current === 0 ? 'front' : turnAt.current > 0 ? 'right' : 'left' });
+                const turned = nextTurn(turnAt.current);
+                turnAt.current = turned.at;
+                setView({ side: turned.side });
               }}
             >
               <TurnIcon />

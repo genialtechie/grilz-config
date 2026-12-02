@@ -20,6 +20,26 @@ export const FIT_WORDS: Record<MoldId, { title: string; hint: (shop: string) => 
   store: { title: 'In-store fitting', hint: (shop) => `Visit ${shop}.` },
 };
 
+const FIT_PHRASE: Record<MoldId, string> = {
+  kit: 'a mailed mold kit',
+  own: 'their own mold or scan',
+  store: 'in store',
+};
+
+/**
+ * The fit as one sentence ("A mailed mold kit, their own mold or scan, or in
+ * store."): the landing's "what happens when you hit send" row, from the
+ * fittings the shop actually offers — so VVS Lab's own site never promises
+ * an in-store fitting it doesn't have. '' when the shop offers no fitting.
+ */
+export const fitLine = (fittings: readonly MoldId[]): string => {
+  const parts = fittings.map((mold) => FIT_PHRASE[mold]);
+  if (!parts.length) return '';
+  const joined =
+    parts.length === 1 ? parts[0] : parts.length === 2 ? `${parts[0]} or ${parts[1]}` : `${parts.slice(0, -1).join(', ')}, or ${parts[parts.length - 1]}`;
+  return `${joined[0].toUpperCase()}${joined.slice(1)}.`; // "A mailed mold kit …."
+};
+
 // ---------- phone numbers (US, 10 digits) ----------
 
 /** The 10 digits of a US number, dropping a leading country code 1. */
