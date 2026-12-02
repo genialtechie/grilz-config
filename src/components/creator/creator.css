@@ -401,3 +401,25 @@
 .creator .xrow .line2 { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 10px; padding-top: 14px; border-top: 1px solid var(--s-line); }
 .creator .xrow .addline { margin-top: 6px; background: transparent; box-shadow: inset 0 0 0 1.5px rgba(18,18,17,.16); }
 .creator .xrow .addline .glyph { font-weight: 400; font-size: 22px; color: var(--s-fg); }
+/* The start card never rises under the logo (owner, Dec 2): it stops a clear gap
+   below the top bar (bar padding + 44px mark + 16px), scrolls inside only as a last
+   resort, and tightens on short screens so it fits without scrolling. */
+.creator { --bar-clear: calc(max(16px, env(safe-area-inset-top, 0px)) + 44px + 16px); }
+.creator .openA { max-height: calc(100% - var(--bar-clear) - 20px); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
+.creator .openA::-webkit-scrollbar { display: none; }
+@media (max-width: 899px) { .creator .openA { max-height: calc(100% - var(--bar-clear)); } }
+@media (max-height: 820px) {
+  .creator .openA { padding-top: 10px; padding-bottom: 16px; gap: 14px; }
+  .creator .openA .head { gap: 4px; }
+  .creator .openA h2 { font-size: 22px; }
+  .creator .openA .head span { font-size: 14px; line-height: 1.35; }
+  .creator .build .pic { height: 80px; margin-bottom: 8px; }
+  .creator .or { margin: 0; }
+  .creator .composer textarea { padding: 8px 10px 4px; min-height: 0; }
+  .creator .cnote { margin-top: -6px; }
+}
+@media (max-height: 680px) {
+  .creator .openA { gap: 10px; }
+  .creator .openA .head span { display: none; }
+  .creator .build .pic { height: 68px; margin-bottom: 6px; }
+}
