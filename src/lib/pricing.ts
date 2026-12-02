@@ -1,4 +1,4 @@
-import { CUTS, DIAMOND_GRADES, fangCount, gradePairsWithStone, icedOpal, icedOpenFace, isGold, KARATS, label, METALS, MOLDS, TOOTH_EXTRAS, toothPosition, type AddOn, type CutId, type ExtraId, type GradeId, type GrillzType, type InscriptionStyleId, type KaratId, type MetalId, type RenderTooth, type SetOptions, type SettingId, type StoneId, type StyleId, type ToothDesign } from './renderSpec.js';
+import { CHARMS, CUTS, DIAMOND_GRADES, fangCount, gradePairsWithStone, icedOpal, icedOpenFace, isGold, KARATS, label, METALS, MOLDS, TOOTH_EXTRAS, toothPosition, type AddOn, type CharmId, type CutId, type ExtraId, type GradeId, type GrillzType, type InscriptionStyleId, type KaratId, type MetalId, type RenderTooth, type SetOptions, type SettingId, type StoneId, type StyleId, type ToothDesign } from './renderSpec.js';
 import type { CUT_UNITS, ICED_KEYS, TenantDeposit, TenantPricing } from './tenant/schema.js';
 
 type IcedKey = (typeof ICED_KEYS)[number];
@@ -17,6 +17,8 @@ export type PriceLine = { label: string; amount: number };
 export type PriceBreakdown = {
   lines: PriceLine[];
   total: number;
+  /** Parts the shop quotes itself (charms it hasn't priced), left out of the total: "Crown charm". */
+  quoted?: string[];
   market?: { asOf: string; gold: number; silver: number; platinum: number };
   promo?: { code: string; amount: number; minOrder?: number };
 };
@@ -101,6 +103,9 @@ export const nearestOffered = (pricing: TenantPricing, design: ToothDesign, ston
   return tries.find((attempt) => offered(pricing, attempt)) ?? null;
 };
 
+/** What one charm costs at this shop, or undefined when the shop quotes it. */
+export const charmPrice = (pricing: TenantPricing, id: CharmId): number | undefined => pricing.charms?.byId?.[id] ?? pricing.charms?.each;
+
 /**
  * Iced opal (MAG-169), as the shop priced it or from its other prices: the
  * opal labour defaults to the Opals finish price, the stone share to the iced
@@ -111,9 +116,43 @@ export const icedOpalPrice = (pricing: TenantPricing) => ({
   perTooth: pricing.icedOpal?.perTooth ?? pricing.stylePerTooth.opals ?? 0,
 });
 
+/**
+ * Iced open face (MAG-225, Haleem Dec 1, option B): one on/off switch,
+ * "Set a separate price for iced open-face teeth" (icedOpenFace.custom).
+ * Off: iced open-face teeth use the shop's open-face price, never below $0
+ * (a "windows" discount must not undercut a full iced set), and any stored
+ * price is ignored — unchecked means unchecked (custom: false). A price
+ * saved before the switch existed (no custom key) counts as on. On: the stored price
+ * applies, a charge or a discount; nothing typed yet falls back as if off.
+ */
+export const icedOpenFacePrice = (pricing: TenantPricing) => {
+  const fallback = Math.max(0, pricing.stylePerTooth['open-face'] ?? 0);
+  // A price saved before the switch existed (no custom key) counts as on, so
+  // it keeps applying; unchecking the box stores custom: false.
+  const on = pricing.icedOpenFace?.custom ?? pricing.icedOpenFace?.perTooth !== undefined;
+  const own = on ? pricing.icedOpenFace?.perTooth : undefined;
+  return { stoneShare: pricing.icedOpenFace?.stoneShare ?? 100, perTooth: own ?? fallback, custom: on };
+};
+
+/**
+ * Patch the shop's iced open-face setting (MAG-225, Opus review): every
+ * editor write goes through here so the stone-share default (100) lives in
+ * one place and a price edit can never drop the switch (custom) by
+ * rebuilding the object without it — the spread keeps every field the
+ * patch does not touch.
+ */
+export const patchIcedOpenFace = (
+  icedOpenFace: TenantPricing['icedOpenFace'],
+  patch: Partial<NonNullable<TenantPricing['icedOpenFace']>>,
+): NonNullable<TenantPricing['icedOpenFace']> => ({
+  ...icedOpenFace,
+  stoneShare: icedOpenFace?.stoneShare ?? 100,
+  ...patch,
+});
+
 /** The share (%) of the stone and setting price an iced tooth with a border takes. */
 const borderShare = (pricing: TenantPricing, tooth: ToothDesign) =>
-  icedOpal(tooth) ? icedOpalPrice(pricing).stoneShare : pricing.icedOpenFace?.stoneShare ?? 100;
+  icedOpal(tooth) ? icedOpalPrice(pricing).stoneShare : icedOpenFacePrice(pricing).stoneShare;
 
 /** The arches (top, bottom) with at least one tooth in the set. */
 export const archCount = (teeth: readonly { index: number }[]) => new Set(teeth.map((tooth) => (tooth.index < 16 ? 'top' : 'bottom'))).size;
@@ -205,7 +244,7 @@ export const priceBreakdown = (pricing: TenantPricing, teeth: RenderTooth[], set
   // Iced open face and iced opal: a share of the stones (fewer fit round the border) and their own labour price.
   const openFaceShare = (tooth: ToothDesign) => (icedOpenFace(tooth) || icedOpal(tooth) ? borderShare(pricing, tooth) / 100 : 1);
   const finish = (tooth: ToothDesign) => {
-    if (icedOpenFace(tooth)) return pricing.icedOpenFace?.perTooth ?? pricing.stylePerTooth['open-face'] ?? 0;
+    if (icedOpenFace(tooth)) return icedOpenFacePrice(pricing).perTooth;
     if (icedOpal(tooth)) return icedOpalPrice(pricing).perTooth;
     return tooth.type === 'iced' ? 0 : pricing.stylePerTooth[tooth.style] ?? 0;
   };
@@ -372,6 +411,15 @@ export const priceBreakdown = (pricing: TenantPricing, teeth: RenderTooth[], set
     const span = inscription.teeth.length;
     add(span > 1 ? `Inscription "${inscription.text}" · ${span} teeth` : `Inscription "${inscription.text}"`, each * span);
   });
+  // Charms: each at the shop's price, or quoted by the shop (kept out of the total).
+  const quoted: string[] = [];
+  (set.charms ?? []).forEach((charm) => {
+    if (!teeth.some((tooth) => tooth.index === charm.tooth)) return;
+    const amount = charmPrice(pricing, charm.id);
+    const name = `${label(CHARMS, charm.id)} charm`;
+    if (amount === undefined) quoted.push(name);
+    else add(name, amount);
+  });
   if (set.mold) add(label(MOLDS, set.mold), pricing.molds?.[set.mold] ?? 0);
   (set.addOns ?? []).forEach((id) => {
     const addOn = addOns.find((item) => item.id === id);
@@ -395,7 +443,13 @@ export const priceBreakdown = (pricing: TenantPricing, teeth: RenderTooth[], set
   const market = quote && teeth.some(pricedFromQuote)
     ? { asOf: quote.asOf, gold: quote.gold, silver: quote.silver, platinum: quote.platinum }
     : undefined;
-  return { lines, total: Math.max(subtotal, pricing.minimumOrder), ...(market ? { market } : {}), ...(promoResult ? { promo: promoResult } : {}) };
+  return {
+    lines,
+    total: Math.max(subtotal, pricing.minimumOrder),
+    ...(quoted.length ? { quoted } : {}),
+    ...(market ? { market } : {}),
+    ...(promoResult ? { promo: promoResult } : {}),
+  };
 };
 
 /** The deposit for an estimate, or null when the shop takes no deposit. */
@@ -450,6 +504,11 @@ export const priceHints = (pricing: TenantPricing) => {
     cut: (cut: CutId) => {
       const { amount, per } = cutPrice(pricing, cut);
       return hint(amount ? `+${usd(amount)}${per === 'order' ? '' : ` / ${per}`}` : 'Included');
+    },
+    /** A charm: its price, or that the shop quotes it. */
+    charm: (id: CharmId) => {
+      const amount = charmPrice(pricing, id);
+      return hint(amount === undefined ? 'Quoted' : `+${usd(amount)}`);
     },
     /** A flat or per-tooth extra (permanent look, a shop's add-on). */
     extra: (amount: number, perTooth = false) => hint(amount ? `+${usd(amount)}${perTooth ? ' / tooth' : ''}` : 'Included'),

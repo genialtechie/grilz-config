@@ -112,6 +112,14 @@ describe('lead emails', () => {
     expect(shop.html).toContain('cid:photo');
   });
 
+  it('tells the shop which charms are theirs to quote, outside the total', async () => {
+    const spec = { ...DESIGNS.plain6x6, charms: [{ id: 'crown' as const, tooth: 7 }] };
+    const price = priceBreakdown(VVSLAB_CONFIG.pricing, spec.teeth, spec);
+    const shop = await shopEmail({ lead: lead({ price, total: price.total, summary: summarizeDesign(spec) }), config: VVSLAB_CONFIG, origin, images: { photo: false, preview: false }, photoPending: false, test: false });
+    expect(shop.text).toContain('To quote yourself, not in the total: Crown charm.');
+    expect(shop.text).toContain('Crown charm on the upper left central incisor');
+  });
+
   it('gives the jeweler a one-tap way to reach the customer', () => {
     expect(contactLink('+14045550199')).toEqual({ href: 'sms:+14045550199', label: '(404) 555-0199', action: 'Text', channel: 'text' });
     expect(reachCta(contactLink('+14045550199'), 'Ava')).toBe('Text Ava');
@@ -131,11 +139,11 @@ describe('lead emails', () => {
   it('makes paying the deposit the customer’s one action when there is a pay link', async () => {
     const withLink = await customerEmail({ lead: lead(), config: VVSLAB_CONFIG, origin, images: { photo: false, preview: false }, depositHref: 'https://pay.test/deposit' });
     expect(withLink.html).toContain('href="https://pay.test/deposit"');
-    expect(withLink.html).toContain('Pay $500 deposit');
+    expect(withLink.html).toContain('Start your order · $500 deposit');
     expect(withLink.text).toContain('https://pay.test/deposit');
     const without = await customerEmail({ lead: lead(), config: VVSLAB_CONFIG, origin, images: { photo: false, preview: false } });
-    expect(without.html).not.toContain('Pay $500 deposit');
-    expect(without.html).toContain('will tell you how to pay');
+    expect(without.html).not.toContain('Start your order · $500 deposit');
+    expect(without.html).toContain('tell you how to pay');
   });
 
   it('tells the shop when a deposit is paid and what is left', async () => {

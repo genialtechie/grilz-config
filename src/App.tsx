@@ -1,19 +1,22 @@
 import { lazy, Suspense } from 'react';
 import { loadable } from './lib/loadable';
 import { Route, Routes } from 'react-router-dom';
-import { BuilderShell } from './components/builder/BuilderShell';
+import { CreatorShell } from './components/creator/CreatorShell';
 import LandingPage from './components/landing/LandingPage';
 import { OwnSiteTenant } from './lib/tenant/ownSite';
 import './App.css';
 
 // The builder routes swap in the moment their code arrives (see loadable); the rest are plain lazy routes.
-const Configurator = loadable(() => import('./components/Configurator'));
+// The shopper's builder is the Grill Creator Lab (creator/, Nov 17). The old five-step Configurator stays in
+// the repo because v1 shops still render it (ShopPage routes on builderVersion) — it is also the switch-back target.
+const CreatorApp = loadable(() => import('./components/creator/CreatorApp'));
 const ShopPage = loadable<{ slug?: string }>(() => import('./components/ShopPage'));
 const AdminApp = lazy(() => import('./admin/AdminApp'));
 const DashboardApp = lazy(() => import('./dashboard/DashboardApp'));
 const SignupPage = lazy(() => import('./components/signup/SignupPage'));
 const ClaimPage = lazy(() => import('./components/claim/ClaimPage'));
 const LabPage = import.meta.env.DEV ? lazy(() => import('./lab/LabPage')) : null;
+const AfterLab = import.meta.env.DEV ? lazy(() => import('./lab/AfterLab')) : null;
 const PrivacyPage = lazy(() => import('./components/legal/LegalPage').then((module) => ({ default: module.PrivacyPage })));
 const TermsPage = lazy(() => import('./components/legal/LegalPage').then((module) => ({ default: module.TermsPage })));
 
@@ -37,7 +40,7 @@ function App() {
         path="/"
         element={
           customDomainShop ? (
-            <ShopPage slug={customDomainShop} fallback={<BuilderShell />} />
+            <ShopPage slug={customDomainShop} fallback={<CreatorShell />} />
           ) : (
             <OwnSiteTenant>
               <LandingPage />
@@ -49,15 +52,16 @@ function App() {
         path="/configurator"
         element={
           <OwnSiteTenant>
-            <Configurator fallback={<BuilderShell />} />
+            <CreatorApp fallback={<CreatorShell />} />
           </OwnSiteTenant>
         }
       />
       <Route
         path="/b/:slug/*"
-        element={<ShopPage fallback={<BuilderShell />} />}
+        element={<ShopPage fallback={<CreatorShell />} />}
       />
       {LabPage && <Route path="/lab" element={<Suspense fallback={null}><LabPage /></Suspense>} />}
+      {AfterLab && <Route path="/lab/after" element={<Suspense fallback={null}><AfterLab /></Suspense>} />}
       <Route path="/signup" element={<Suspense fallback={null}><SignupPage /></Suspense>} />
       <Route path="/claim/*" element={<Suspense fallback={null}><ClaimPage /></Suspense>} />
       <Route path="/privacy" element={<Suspense fallback={null}><PrivacyPage /></Suspense>} />

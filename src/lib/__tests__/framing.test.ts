@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
-import { captureSide, fitDistance, MODEL_SIZE, withCaptureFraming } from '../framing';
+import { captureSide, fitDistance, frameTargetYOffset, MODEL_SIZE, withCaptureFraming } from '../framing';
 
 describe('framing', () => {
   const camera = () => new THREE.PerspectiveCamera(44, 1, 0.1, 100);
@@ -29,6 +29,34 @@ describe('framing', () => {
   it('crops the same square as before', () => {
     expect(captureSide(390, 235)).toBeCloseTo(145.7, 1);
     expect(captureSide(1000, 800)).toBeCloseTo(496, 1);
+  });
+
+  it('centres the piece in its band, as the shipped formula did', () => {
+    const H = 400;
+    const span = 12;
+    const tan = Math.tan(THREE.MathUtils.degToRad(13));
+    // The band the creator frames in: 60px down from the canvas top to 40px up from its bottom.
+    const top = 60;
+    const bottom = 360;
+    const offset = frameTargetYOffset({ top, bottom, height: H, span, tan });
+    // The old formula, in shares: -(bottomShare - topShare) * span * tan.
+    const old = -((1 - bottom / H) - top / H) * span * tan;
+    expect(offset).toBeCloseTo(old, 10);
+    // And that offset puts the piece's centre on the band's centre on screen.
+    const screenY = H / 2 + (offset * H) / (2 * span * tan);
+    expect(screenY).toBeCloseTo((top + bottom) / 2, 6);
+  });
+
+  it('bottom-anchors the piece a fixed gap above the band’s bottom edge', () => {
+    const H = 384;
+    const span = 12.7;
+    const tan = Math.tan(THREE.MathUtils.degToRad(13));
+    const bottom = 384;
+    const gapPx = 24;
+    const offset = frameTargetYOffset({ top: 52, bottom, height: H, span, tan, anchor: 'bottom', gapPx });
+    const screenY = H / 2 + (offset * H) / (2 * span * tan);
+    const modelHalfPx = (MODEL_SIZE.height * H) / (4 * span * tan);
+    expect(screenY).toBeCloseTo(bottom - gapPx - modelHalfPx, 6);
   });
 });
 

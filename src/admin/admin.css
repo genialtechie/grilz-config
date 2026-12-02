@@ -52,8 +52,11 @@
 .admin-form { padding: 20px; display: grid; gap: 16px; }
 .admin-field { display: grid; gap: 6px; border: 0; padding: 0; margin: 0; min-width: 0; }
 .admin-field > span, .admin-field > legend { font-weight: 600; font-size: 13px; }
-.admin-field input, .admin-field select, .admin-lead select { width: 100%; min-height: 38px; padding: 0 10px; border: 1px solid var(--a-line); border-radius: 8px; background: #fff; color: var(--a-text); font: inherit; box-sizing: border-box; }
-.admin-field input:focus, .admin-field select:focus { outline: 2px solid #1f1b1622; border-color: #b9ae9f; }
+.admin-field input, .admin-field textarea, .admin-field select, .admin-lead select { width: 100%; min-height: 38px; padding: 0 10px; border: 1px solid var(--a-line); border-radius: 8px; background: #fff; color: var(--a-text); font: inherit; box-sizing: border-box; }
+.admin-field textarea { min-height: 76px; padding: 10px; resize: vertical; line-height: 1.45; }
+.admin-field input:focus, .admin-field textarea:focus, .admin-field select:focus { outline: 2px solid #1f1b1622; border-color: #b9ae9f; }
+.admin-field--disabled { opacity: 0.5; }
+.admin-field--disabled input { cursor: not-allowed; }
 .admin-prefix { display: flex; align-items: center; border: 1px solid var(--a-line); border-radius: 8px; background: #fff; overflow: hidden; }
 .admin-prefix em { padding: 0 8px; color: var(--a-muted); font-style: normal; white-space: nowrap; }
 .admin-prefix input { border: 0 !important; outline: none !important; min-width: 0; }
@@ -110,6 +113,7 @@
 .admin-lead__body { display: grid; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
 .admin-lead__top { display: flex; justify-content: space-between; gap: 8px; }
 .admin-lead__note { font-style: italic; }
+.admin-lead__verified { display: inline-flex; align-items: center; gap: 3px; margin-left: 8px; color: var(--a-ok); font-size: 0.85em; font-weight: 600; white-space: nowrap; vertical-align: 1px; }
 .admin-lead__meta { display: flex; flex-wrap: wrap; gap: 4px 12px; color: var(--a-muted); }
 .admin-lead__actions { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 2px; }
 .admin .admin-lead__reach { background: #ce4257; border-color: #ce4257; color: #fff; border-radius: 999px; }

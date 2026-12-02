@@ -62,6 +62,7 @@ import { depositFor, displayTotal, extraPrice, gradePrice, nearestOffered, offer
 import { fontPairClass, themeStyle } from '../lib/tenant/theme';
 import { monogram } from '../lib/tenant/monogram';
 import { useTenant } from '../lib/tenant/useTenant';
+import { fittingsFor, pickFitting } from './creator/after/afterLogic';
 import type { CloseUp, ToothCustomization, ViewRequest } from '../lib/types';
 import { lookImage, shopLooks } from '../lib/startingLooks';
 
@@ -206,6 +207,14 @@ function Configurator() {
   const posthog = usePostHog();
   const tenant = useTenant();
   const { catalog, hints } = tenant;
+  // MAG-211: VVS Lab's own site has no store yet, so no in-store fitting
+  // there — the same guard the new builder's after flow uses. Jeweler shops
+  // are untouched: ownSite is false for every slug but vvslab, and
+  // fittingsFor is the identity then. (The vvslab config also leaves 'store'
+  // out of its molds; this holds the rule even if the config is ever edited
+  // to include it, and keeps a saved 'store' design off the spec.)
+  const ownSite = tenant.slug === 'vvslab';
+  const molds = useMemo(() => fittingsFor(catalog.molds.map((mold) => mold.id), ownSite), [catalog.molds, ownSite]);
   const hasCapturedOpen = useRef(false);
   const openedAt = useRef(Date.now());
   // A design from a shared link, or the one this customer left on this device (MAG-148).
@@ -374,18 +383,6 @@ function Configurator() {
     [base, overrides, selectedSet, setOptions.fangs, setOptions.cut],
   );
 
-  // What the camera frames at rest: the set, and on the Teeth step a tooth either side of each
-  // row too, so there is always a neighbour in view to tap and add. No teeth: the whole model.
-  const frameTeeth = useMemo(() => {
-    if (step !== 'teeth' || !selectedTeeth.length) return selectedTeeth;
-    const rows = [0, 16].flatMap((offset) => {
-      const row = selectedTeeth.filter((index) => index >= offset && index < offset + 16);
-      if (!row.length) return [];
-      return [Math.max(offset, row[0] - 1), ...row, Math.min(offset + 15, row.at(-1)! + 1)];
-    });
-    return [...new Set(rows)];
-  }, [step, selectedTeeth]);
-
   const handleToothClick = (index: number) => {
     if (step === 'teeth') {
       toggleToothSelection(index);
@@ -487,9 +484,9 @@ function Configurator() {
   };
 
   const renderSpec = useMemo<RenderSpec | null>(
-    () => (teethDesigns.length ? { ...setOptions, fangs: fangsOn, inscriptions, teeth: teethDesigns } : null),
+    () => (teethDesigns.length ? { ...setOptions, mold: pickFitting(molds, setOptions.mold), fangs: fangsOn, inscriptions, teeth: teethDesigns } : null),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [setOptions, fangsOn, teethDesigns, inscriptionsKey],
+    [setOptions, fangsOn, teethDesigns, inscriptionsKey, molds],
   );
   const designLines = renderSpec ? summarizeDesign(renderSpec, tenant.config.catalog.addOns, tenant.config.catalog.cuts) : [];
 
@@ -908,6 +905,10 @@ function Configurator() {
             onError={(error) => posthog.capture('sample_3d_failed', { reason: error.message.slice(0, 200) })}
           >
           <Scene
+            // v1's layout treats 861–899px as desktop (compactLook is 860), so
+            // the fallback framing must too — otherwise the piece frames
+            // smaller/lower in that band than live shops are used to.
+            overlayBreakpoint={860}
             customizations={customizations}
             selectedTeeth={highlighted}
             isSelectionMode={isSelectionMode}
@@ -917,7 +918,6 @@ function Configurator() {
             inscriptions={inscriptions}
             photoImage={inspiration}
             poster={poster}
-            frameTeeth={frameTeeth}
             closeUp={closeUp}
             view={view}
             onUserControl={() => setCloseUp(null)}
@@ -1516,11 +1516,12 @@ function Configurator() {
                     </div>
                   </div>
 
-                  {catalog.molds.length > 0 && (
+                  {molds.length > 0 && (
                     <fieldset className="control-group">
                       <legend>How we get your fit</legend>
                       <div className="choice-list">
-                        {catalog.molds.map((option) => {
+                        {molds.map((id) => {
+                          const option = catalog.molds.find((mold) => mold.id === id)!;
                           const Icon = MOLD_ICONS[option.id];
                           const fee = tenant.config.pricing.molds?.[option.id] ?? 0;
                           return (

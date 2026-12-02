@@ -1,18 +1,20 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { Archive, ArrowLeft, Eye, EyeOff, Pause, Play, Rocket, Save, Trash2, Upload, X } from 'lucide-react';
-import { CUTS, DIAMOND_GRADES, GRILLZ_TYPES, INSCRIPTION_STYLES, KARATS, MAX_ADD_ONS, METALS, MOLDS, SETTINGS, STONES, STYLES, TOOTH_EXTRAS, type CutId, type ExtraId, type GradeId } from '../lib/renderSpec';
+import { CHARMS, CUTS, DIAMOND_GRADES, GRILLZ_TYPES, INSCRIPTION_STYLES, KARATS, MAX_ADD_ONS, METALS, MOLDS, SETTINGS, STONES, STYLES, TOOTH_EXTRAS, type CutId, type ExtraId, type GradeId } from '../lib/renderSpec';
 import { describeChanges } from '../lib/tenant/diff';
 import { CUT_UNITS, FONT_PAIRS, PRICE_DISPLAYS, parseTenantConfig, type ICED_KEYS, type TenantConfig, type TenantPricing } from '../lib/tenant/schema';
-import { cutPrice, feeLabel, icedOpalPrice, metalPerTooth, type CutPrice } from '../lib/pricing';
+import { cutPrice, feeLabel, icedOpalPrice, icedOpenFacePrice, metalPerTooth, patchIcedOpenFace, type CutPrice } from '../lib/pricing';
 import { contrast, usableAccent } from '../lib/tenant/theme';
-import { getTenant, offboardShop, publish, publishAsMember, saveDraft, setStatus, STATUS_LABEL, uploadLogo, extendTrial, latestTrialExtension, type ConfigRow, type TenantRow, type TrialExtension } from './data';
+import { getTenant, offboardShop, publish, publishAsMember, saveDraft, setStatus, STATUS_LABEL, uploadLogo, extendTrial, latestTrialExtension, latestBuilderFlip, type BuilderFlip, type ConfigRow, type TenantRow, type TrialExtension } from './data';
+import { BUILDER_VERSION_LABEL, builderVersionOf, switchBackDeadline, type BuilderVersion } from '../lib/tenant/builderVersion';
 import { adminStatus, ADMIN_STATUS_LABEL, hasCard, trialDisplay } from '../lib/trial';
 import { LeadsPanel } from './LeadsPanel';
 import { TeamPanel } from '../dashboard/TeamPanel';
 import { ClaimLinkCard } from './ClaimLinkCard';
 import { WebsitePanel } from '../dashboard/WebsitePanel';
 import { MARKET_DEFAULTS } from '../lib/metalMarket';
+import { commitPolicyText, DEFAULT_POLICIES, POLICY_QUESTIONS, type PolicyKey, setPolicyText } from '../lib/tenant/policies';
 import { MarketPricing } from './MarketPricing';
 import { StripeConnect } from '../dashboard/StripeConnect';
 import { SAMPLE_PRICING } from './templates';
@@ -75,7 +77,7 @@ function Issue({ issues, path }: { issues: Map<string, string>; path: string }) 
   return hit ? <small className="admin-error">{hit[1]}</small> : null;
 }
 
-function Money({ label, value, onChange, step = 5, suffix = '', min = 0 }: { label: string; value: number | undefined; onChange: (value: number) => void; step?: number; suffix?: string; min?: number }) {
+export function Money({ label, value, onChange, step = 5, suffix = '', min = 0, disabled = false }: { label: string; value: number | undefined; onChange: (value: number) => void; step?: number; suffix?: string; min?: number; disabled?: boolean }) {
   // The raw text, held so a half-typed number survives: a type="number"
   // input sanitizes a lone "-" to "" on read AND on controlled write, so a
   // negative could never be typed at all — it landed as +$60 (MAG-219
@@ -88,7 +90,7 @@ function Money({ label, value, onChange, step = 5, suffix = '', min = 0 }: { lab
   const [text, setText] = useState(value === undefined ? '' : String(value));
   useEffect(() => { setText(value === undefined ? '' : String(value)); }, [value]);
   return (
-    <label className="admin-field admin-field--money">
+    <label className={`admin-field admin-field--money${disabled ? ' admin-field--disabled' : ''}`}>
       <span>{label}</span>
       <div className="admin-prefix">
         {!suffix && <em>$</em>}
@@ -98,6 +100,7 @@ function Money({ label, value, onChange, step = 5, suffix = '', min = 0 }: { lab
           min={min}
           step={step}
           value={text}
+          disabled={disabled}
           onChange={(event) => {
             const raw = event.target.value;
             setText(raw);
@@ -297,6 +300,7 @@ export function ShopEditor({ mode = 'admin', slug: slugProp, role = 'admin' }: E
   const [cardReady, setCardReady] = useState(false);
   const [extendDate, setExtendDate] = useState('');
   const [lastExtension, setLastExtension] = useState<TrialExtension | null>(null);
+  const [lastFlip, setLastFlip] = useState<BuilderFlip | null>(null);
   const saving = useRef<Promise<unknown> | null>(null);
 
   const reload = useCallback(async () => {
@@ -317,6 +321,12 @@ export function ShopEditor({ mode = 'admin', slug: slugProp, role = 'admin' }: E
     if (shop || !loaded?.tenant.id) return;
     latestTrialExtension(loaded.tenant.id).then(setLastExtension).catch(() => undefined);
   }, [shop, loaded?.tenant.id]);
+
+  // Who last flipped this shop's builder version, and when (MAG-212).
+  useEffect(() => {
+    if (!loaded?.tenant.id) return;
+    latestBuilderFlip(loaded.tenant.id).then(setLastFlip).catch(() => undefined);
+  }, [loaded?.tenant.id]);
 
   useEffect(() => {
     if (!dirty) return;
@@ -642,6 +652,28 @@ export function ShopEditor({ mode = 'admin', slug: slugProp, role = 'admin' }: E
               )}
             </Section>
           )}
+          <Section title="Builder version" hint="Which builder your customers get. The new builder is the Grill Creator Lab; the old builder is the five-step builder. The flip only reaches customers when you publish — preview the draft first, then publish.">
+            <p>
+              Live now: <strong>{BUILDER_VERSION_LABEL[builderVersionOf(liveConfig)]}</strong>
+              {builderVersionOf(config) !== builderVersionOf(liveConfig) && (
+                <> · draft: <strong>{BUILDER_VERSION_LABEL[builderVersionOf(config)]}</strong> — save &amp; preview, then publish to flip customers over</>
+              )}
+            </p>
+            {lastFlip && (
+              <p className="admin-muted">
+                Last flipped {fmtDate(lastFlip.at)} ({BUILDER_VERSION_LABEL[lastFlip.data.from as BuilderVersion]} → {BUILDER_VERSION_LABEL[lastFlip.data.to as BuilderVersion]}).
+                {lastFlip.data.to === 'v2' && <> You can switch back to the old builder until {fmtDate(switchBackDeadline(lastFlip.at).toISOString())} — after that, only VVS Lab can flip it back.</>}
+              </p>
+            )}
+            <p className="admin-muted">Every flip is logged with who did it and when, and the version it replaced is kept — switching back restores the old builder on the same prices.</p>
+            <div className="admin-actions">
+              {builderVersionOf(config) === 'v1' ? (
+                <button className="admin-button" type="button" disabled={!!busy} onClick={() => update((next) => { next.builderVersion = 'v2'; })}>Switch the draft to the new builder (v2)</button>
+              ) : (
+                <button className="admin-button" type="button" disabled={!!busy} onClick={() => update((next) => { next.builderVersion = 'v1'; })}>Switch the draft back to the old builder (v1)</button>
+              )}
+            </div>
+          </Section>
           <Section title="Brand">
             <div className="admin-grid">
               <label className="admin-field">
@@ -698,11 +730,38 @@ export function ShopEditor({ mode = 'admin', slug: slugProp, role = 'admin' }: E
             )}
           </Section>
 
+          <Section title="Delivery, returns & warranty" hint="What shoppers are told on the landing page's questions and on Your grill before they send. Leave one blank and the site says the shop confirms the details — nothing is promised for the shop.">
+            <div className="admin-grid">
+              {(['delivery', 'returns', 'warranty'] as PolicyKey[]).map((key) => (
+                <label className="admin-field" key={key}>
+                  <span>{POLICY_QUESTIONS[key]}</span>
+                  <textarea
+                    value={config.policies?.[key] ?? ''}
+                    placeholder={DEFAULT_POLICIES[key]}
+                    maxLength={400}
+                    rows={3}
+                    onChange={(event) => update((next) => { next.policies = setPolicyText(next.policies, key, event.target.value); })}
+                    onBlur={() => update((next) => { next.policies = commitPolicyText(next.policies, key); })}
+                  />
+                  <Issue issues={issues} path={`policies.${key}`} />
+                </label>
+              ))}
+            </div>
+          </Section>
+
           <Section title="What they sell" hint="Anything switched off disappears from every step of the builder.">
             <h3>Metals</h3><Checks options={METALS} selected={catalog.metals} onToggle={(id, on) => toggle('metals', id, on)} />
             <h3>Gold karats</h3><Checks options={KARATS} selected={catalog.karats} onToggle={(id, on) => toggle('karats', id, on)} />
             <h3>Types</h3><Checks options={GRILLZ_TYPES} selected={catalog.types} onToggle={(id, on) => toggle('types', id, on)} />
             <h3>Finishes</h3><Checks options={STYLES} selected={catalog.styles} onToggle={(id, on) => toggle('styles', id, on)} />
+            <div className="admin-checks">
+              <label className="admin-check"><input type="checkbox" checked={Boolean(catalog.pvd)} onChange={(event) => update((next) => {
+                next.catalog.pvd = event.target.checked || undefined;
+                // The coat is free — colour costs nothing extra on any metal
+                // (Haleem, Nov 25): the checkbox only turns the colours on
+                // or off, there is no price to seed or require.
+              })} /> PVD colour coat</label>
+            </div>
             {catalog.types.includes('iced') && (
               <>
                 <h3>Stone settings</h3><Checks options={SETTINGS} selected={catalog.settings} onToggle={(id, on) => toggle('settings', id, on)} />
@@ -755,18 +814,21 @@ export function ShopEditor({ mode = 'admin', slug: slugProp, role = 'admin' }: E
                 next.catalog.inscription.enabled = event.target.checked;
                 if (event.target.checked) next.catalog.inscription.styles.forEach((style) => { next.pricing.inscription[style] ??= SAMPLE_PRICING.inscription[style] ?? 0; });
               })} /> Inscriptions</label>
-              <label className="admin-check"><input type="checkbox" checked={Boolean(catalog.pvd)} onChange={(event) => update((next) => {
-                next.catalog.pvd = event.target.checked || undefined;
-                // The coat is free — colour costs nothing extra on any metal
-                // (Haleem, Nov 25): the checkbox only turns the colours on
-                // or off, there is no price to seed or require.
-              })} /> PVD colour coat</label>
+              <label className="admin-check"><input type="checkbox" checked={Boolean(catalog.charms?.enabled)} onChange={(event) => update((next) => {
+                next.catalog.charms = { enabled: event.target.checked, ids: next.catalog.charms?.ids ?? CHARMS.map((charm) => charm.id) };
+              })} /> One-of-one charms</label>
             </div>
             {catalog.inscription.enabled && (
               <Checks options={INSCRIPTION_STYLES} selected={catalog.inscription.styles} onToggle={(id, on) => update((next) => {
                 const styles = next.catalog.inscription.styles;
                 next.catalog.inscription.styles = (on ? [...styles, id] : styles.filter((item) => item !== id)) as typeof styles;
                 if (on) next.pricing.inscription[id as keyof typeof next.pricing.inscription] ??= SAMPLE_PRICING.inscription[id as keyof typeof SAMPLE_PRICING.inscription] ?? 0;
+              })} />
+            )}
+            {catalog.charms?.enabled && (
+              <Checks options={CHARMS} selected={catalog.charms.ids} onToggle={(id, on) => update((next) => {
+                const ids = next.catalog.charms!.ids;
+                next.catalog.charms!.ids = (on ? [...ids, id] : ids.filter((item) => item !== id)) as typeof ids;
               })} />
             )}
             <Issue issues={issues} path="catalog" />
@@ -881,11 +943,22 @@ export function ShopEditor({ mode = 'admin', slug: slugProp, role = 'admin' }: E
                 {catalog.styles.includes('open-face') && (
                   <>
                     <h3>Iced open face</h3>
-                    <p className="admin-muted admin-section__hint">An open face holds fewer stones than a full face. Charge a share of the stone and setting prices, plus your open-face labour.</p>
+                    <p className="admin-muted admin-section__hint">An open face holds fewer stones than a full face. Charge a share of the stone and setting prices. Iced open-face teeth use your open-face price (never below $0) unless you set a separate price below.</p>
                     <div className="admin-grid admin-grid--prices">
-                      <Money label="Share of stone price" step={5} suffix="%" value={pricing.icedOpenFace?.stoneShare ?? 100} onChange={(value) => update((next) => { next.pricing.icedOpenFace = { ...next.pricing.icedOpenFace, stoneShare: Math.min(100, value) }; })} />
-                      <Money label="Open-face labour" min={-100_000} value={pricing.icedOpenFace?.perTooth ?? pricing.stylePerTooth['open-face']} onChange={(value) => update((next) => { next.pricing.icedOpenFace = { stoneShare: next.pricing.icedOpenFace?.stoneShare ?? 100, perTooth: value }; })} />
+                      <Money label="Share of stone price" step={5} suffix="%" value={pricing.icedOpenFace?.stoneShare ?? 100} onChange={(value) => update((next) => { next.pricing.icedOpenFace = patchIcedOpenFace(next.pricing.icedOpenFace, { stoneShare: Math.min(100, value) }); })} />
+                      <Money label="Iced open-face price" min={-100_000} disabled={!icedOpenFacePrice(pricing).custom} value={icedOpenFacePrice(pricing).perTooth} onChange={(value) => update((next) => { next.pricing.icedOpenFace = patchIcedOpenFace(next.pricing.icedOpenFace, { perTooth: value }); })} />
                     </div>
+                    <label className="admin-check">
+                      <input type="checkbox" checked={icedOpenFacePrice(pricing).custom} onChange={(event) => update((next) => {
+                        const on = event.target.checked;
+                        // Turning it on starts from what iced teeth cost now, so nothing jumps.
+                        next.pricing.icedOpenFace = patchIcedOpenFace(next.pricing.icedOpenFace, on
+                          ? { custom: true, perTooth: next.pricing.icedOpenFace?.perTooth ?? icedOpenFacePrice(next.pricing).perTooth }
+                          : { custom: false });
+                      })} />
+                      <span>Set a separate price for iced open-face teeth</span>
+                    </label>
+                    <p className="admin-muted admin-section__hint">Off: the price above is greyed out and ignored, and iced open-face teeth cost your open-face price. On: the price above applies to every iced open-face tooth. It can be a charge or a discount (below $0).</p>
                   </>
                 )}
                 {catalog.styles.includes('opals') && (
@@ -959,6 +1032,24 @@ export function ShopEditor({ mode = 'admin', slug: slugProp, role = 'admin' }: E
                 <Money key={style.id} label={`Inscription · ${style.label}`} value={pricing.inscription[style.id]} onChange={(value) => update((next) => { next.pricing.inscription[style.id] = value; })} />
               ))}
             </div>
+            {catalog.charms?.enabled && (
+              <>
+                <h3>Charms</h3>
+                <p className="admin-muted admin-section__hint">One price for each charm, or leave it to quote: customers see &quot;Quoted by {config.brand.name}&quot; and the charm stays out of the estimate.</p>
+                <div className="admin-grid admin-grid--prices">
+                  <label className="admin-check">
+                    <input type="checkbox" checked={pricing.charms?.each === undefined} onChange={(event) => update((next) => {
+                      const charms = { ...next.pricing.charms };
+                      if (event.target.checked) delete charms.each;
+                      else charms.each = 150;
+                      next.pricing.charms = charms;
+                    })} />
+                    I quote each charm
+                  </label>
+                  {pricing.charms?.each !== undefined && <Money label="Charm, each" value={pricing.charms.each} onChange={(value) => update((next) => { next.pricing.charms = { ...next.pricing.charms, each: value }; })} />}
+                </div>
+              </>
+            )}
             <Issue issues={issues} path="pricing" />
           </Section>
 

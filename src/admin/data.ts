@@ -44,6 +44,8 @@ export type LeadRow = {
   source: Record<string, string>;
   /** The promo code the customer used, and what it took off. */
   promo: { code: string; amount: number } | null;
+  /** The contact is a phone the customer proved with a texted code (migration 20261117000001). */
+  phone_verified: boolean;
 };
 
 const must = <T,>(result: { data: T | null; error: { message: string } | null }): T => {
@@ -133,6 +135,16 @@ export const extendTrial = (tenantId: string, option: { days: number } | { date:
 
 export type TrialExtension = { at: string; by: string | null; data: { from: string | null; to: string; days?: number; date?: string; restored?: boolean } };
 
+/** A builder-version flip, as the publish functions log it (MAG-212). */
+export type BuilderFlip = { at: string; by: string | null; data: { from: string; to: string; config_version: number } };
+
+export async function latestBuilderFlip(tenantId: string): Promise<BuilderFlip | null> {
+  const [row] = must(
+    await supabase().from('tenant_events').select('created_at,actor,data').eq('tenant_id', tenantId).eq('type', 'builder_flipped').order('created_at', { ascending: false }).limit(1),
+  ) as { created_at: string; actor: string | null; data: BuilderFlip['data'] }[];
+  return row ? { at: row.created_at, by: row.actor, data: row.data } : null;
+}
+
 /** The latest trial extension for a shop, if the trial was ever extended. */
 export async function latestTrialExtension(tenantId: string): Promise<TrialExtension | null> {
   const [row] = must(
@@ -156,7 +168,7 @@ export async function listLeads(tenantId: string) {
   const leads = must(
     await db
       .from('leads')
-      .select('id,created_at,name,contact,email,note,status,total,deposit,render_status,notified_at,preview_path,photo_path,spec,source,promo:price->promo')
+      .select('id,created_at,name,contact,email,note,status,total,deposit,render_status,notified_at,preview_path,photo_path,spec,source,phone_verified,promo:price->promo')
       .eq('tenant_id', tenantId)
       .order('created_at', { ascending: false })
       .limit(200),
@@ -190,7 +202,7 @@ export async function myShops(): Promise<MyShop[]> {
   const db = supabase();
   const { data: user } = await db.auth.getUser();
   if (!user.user) return [];
-  const rows = must(await db.from('members').select('role,tenants(id,slug,name,kind,status,published_version,created_at,plan,trial_ends_at,billing_status,current_period_end)').eq('user_id', user.user.id)) as unknown as { role: MemberRole; tenants: (TenantRow & { plan: string; trial_ends_at: string | null; billing_status: string; current_period_end: string | null }) | null }[];
+  const rows = must(await db.from('members').select('role,tenants(id,slug,name,kind,status,published_version,created_at,plan,trial_ends_at,trial_started_at,billing_status,current_period_end)').eq('user_id', user.user.id)) as unknown as { role: MemberRole; tenants: (TenantRow & { plan: string; trial_ends_at: string | null; billing_status: string; current_period_end: string | null }) | null }[];
   return rows.filter((row) => row.tenants).map((row) => ({ ...(row.tenants as TenantRow), role: row.role })).sort((a, b) => a.name.localeCompare(b.name));
 }
 
@@ -281,7 +293,7 @@ export async function exportShopData(tenant: { id: string; slug: string; name: s
   const db = supabase();
   const [configs, leads, events, team] = await Promise.all([
     db.from('tenant_configs').select('version,status,config,created_at,published_at').eq('tenant_id', tenant.id).order('version'),
-    db.from('leads').select('id,created_at,status,name,contact,email,note,spec,price,total,deposit,config_version,source').eq('tenant_id', tenant.id).order('created_at'),
+    db.from('leads').select('id,created_at,status,name,contact,email,phone_verified,note,spec,price,total,deposit,config_version,source').eq('tenant_id', tenant.id).order('created_at'),
     db.from('lead_events').select('lead_id,type,created_at,data').eq('tenant_id', tenant.id).order('created_at'),
     db.rpc('shop_team', { target: tenant.id }),
   ]);

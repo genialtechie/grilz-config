@@ -1,6 +1,7 @@
-import { CUTS, DIAMOND_GRADES, GRILLZ_TYPES, INSCRIPTION_STYLES, KARATS, METALS, MOLDS, SETTINGS, STONES, STYLES, TOOTH_EXTRAS } from '../renderSpec.js';
+import { CHARMS, CUTS, DIAMOND_GRADES, GRILLZ_TYPES, INSCRIPTION_STYLES, KARATS, METALS, MOLDS, SETTINGS, STONES, STYLES, TOOTH_EXTRAS } from '../renderSpec.js';
 import { ICED_KEYS, type TenantConfig } from './schema.js';
-import { cutPrice, feeLabel, icedOpalPrice, setPriceKeyLabel } from '../pricing.js';
+import { BUILDER_VERSION_LABEL, builderVersionOf } from './builderVersion.js';
+import { cutPrice, feeLabel, icedOpalPrice, icedOpenFacePrice, setPriceKeyLabel } from '../pricing.js';
 
 // Plain-language list of what a draft changes compared with the live config,
 // shown before a shop publishes ("Yellow gold: $150 → $165 per tooth").
@@ -59,6 +60,9 @@ export function describeChanges(live: TenantConfig | null, draft: TenantConfig):
   if ((b0.phone ?? '') !== (b1.phone ?? '')) add('Brand', `Phone: ${b0.phone || 'none'} → ${b1.phone || 'none'}`);
   if (b0.poweredBy !== b1.poweredBy) add('Brand', b1.poweredBy ? '"Powered by VVS Lab" shown' : '"Powered by VVS Lab" hidden');
 
+  // MAG-212: the builder version is a publish-time change worth naming.
+  if (builderVersionOf(live) !== builderVersionOf(draft)) add('Builder', `Builder version: ${BUILDER_VERSION_LABEL[builderVersionOf(live)]} → ${BUILDER_VERSION_LABEL[builderVersionOf(draft)]}`);
+
   for (const list of LISTS) {
     const before = (live.catalog[list.key] ?? []) as string[];
     const after = (draft.catalog[list.key] ?? []) as string[];
@@ -69,6 +73,13 @@ export function describeChanges(live: TenantConfig | null, draft: TenantConfig):
   if (live.catalog.vision !== draft.catalog.vision) add('What you sell', draft.catalog.vision ? 'Ideas & inspiration upload turned on' : 'Ideas & inspiration upload turned off');
   if ((live.catalog.pvd ?? false) !== (draft.catalog.pvd ?? false)) add('What you sell', draft.catalog.pvd ? 'PVD colour coat turned on' : 'PVD colour coat turned off');
   if (live.catalog.inscription.enabled !== draft.catalog.inscription.enabled) add('What you sell', draft.catalog.inscription.enabled ? 'Inscriptions turned on' : 'Inscriptions turned off');
+  const charms0 = live.catalog.charms?.enabled ? live.catalog.charms.ids : [];
+  const charms1 = draft.catalog.charms?.enabled ? draft.catalog.charms.ids : [];
+  if (!charms0.length !== !charms1.length) add('What you sell', charms1.length ? 'Charms turned on' : 'Charms turned off');
+  else {
+    charms1.filter((id) => !charms0.includes(id)).forEach((id) => add('What you sell', `Charms: added ${label(CHARMS, id)}`));
+    charms0.filter((id) => !charms1.includes(id)).forEach((id) => add('What you sell', `Charms: removed ${label(CHARMS, id)}`));
+  }
 
   const a0 = live.catalog.addOns ?? [];
   const a1 = draft.catalog.addOns ?? [];
@@ -110,7 +121,7 @@ export function describeChanges(live: TenantConfig | null, draft: TenantConfig):
     const after = p1.molds?.[mold.id] ?? 0;
     if (before !== after) add('Prices', `${mold.label}: ${usd(before)} → ${usd(after)}`);
   });
-  const openFace = (pricing: typeof p0) => `${pricing.icedOpenFace?.stoneShare ?? 100}% of stones + ${usd(pricing.icedOpenFace?.perTooth ?? pricing.stylePerTooth['open-face'] ?? 0)}`;
+  const openFace = (pricing: typeof p0) => { const iced = icedOpenFacePrice(pricing); return `${iced.stoneShare}% of stones + ${usd(iced.perTooth)}${iced.custom ? ' (own price)' : ''}`; };
   if (openFace(p0) !== openFace(p1)) add('Prices', `Iced open face: ${openFace(p0)} → ${openFace(p1)}`);
   const opal = (pricing: typeof p0) => `${icedOpalPrice(pricing).stoneShare}% of stones + ${usd(icedOpalPrice(pricing).perTooth)}`;
   if (opal(p0) !== opal(p1)) add('Prices', `Iced opal: ${opal(p0)} → ${opal(p1)}`);
@@ -150,6 +161,8 @@ export function describeChanges(live: TenantConfig | null, draft: TenantConfig):
       });
     });
   }
+  const charmEach = (pricing: typeof p0) => (pricing.charms?.each === undefined ? 'quoted by you' : `${usd(pricing.charms.each)} each`);
+  if (charmEach(p0) !== charmEach(p1)) add('Prices', `Charms: ${charmEach(p0)} → ${charmEach(p1)}`);
   // The fit: amount and how it's counted (permanent look's flat price included, for shops without cut prices).
   CUTS.filter((cut) => draft.catalog.cuts.includes(cut.id)).forEach((cut) => {
     const text = (pricing: typeof p0) => {

@@ -26,9 +26,7 @@ const LUCKEY: TenantPricing = {
   ],
   colourSurcharge: { white: 40, rose: 40 },
   extraPerTooth: {
-    starburst: 25, pineapple: 25, princess: 20, nugget: 35, 'enamel-fill': 30,
-    cross: 150, star: 150, heart: 150, lightning: 175, '3d': 200, 'diamond-shapes': 250, '3d-animal': 250,
-    brushed: 0, laser: 0,
+    starburst: 25, pineapple: 25, princess: 20, nugget: 35, 'enamel-fill': 30, '3d': 30,
   },
   // The rest of the named menu is not extras: engraving, open face and diamond
   // dust are styles (stylePerTooth above), fangs are a set-level add-on.
@@ -229,10 +227,10 @@ describe('per-tooth extras (MAG-204)', () => {
   });
 
   it('the named extras menu prices the same way, one menu not two', () => {
-    expect(quote(LUCKEY, setOf(1, 'yellow', '10k', { extras: ['cross'] })).total).toBe(115 + 150 + 50);
+    expect(quote(LUCKEY, setOf(1, 'yellow', '10k', { extras: ['starburst'] })).total).toBe(115 + 25 + 50);
     expect(quote(LUCKEY, setOf(1, 'yellow', '10k', { extras: ['enamel-fill'] })).total).toBe(115 + 30 + 50);
-    expect(quote(LUCKEY, setOf(1, 'yellow', '10k', { extras: ['3d-animal'] })).total).toBe(115 + 250 + 50);
-    expect(quote(LUCKEY, setOf(1, 'yellow', '10k', { extras: ['lightning', 'star'] })).total).toBe(115 + 175 + 150 + 50);
+    expect(quote(LUCKEY, setOf(1, 'yellow', '10k', { extras: ['3d'] })).total).toBe(115 + 30 + 50);
+    expect(quote(LUCKEY, setOf(1, 'yellow', '10k', { extras: ['starburst', 'nugget'] })).total).toBe(115 + 25 + 35 + 50);
     // The menu items that are already styles price through the style, not an extra.
     expect(quote(LUCKEY, setOf(1, 'yellow', '10k', { style: 'engraving' })).total).toBe(115 + 30 + 50);
     expect(quote(LUCKEY, setOf(1, 'yellow', '10k', { style: 'open-face' })).total).toBe(115 + 15 + 50);
@@ -246,19 +244,19 @@ describe('per-tooth extras (MAG-204)', () => {
 
   it('extras never apply to iced teeth — not charged, not described', () => {
     // Decision (MAG-204 review): the whole face is covered edge to edge, so
-    // there is nowhere to put a cross — the same rule as the other finishes.
+    // there is nowhere to put a starburst — the same rule as the other finishes.
     // 6 all-in iced teeth at $300 are $1,800 + $50 fee; before the fix a
-    // cross added $900 and the render text contradicted itself ("no openings
-    // or cut-outs, with a small cross inlaid").
+    // starburst added $150 and the render text contradicted itself ("no openings
+    // or cut-outs, with a starburst cut into it").
     const iced: TenantPricing = { ...LUCKEY, icedPerTooth: { moissanite: { '10k': 300 } } };
-    const teeth = setOf(6, 'yellow', '10k', { type: 'iced', style: 'solid', extras: ['cross'] });
+    const teeth = setOf(6, 'yellow', '10k', { type: 'iced', style: 'solid', extras: ['starburst'] });
     expect(line(iced, teeth, 'Iced')).toEqual({ label: 'Iced · 6 teeth', amount: 1800 });
-    expect(line(iced, teeth, 'Cross')).toBeUndefined();
+    expect(line(iced, teeth, 'Starburst')).toBeUndefined();
     expect(quote(iced, teeth).total).toBe(6 * 300 + 50);
-    expect(describeTooth({ ...tooth('yellow', '10k'), type: 'iced', extras: ['cross'] })).not.toContain('Cross');
-    expect(describeSpec({ ...DEFAULT_SET, teeth })).not.toContain('cross');
+    expect(describeTooth({ ...tooth('yellow', '10k'), type: 'iced', extras: ['starburst'] })).not.toContain('Starburst');
+    expect(describeSpec({ ...DEFAULT_SET, teeth })).not.toContain('starburst');
     // Plain teeth still charge extras — the gate is iced-only.
-    expect(quote(LUCKEY, setOf(1, 'yellow', '10k', { extras: ['cross'] })).total).toBe(115 + 150 + 50);
+    expect(quote(LUCKEY, setOf(1, 'yellow', '10k', { extras: ['starburst'] })).total).toBe(115 + 25 + 50);
   });
 
   it('parsing strips extras on iced teeth, keeps them on solid teeth', () => {
@@ -267,31 +265,31 @@ describe('per-tooth extras (MAG-204)', () => {
     // into a later switch back to solid (the only entry is a design posted
     // straight to the server — the picker hides extras for iced teeth and
     // withPatch strips them on switch).
-    const catalog = { ...VVSLAB_CONFIG.catalog, extras: ['cross'] as never };
-    const iced = parseRenderSpec({ ...DEFAULT_SET, teeth: [{ ...tooth('yellow', '10k'), index: 5, type: 'iced', extras: ['cross'] }] }, catalog);
+    const catalog = { ...VVSLAB_CONFIG.catalog, extras: ['starburst'] as never };
+    const iced = parseRenderSpec({ ...DEFAULT_SET, teeth: [{ ...tooth('yellow', '10k'), index: 5, type: 'iced', extras: ['starburst'] }] }, catalog);
     expect(iced?.teeth[0].extras).toBeUndefined();
-    const solid = parseRenderSpec({ ...DEFAULT_SET, teeth: [{ ...tooth('yellow', '10k'), index: 5, extras: ['cross'] }] }, catalog);
-    expect(solid?.teeth[0].extras).toEqual(['cross']);
+    const solid = parseRenderSpec({ ...DEFAULT_SET, teeth: [{ ...tooth('yellow', '10k'), index: 5, extras: ['starburst'] }] }, catalog);
+    expect(solid?.teeth[0].extras).toEqual(['starburst']);
   });
 
   it('a design only validates extras the shop sells', () => {
-    const catalog = { ...VVSLAB_CONFIG.catalog, extras: ['starburst', 'star', 'cross'] as never };
+    const catalog = { ...VVSLAB_CONFIG.catalog, extras: ['starburst', 'pineapple', 'nugget'] as never };
     const withExtras = (extras: string[]) => ({ ...DEFAULT_SET, teeth: [{ ...tooth('yellow', '10k'), index: 5, extras }] });
-    const parsed = parseRenderSpec(withExtras(['star', 'cross']), catalog);
-    expect(parsed?.teeth[0].extras).toEqual(['cross', 'star']);
-    expect(describeSpec(parsed!)).toContain('a small star');
+    const parsed = parseRenderSpec(withExtras(['nugget', 'starburst']), catalog);
+    expect(parsed?.teeth[0].extras).toEqual(['starburst', 'nugget']);
+    expect(describeSpec(parsed!)).toContain('starburst pattern');
     expect(parseRenderSpec(withExtras(['free-gold']), catalog)).toBeNull();
-    expect(parseRenderSpec(withExtras(['star']), VVSLAB_CONFIG.catalog)).toBeNull();
+    expect(parseRenderSpec(withExtras(['starburst']), VVSLAB_CONFIG.catalog)).toBeNull();
   });
 
   it('the config needs a price for every extra it sells, and prunes prices it stopped selling', () => {
-    const catalog = { ...VVSLAB_CONFIG.catalog, extras: ['starburst', 'star'] as never };
+    const catalog = { ...VVSLAB_CONFIG.catalog, extras: ['starburst', 'nugget'] as never };
     const missing = parseTenantConfig({ ...VVSLAB_CONFIG, pricing: { ...LUCKEY, extraPerTooth: { starburst: 25 } }, catalog });
     expect(missing.ok).toBe(false);
-    if (!missing.ok) expect(missing.issues.some((issue) => /Add a price for star/.test(issue.message))).toBe(true);
+    if (!missing.ok) expect(missing.issues.some((issue) => /Add a price for nugget/.test(issue.message))).toBe(true);
     const parsed = parseTenantConfig({ ...VVSLAB_CONFIG, pricing: LUCKEY, catalog });
     expect(parsed.ok).toBe(true);
-    if (parsed.ok) expect(parsed.config.pricing.extraPerTooth).toEqual({ starburst: 25, star: 150 });
+    if (parsed.ok) expect(parsed.config.pricing.extraPerTooth).toEqual({ starburst: 25, nugget: 35 });
   });
 
   it('a newly toggled-on extra with no price blocks saving — $0 is never assumed', () => {
@@ -299,11 +297,11 @@ describe('per-tooth extras (MAG-204)', () => {
     // review): without a price the save stays blocked, so the builder can
     // never offer the extra free. $0 typed in on purpose still saves —
     // brushed and laser really are free.
-    const catalog = { ...VVSLAB_CONFIG.catalog, extras: ['cross'] as never };
+    const catalog = { ...VVSLAB_CONFIG.catalog, extras: ['starburst'] as never };
     const unpriced = parseTenantConfig({ ...VVSLAB_CONFIG, pricing: { ...LUCKEY, extraPerTooth: {} }, catalog });
     expect(unpriced.ok).toBe(false);
-    if (!unpriced.ok) expect(unpriced.issues.some((issue) => /Add a price for cross/.test(issue.message))).toBe(true);
-    const freeOnPurpose = parseTenantConfig({ ...VVSLAB_CONFIG, pricing: { ...LUCKEY, extraPerTooth: { cross: 0 } }, catalog });
+    if (!unpriced.ok) expect(unpriced.issues.some((issue) => /Add a price for starburst/.test(issue.message))).toBe(true);
+    const freeOnPurpose = parseTenantConfig({ ...VVSLAB_CONFIG, pricing: { ...LUCKEY, extraPerTooth: { starburst: 0 } }, catalog });
     expect(freeOnPurpose.ok).toBe(true);
   });
 

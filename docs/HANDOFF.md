@@ -3,7 +3,7 @@
 VVS Lab is a 3D grillz builder that jewelers put on their own site. A customer
 designs a set in 3D, sees the shop's price, gets an AI studio photo and sends
 the design to the shop as a lead (optionally paying a deposit). Jewelers pay
-$199/month and manage everything from a dashboard.
+$149/month founding and manage everything from a dashboard.
 
 This document describes the system as the code stands after Stages 4–7a
 (dashboard, Stripe billing and deposits, embed and custom domains, self-serve

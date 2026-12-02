@@ -12,6 +12,10 @@
   },
   "rewrites": [
     {
+      "source": "/api/describe",
+      "destination": "/api/render?route=describe"
+    },
+    {
       "source": "/api/promo",
       "destination": "/api/leads?route=promo"
     },

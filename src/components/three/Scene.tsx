@@ -1,43 +1,29 @@
-import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Canvas, useFrame, useThree, type RootState } from '@react-three/fiber';
-import {
-  ContactShadows,
-  Environment,
-  Html,
-  Lightformer,
-  OrbitControls,
-  PerformanceMonitor,
-  PerspectiveCamera,
-  Stats,
-} from '@react-three/drei';
+import { OrbitControls, PerformanceMonitor, PerspectiveCamera, Stats } from '@react-three/drei';
 import * as THREE from 'three';
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib';
 import GrillzModel from './GrillzModel';
-import type { CloseUp, SceneProps, ViewRequest } from '../../lib/types';
-import { fitDistance, MODEL_CENTRE, VIEW_FRACTION } from '../../lib/framing';
-
-function ModelLoader() {
-  return (
-    <Html center>
-      <div className="canvas-loader">
-        <span />
-        Loading 3D preview
-      </div>
-    </Html>
-  );
-}
+import { GlowPass } from './GlowPass';
+import type { CloseUp, Frame, SceneProps, ViewRequest } from '../../lib/types';
+import { CAMERA_FOV, fitDistance, frameTargetYOffset, FRONT_DEPTH, MODEL_CENTRE, MODEL_SIZE, VIEW_FRACTION } from '../../lib/framing';
 
 const reducedMotion = () => typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+/** The creator's opening swing, seconds (the landing passes 0: no swing, so the
+ * framing is the same whenever a screenshot — or a customer — looks at it). */
 const SWING_SECONDS = 7;
-/** How much of the clear part of the canvas the covered teeth fill at rest (MAG-148). */
-const TEETH_FRACTION = 0.95;
 /**
  * The bands of the canvas the controls sit over, as shares of its height: the
  * tooth count and view buttons along the top, the tip (and on phones the edge
  * of the options sheet) along the bottom. The teeth are framed between them.
+ * The phone/desktop split follows the caller's own breakpoint (`overlayBreakpoint`,
+ * default 899): v1's builder still treats 861–899px as desktop, like the rest
+ * of its layout, so it passes 860 and keeps its old framing there.
  */
-const overlays = () =>
-  typeof window !== 'undefined' && window.matchMedia('(max-width: 860px)').matches ? { top: 0.12, bottom: 0.2 } : { top: 0.08, bottom: 0.08 };
+const overlays = (breakpoint = 899) =>
+  typeof window !== 'undefined' && window.matchMedia(`(max-width: ${breakpoint}px)`).matches ? { top: 0.12, bottom: 0.2 } : { top: 0.08, bottom: 0.08 };
+/** With a frame (the creator), the share of the free area the piece fills, as in the Grill Creator Lab. */
+const FRAME_FILL = 0.84;
 /** Front, left and right: how far round the side views turn (radians from the front). */
 const SIDE_TURN = 1.05;
 /** Waits for the opening still to fade before the camera moves in on the teeth, so the two never disagree on screen. */
@@ -73,7 +59,8 @@ const turn = (from: number, to: number) => {
 
 /**
  * The camera: opens on the framing the still was taken at (so the still and the
- * model line up), then glides in on the covered teeth (`frameTeeth`, MAG-148).
+ * model line up), then settles on the whole piece (the teeth in their clear holder,
+ * as in the approved redesign), fitted between the controls.
  * It glides in to a tapped tooth, to the teeth an option changes (`closeUp`),
  * and to a fixed view (`view`), and back. Glides keep the angle the customer
  * looks from unless a view or close-up turns it. Any drag or pinch hands control
@@ -83,17 +70,34 @@ const turn = (from: number, to: number) => {
 function Rig({
   focus,
   started,
-  frameTeeth,
   closeUp,
   view,
   onUserControl,
+  frame,
+  swingSeconds = SWING_SECONDS,
+  homeAnchor = 'center',
+  homeGapPx = 24,
+  overlayBreakpoint = 899,
+  designKey,
 }: {
   focus: THREE.Vector3 | null;
   started: boolean;
-  frameTeeth?: number[];
   closeUp?: CloseUp | null;
   view?: ViewRequest | null;
   onUserControl?: () => void;
+  frame?: Frame | null;
+  /** Seconds of opening swing; 0 means the camera never swings (the landing). */
+  swingSeconds?: number;
+  /** Where the piece sits in its frame band: centred (the creator and the landing). */
+  homeAnchor?: 'center' | 'bottom';
+  /** With `bottom`, the gap left under the piece, in canvas px. */
+  homeGapPx?: number;
+  /** The viewport width at or below which the fallback framing treats the
+   * canvas as a phone (v1 passes 860, matching the rest of its layout). */
+  overlayBreakpoint?: number;
+  /** What the piece shows (the landing's showcase build): a change asks for a
+   * frame outright, so a new design can never sit undrawn behind the old one. */
+  designKey?: string;
 }) {
   const controls = useRef<OrbitControlsImpl | null>(null);
   const { camera, size, invalidate, scene } = useThree();
@@ -102,32 +106,50 @@ function Rig({
   const swing = useRef({ until: reducedMotion() ? 0 : -1, base: 0 });
   const goal = useRef<Goal | null>(null);
 
-  // Home: the covered teeth filling the canvas, once the model is drawn and the still has gone.
+  // Home: the whole piece filling the clear band between the controls, once the model is drawn and the still has gone.
   const [settled, setSettled] = useState(false);
   useEffect(() => {
     if (!started) return;
     const timer = window.setTimeout(() => setSettled(true), POSTER_FADE_MS);
     return () => window.clearTimeout(timer);
   }, [started]);
-  const teethKey = frameTeeth?.join(',') ?? '';
+  const frameTop = frame?.top;
+  const frameBottom = frame?.bottom;
+  const frameLeft = frame?.left;
+  const frameRight = frame?.right;
   const home = useMemo<Goal>(() => {
-    const box = settled && frameTeeth?.length ? teethBox(scene, frameTeeth) : null;
-    if (!box) return { target: MODEL_CENTRE.clone(), distance: rest };
-    // Fit the teeth to the clear band between the controls (its height, the canvas's full width)...
-    const { top, bottom } = overlays();
+    if (!settled) return { target: MODEL_CENTRE.clone(), distance: rest };
+    if (frameTop !== undefined && frameBottom !== undefined && frameLeft !== undefined && frameRight !== undefined) {
+      // The creator: fill the free area (above the panel on a phone, beside it on a computer). Its
+      // height sets the distance with the canvas's; sideways, the view is shifted (see the frame below).
+      const tan = Math.tan(THREE.MathUtils.degToRad(perspective.fov / 2));
+      const aspect = size.width / Math.max(1, size.height);
+      const H = Math.max(1, size.height);
+      const W = Math.max(1, size.width);
+      const top = Math.max(0, frameTop / H);
+      const bottom = Math.max(0, 1 - frameBottom / H);
+      const clearH = Math.max(0.15, 1 - top - bottom);
+      const clearW = Math.max(0.2, (frameRight - frameLeft) / W);
+      const span = Math.max(MODEL_SIZE.height / (2 * tan * clearH * FRAME_FILL), MODEL_SIZE.width / (2 * tan * aspect * clearW * FRAME_FILL));
+      const target = MODEL_CENTRE.clone();
+      target.y += frameTargetYOffset({ top: frameTop, bottom: frameBottom, height: H, span, tan, anchor: homeAnchor, gapPx: homeGapPx });
+      return { target, distance: span + FRONT_DEPTH };
+    }
+    // Fit the whole piece to the clear band between the controls (its height, the canvas's full width)...
+    const { top, bottom } = overlays(overlayBreakpoint);
     const clear = 1 - top - bottom;
-    const size3 = box.getSize(new THREE.Vector3());
     const tan = Math.tan(THREE.MathUtils.degToRad(perspective.fov / 2));
     const aspect = size.width / Math.max(1, size.height);
-    const fit = Math.max(size3.y / (2 * tan * clear * TEETH_FRACTION), size3.x / (2 * tan * aspect * TEETH_FRACTION)) + size3.z / 2;
-    // ...never further out than the whole model's framing...
-    const distance = Math.min(rest, fit);
-    // ...and centred in that band: aim below the teeth by as much as the band sits above the canvas's middle.
-    const target = box.getCenter(new THREE.Vector3());
-    target.y -= (bottom - top) * (distance - size3.z / 2) * tan;
-    return { target, distance };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [settled, teethKey, rest, scene, perspective, size.width, size.height]);
+    const span = Math.max(MODEL_SIZE.height / (2 * tan * clear * VIEW_FRACTION), MODEL_SIZE.width / (2 * tan * aspect * VIEW_FRACTION));
+    // ...and centre it in that band: aim below the piece by as much as the band sits above the canvas's middle.
+    const target = MODEL_CENTRE.clone();
+    target.y -= (bottom - top) * span * tan;
+    return { target, distance: span + FRONT_DEPTH };
+  }, [settled, rest, perspective, size.width, size.height, frameTop, frameBottom, frameLeft, frameRight, homeAnchor, homeGapPx, overlayBreakpoint]);
+
+  // Sideways, the piece is centred in the free area by shifting the view, so it still turns about its middle.
+  const shift = useRef(0);
+  const shiftGoal = frameLeft !== undefined && frameRight !== undefined ? size.width / 2 - (frameLeft + frameRight) / 2 : 0;
 
   // The opening framing, on load and whenever the canvas changes size, before the model is drawn.
   useEffect(() => {
@@ -204,16 +226,31 @@ function Rig({
     if (started) invalidate();
   }, [started, invalidate]);
 
+  // The design changed (the landing's showcase turned): draw a frame for the
+  // new design. GrillzModel's dressing already asks for one when the teeth
+  // change, but with frameloop="demand" a missed invalidate leaves the old
+  // piece on screen behind the new caption — so ask here too, explicitly.
+  // (Skipped while the model is still loading: `started` covers that draw.)
+  const firstDesign = useRef(true);
+  useEffect(() => {
+    if (firstDesign.current) {
+      firstDesign.current = false;
+      return;
+    }
+    if (designKey !== undefined) invalidate();
+  }, [designKey, invalidate]);
+
   useFrame((state, delta) => {
     const orbit = controls.current;
     if (!orbit) return;
     let moving = false;
 
-    // The opening swing: the view eases side to side, then settles.
+    // The opening swing: the view eases side to side, then settles. With
+    // swingSeconds 0 (the landing) it never starts.
     const now = state.clock.elapsedTime;
-    if (swing.current.until === -1 && started) swing.current = { until: now + SWING_SECONDS, base: orbit.getAzimuthalAngle() };
+    if (swingSeconds > 0 && swing.current.until === -1 && started) swing.current = { until: now + swingSeconds, base: orbit.getAzimuthalAngle() };
     if (swing.current.until > now) {
-      const t = SWING_SECONDS - (swing.current.until - now);
+      const t = swingSeconds - (swing.current.until - now);
       const fade = Math.min(1, t / 1.5) * Math.min(1, (swing.current.until - now) / 1.5);
       orbit.setAzimuthalAngle(swing.current.base + Math.sin(t * 0.9) * 0.38 * fade);
       moving = true;
@@ -236,6 +273,17 @@ function Rig({
         (g.azimuth === undefined || Math.abs(turn(spherical.theta, g.azimuth)) < 0.002) &&
         (g.polar === undefined || Math.abs(spherical.phi - g.polar) < 0.002);
       if (arrived) goal.current = null;
+      moving = true;
+    }
+
+    if (Math.abs(shiftGoal - shift.current) > 0.5 || (shift.current !== 0 && !perspective.view)) {
+      shift.current = reducedMotion() ? shiftGoal : shift.current + (shiftGoal - shift.current) * Math.min(1, delta * 9);
+      if (Math.abs(shiftGoal - shift.current) <= 0.5) shift.current = shiftGoal;
+      if (Math.abs(shift.current) < 0.5) perspective.clearViewOffset();
+      else perspective.setViewOffset(size.width, size.height, Math.round(shift.current), 0, size.width, size.height);
+      moving = true;
+    } else if (perspective.view && (perspective.view.fullWidth !== size.width || perspective.view.fullHeight !== size.height)) {
+      perspective.setViewOffset(size.width, size.height, Math.round(shift.current), 0, size.width, size.height);
       moving = true;
     }
 
@@ -275,6 +323,17 @@ function Rig({
 
 type Props = SceneProps & {
   onReady?: (state: RootState) => void;
+  /** Seconds of opening swing; 0 means the camera never swings (the landing). */
+  swingSeconds?: number;
+  /** Where the piece sits in its frame band: centred (the creator and the landing). */
+  homeAnchor?: 'center' | 'bottom';
+  /** With `homeAnchor` 'bottom', the gap left under the piece, in canvas px. */
+  homeGapPx?: number;
+  /** The viewport width at or below which the fallback framing treats the
+   * canvas as a phone (v1 passes 860, matching the rest of its layout). */
+  overlayBreakpoint?: number;
+  /** What the piece shows (the landing's showcase build): a change asks for a frame. */
+  designKey?: string;
 };
 
 function Scene({
@@ -286,11 +345,18 @@ function Scene({
   inscriptions,
   photoImage,
   poster,
-  frameTeeth,
   closeUp,
   view,
   onUserControl,
   onReady,
+  frame,
+  onMissTap,
+  jawOpen,
+  swingSeconds,
+  homeAnchor,
+  homeGapPx,
+  overlayBreakpoint,
+  designKey,
 }: Props) {
   const [focus, setFocus] = useState<THREE.Vector3 | null>(null);
   const [drawn, setDrawn] = useState(false);
@@ -311,54 +377,32 @@ function Scene({
         dpr={[1, dpr]}
         gl={{ antialias: true, alpha: true }}
         onCreated={onReady}
-        onPointerMissed={() => setFocus(null)}
+        onPointerMissed={(event) => {
+          setFocus(null);
+          // A tap (not the end of a drag) on no tooth.
+          if (event.type === 'click') onMissTap?.();
+        }}
         role="img"
         aria-label="Interactive 3D model of your grillz. Drag to rotate, tap a tooth to look closer."
       >
         <PerformanceMonitor onDecline={() => setDpr(1)} onIncline={() => setDpr(1.75)} />
         {showFps && <Stats />}
-        <PerspectiveCamera makeDefault position={[0, 0, 10]} fov={44} />
-        <Rig focus={focus} started={drawn} frameTeeth={frameTeeth} closeUp={closeUp} view={view} onUserControl={onUserControl} />
-        {/* The stone mould is lit by these; the metal and stones by the studio below. */}
-        <ambientLight intensity={0.45} />
-        <directionalLight position={[4, 7, 8]} intensity={1.6} />
-        <directionalLight position={[-6, 2, 4]} intensity={0.5} />
-        {/* A jeweler's light tent: soft grey walls with big softboxes, and two narrow dark
-            flags. Polished metal mirrors its surroundings, so white metals need mostly
-            light to mirror (in a dark room they render black); the flags and the darker
-            floor keep the contrast that makes it read as metal, not as white plastic. */}
-        <Environment resolution={256} frames={1}>
-          <color attach="background" args={['#6a655e']} />
-          {/* The wall behind the camera, floor to ceiling: what the faces you look at mirror. */}
-          <Lightformer form="rect" intensity={0.95} position={[0, 2, 10]} scale={[16, 11, 1]} />
-          {/* Top light and two tall side strips: the bright streaks along each tooth. */}
-          <Lightformer form="rect" intensity={3} position={[0, 7, 2]} rotation-x={Math.PI / 2} scale={[12, 4, 1]} />
-          <Lightformer form="rect" intensity={3.2} position={[-6, 1, 3]} rotation-y={Math.PI / 2.6} scale={[1.4, 10, 1]} />
-          <Lightformer form="rect" intensity={3.2} position={[6, 1, 3]} rotation-y={-Math.PI / 2.6} scale={[1.4, 10, 1]} />
-          <Lightformer form="ring" intensity={4} position={[2.5, 3, 7]} scale={1.2} />
-          {/* Dark flags beside the camera: a thin dark band down each tooth, so edges read. */}
-          <Lightformer form="rect" color="#0b0a09" intensity={1} position={[-3.6, 1.5, 8.5]} rotation-y={Math.PI / 9} scale={[0.9, 9, 1]} />
-          <Lightformer form="rect" color="#0b0a09" intensity={1} position={[3.6, 1.5, 8.5]} rotation-y={-Math.PI / 9} scale={[0.9, 9, 1]} />
-          <Lightformer form="rect" intensity={1.4} position={[0, -6, 3]} rotation-x={-Math.PI / 2.4} scale={[12, 12, 1]} color="#8a7a6a" />
-          {/* Low strip in front: lights the downward-facing lower teeth. */}
-          <Lightformer form="rect" intensity={2.2} position={[0, -2.5, 8]} scale={[9, 0.8, 1]} />
-        </Environment>
-        {/* With a poster up, the set is already on screen: no loading note over it. */}
-        <Suspense fallback={poster ? null : <ModelLoader />}>
-          <GrillzModel
-            customizations={customizations}
-            selectedTeeth={selectedTeeth}
-            isSelectionMode={isSelectionMode}
-            selectionLook={selectionLook}
-            toggleToothSelection={toggleToothSelection}
-            inscriptions={inscriptions}
-            photoImage={photoImage}
-            onFocusTooth={(point) => setFocus((current) => (current && current.distanceTo(point) < 0.3 ? null : point))}
-            onDrawn={() => setDrawn(true)}
-          />
-          {/* The mould doesn't move, so its shadow is drawn once, after it loads. */}
-          <ContactShadows position={[0, -1.72, 0]} opacity={0.42} scale={9} blur={2.6} far={2.2} resolution={512} frames={1} />
-        </Suspense>
+        <PerspectiveCamera makeDefault position={[0, 0, 10]} fov={CAMERA_FOV} />
+        <Rig focus={focus} started={drawn} closeUp={closeUp} view={view} onUserControl={onUserControl} frame={frame} swingSeconds={swingSeconds} homeAnchor={homeAnchor} homeGapPx={homeGapPx} overlayBreakpoint={overlayBreakpoint} designKey={designKey} />
+        {selectionLook === 'glow' && isSelectionMode && selectedTeeth.length > 0 && <GlowPass />}
+        {/* No lamps: the piece is lit by the rooms its materials reflect (redesign/look.ts), with its own soft shadow. */}
+        <GrillzModel
+          customizations={customizations}
+          selectedTeeth={selectedTeeth}
+          isSelectionMode={isSelectionMode}
+          selectionLook={selectionLook}
+          toggleToothSelection={toggleToothSelection}
+          inscriptions={inscriptions}
+          photoImage={photoImage}
+          onFocusTooth={(point) => setFocus((current) => (current && current.distanceTo(point) < 0.3 ? null : point))}
+          onDrawn={() => setDrawn(true)}
+          jawOpen={jawOpen}
+        />
       </Canvas>
       {/* The still the builder opens on; the live model, drawn in the same place, fades in over it. */}
       {poster && <img className={drawn ? 'viewer-poster viewer-poster--done' : 'viewer-poster'} src={poster} alt="" decoding="sync" aria-hidden="true" />}

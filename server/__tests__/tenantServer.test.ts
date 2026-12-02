@@ -29,35 +29,113 @@ const lookups = (fetch: ReturnType<typeof vi.fn>) => fetch.mock.calls.filter(([u
 afterEach(() => vi.unstubAllGlobals());
 
 describe('tenant lookup', () => {
-  it('serves the bundled demo without a database', async () => {
+  it('serves the bundled demo when no database is configured', async () => {
     const fetch = vi.fn();
     vi.stubGlobal('fetch', fetch);
     expect(await getPublishedTenant('vvslab', {})).toEqual({ ok: true, tenant: TENANT_ZERO });
     expect(fetch).not.toHaveBeenCalled();
   });
 
-  it('serves the demo from admin: what is published for vvslab, always as the demo (Dec 2)', async () => {
-    await forgetTenant('vvslab');
-    const fromAdmin = shopConfig();
-    fromAdmin.pricing.base = 275;
-    mockFetch(async () => Response.json([row('vvslab', fromAdmin, { kind: 'shop' })]));
+  it('serves the demo published config from the database, not the bundle', async () => {
+    const demoConfig = { ...structuredClone(VVSLAB_CONFIG), catalog: { ...VVSLAB_CONFIG.catalog, pvd: true } };
+    vi.stubGlobal('fetch', vi.fn(async (input: string | URL | Request) => (String(input).includes('/rest/v1/tenants?') ? Response.json([row('vvslab', demoConfig, { kind: 'demo' })]) : Response.json([]))));
     const lookup = await getPublishedTenant('vvslab', env);
-    expect(lookup.ok && lookup.tenant.config.pricing.base).toBe(275);
+    expect(lookup.ok && lookup.tenant.version).toBe(2);
     expect(lookup.ok && lookup.tenant.kind).toBe('demo');
+    expect(lookup.ok && lookup.tenant.id).toBe('id-vvslab');
+    expect(lookup.ok && lookup.tenant.config.catalog.pvd).toBe(true);
+    expect(lookup).not.toEqual({ ok: true, tenant: TENANT_ZERO });
     await forgetTenant('vvslab');
   });
 
-  it('keeps the own site up with the bundled demo when admin cannot answer or it is not live', async () => {
-    vi.spyOn(console, 'error').mockImplementation(() => {});
+  it('forces kind demo for the demo slug whatever the row says', async () => {
+    const demoConfig = { ...structuredClone(VVSLAB_CONFIG), catalog: { ...VVSLAB_CONFIG.catalog, pvd: true } };
+    vi.stubGlobal('fetch', vi.fn(async (input: string | URL | Request) => (String(input).includes('/rest/v1/tenants?') ? Response.json([row('vvslab', demoConfig, { kind: 'shop' })]) : Response.json([]))));
+    const lookup = await getPublishedTenant('vvslab', env);
+    expect(lookup.ok && lookup.tenant.kind).toBe('demo');
+    expect(lookup.ok && lookup.tenant.version).toBe(2);
+    expect(lookup.ok && lookup.tenant.config.catalog.pvd).toBe(true);
     await forgetTenant('vvslab');
+  });
+
+  it('falls back to the bundled demo when the database lookup fails', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
     mockFetch(async () => new Response('down', { status: 500 }));
     expect(await getPublishedTenant('vvslab', env)).toEqual({ ok: true, tenant: TENANT_ZERO });
+    await forgetTenant('vvslab');
+  });
+
+  it('falls back to the bundled demo when the database throws', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    mockFetch(async () => { throw new Error('network down'); });
+    expect(await getPublishedTenant('vvslab', env)).toEqual({ ok: true, tenant: TENANT_ZERO });
+    await forgetTenant('vvslab');
+  });
+
+  it('falls back to the bundled demo when the database has no published config', async () => {
     mockFetch(async () => Response.json([]));
     expect(await getPublishedTenant('vvslab', env)).toEqual({ ok: true, tenant: TENANT_ZERO });
-    mockFetch(async () => Response.json([row('vvslab', { brand: {} })]));
+    await forgetTenant('vvslab');
+  });
+
+  it('falls back to the bundled demo when the published version has no config', async () => {
+    const demoConfig = { ...structuredClone(VVSLAB_CONFIG), catalog: { ...VVSLAB_CONFIG.catalog, pvd: true } };
+    mockFetch(async () => Response.json([row('vvslab', demoConfig, { kind: 'demo', published_version: 3 })]));
     expect(await getPublishedTenant('vvslab', env)).toEqual({ ok: true, tenant: TENANT_ZERO });
-    mockFetch(async () => Response.json([row('vvslab', shopConfig(), { status: 'paused' })]));
+    await forgetTenant('vvslab');
+  });
+
+  it('falls back to the bundled demo when the published config is invalid', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    // A catalog item with no price fails validation (parseTenantConfig rejects it).
+    const demoConfig = structuredClone(VVSLAB_CONFIG);
+    delete (demoConfig.pricing.stylePerTooth as Record<string, unknown>).solid;
+    mockFetch(async () => Response.json([row('vvslab', demoConfig, { kind: 'demo' })]));
     expect(await getPublishedTenant('vvslab', env)).toEqual({ ok: true, tenant: TENANT_ZERO });
+    await forgetTenant('vvslab');
+  });
+
+  it('defaults a demo row without builderVersion to the v2 builder', async () => {
+    // A demo row written before MAG-212 has no builderVersion; the schema
+    // would default it to v1, silently downgrading the demo to the old builder.
+    const demoConfig = structuredClone(VVSLAB_CONFIG);
+    delete (demoConfig as { builderVersion?: unknown }).builderVersion;
+    vi.stubGlobal('fetch', vi.fn(async (input: string | URL | Request) => (String(input).includes('/rest/v1/tenants?') ? Response.json([row('vvslab', demoConfig, { kind: 'demo' })]) : Response.json([]))));
+    const lookup = await getPublishedTenant('vvslab', env);
+    expect(lookup.ok && lookup.tenant.version).toBe(2);
+    expect(lookup.ok && lookup.tenant.config.builderVersion).toBe('v2');
+    await forgetTenant('vvslab');
+  });
+
+  it('respects an explicit v1 builderVersion on the demo row', async () => {
+    const demoConfig = { ...structuredClone(VVSLAB_CONFIG), builderVersion: 'v1' as const };
+    vi.stubGlobal('fetch', vi.fn(async (input: string | URL | Request) => (String(input).includes('/rest/v1/tenants?') ? Response.json([row('vvslab', demoConfig, { kind: 'demo' })]) : Response.json([]))));
+    const lookup = await getPublishedTenant('vvslab', env);
+    expect(lookup.ok && lookup.tenant.version).toBe(2);
+    expect(lookup.ok && lookup.tenant.config.builderVersion).toBe('v1');
+    await forgetTenant('vvslab');
+  });
+
+  it('never pauses the demo on a trial end', async () => {
+    const demoConfig = { ...structuredClone(VVSLAB_CONFIG), catalog: { ...VVSLAB_CONFIG.catalog, pvd: true } };
+    const expired = new Date(Date.now() - 864e5).toISOString();
+    vi.stubGlobal('fetch', vi.fn(async (input: string | URL | Request) => (String(input).includes('/rest/v1/tenants?') ? Response.json([row('vvslab', demoConfig, { kind: 'demo', plan: 'trial', trial_ends_at: expired })]) : Response.json([]))));
+    const lookup = await getPublishedTenant('vvslab', env);
+    expect(lookup.ok && lookup.tenant.status).toBe('live');
+    await forgetTenant('vvslab');
+  });
+
+  it('publishing the demo purges its cache so the new config shows up', async () => {
+    const demoConfig = { ...structuredClone(VVSLAB_CONFIG), catalog: { ...VVSLAB_CONFIG.catalog, pvd: true } };
+    const fetch = vi.fn(async (input: string | URL | Request) => (String(input).includes('/rest/v1/tenants?') ? Response.json([row('vvslab', demoConfig, { kind: 'demo' })]) : Response.json([])));
+    vi.stubGlobal('fetch', fetch);
+    await getPublishedTenant('vvslab', env);
+    purge.mockClear();
+    await forgetTenant('vvslab');
+    expect(purge).toHaveBeenCalledTimes(1);
+    expect(purge).toHaveBeenCalledWith(tenantCacheTag('vvslab'));
+    await getPublishedTenant('vvslab', env);
+    expect(lookups(fetch)).toBe(2);
     await forgetTenant('vvslab');
   });
 

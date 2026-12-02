@@ -15,9 +15,10 @@ describe('announcements', () => {
   it('renders the founder note with the deployed logo, bold code and no mascot', async () => {
     const email = await announcementEmail(holiday, origin, 'https://example.com/u');
     expect(email.subject).toBe('early access, for you + one friend');
-    expect(email.html).toContain(`${origin}/assets/email/vvs-mark.png`);
-    expect(email.html).not.toContain('vvs-mark-3d');
-    expect(email.html.match(/assets\/mascot\//g)?.length).toBe(1); // only the footer mark, no headline art
+    // The 3D mark is the VVS logo on every email (redesign brand, Dec 2 sync from main).
+    expect(email.html).toContain(`${origin}/assets/email/vvs-mark-3d.png`);
+    expect(email.html).not.toContain('vvs-mark.png');
+    expect(email.html).not.toContain('assets/mascot/'); // no headline art: the footer carries the logo only
     expect(email.html).toMatch(/<strong[^>]*>HOLIDAY299<\/strong>/);
     expect(email.html).toContain('Haleem, founder of VVS Lab');
     expect(email.html).toContain('utm_campaign=2026-12-holiday-prepaid-3mo');

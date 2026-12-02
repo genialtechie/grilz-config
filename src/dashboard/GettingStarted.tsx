@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { Check, CheckCircle2, Circle, Copy, CreditCard, Download, ExternalLink, Lock, Rocket, X } from 'lucide-react';
 import { billingPortal, exportShopData, getTenant, goLive, startPlan, type MyShop } from '../admin/data';
 import { parseTenantConfig } from '../lib/tenant/schema';
-import { onFreeTrial, pickPrompt, trialDaysLeft, trialExpired, type Seen } from '../lib/trial';
+import { onFreeTrial, pickPrompt, trialDaysLeft, trialExpired, trialLengthDays, type Seen } from '../lib/trial';
 import { breakable } from '../admin/breakable';
 
 // First-run checklist for a shop that isn't live yet, the trial banner, the
@@ -34,7 +34,7 @@ function useCheckout(shop: MyShop) {
 const chargeNote = (shop: MyShop) =>
   shop.trial_ends_at && new Date(shop.trial_ends_at).getTime() - Date.now() > 48 * 3600_000
     ? `You won’t be charged until ${fmtDate(shop.trial_ends_at)}. Cancel any time before then and you pay nothing.`
-    : 'Your plan starts today: $199 a month, cancel any time.';
+    : 'Your plan starts today: $149 a month, cancel any time.';
 
 export function TrialBanner({ shop, onCard }: { shop: MyShop; onCard?: () => void }) {
   const { busy, error, addCard, portal } = useCheckout(shop);
@@ -121,7 +121,7 @@ export function CardPrompt({ shop, forced, onClose }: { shop: MyShop; forced?: b
   const title = kind === 'welcome' ? 'Add a card now, pay nothing today' : days <= 1 ? 'Your free trial ends today' : `${days} days left on your free trial`;
   const text =
     kind === 'welcome'
-      ? `Your 14-day trial is free with or without a card. Add one now and your builder keeps running without a gap when the trial ends.`
+      ? `Your ${trialLengthDays(shop)}-day trial is free with or without a card. Add one now and your builder keeps running without a gap when the trial ends.`
       : `When the trial ends, your builder stops taking designs until you start your plan. Add your card now and nothing changes for your customers.`;
   return (
     <div className="dash-modal" role="presentation" onClick={(event) => event.target === event.currentTarget && close()}>
@@ -133,7 +133,7 @@ export function CardPrompt({ shop, forced, onClose }: { shop: MyShop; forced?: b
         <p className="admin-muted dash-small">{chargeNote(shop)}</p>
         {error && <p className="admin-error" role="alert">{error}</p>}
         <div className="dash-modal__actions">
-          <button className="admin-button admin-button--primary" type="button" disabled={busy} onClick={addCard}>{busy ? 'Opening Stripe…' : 'Add card · $199/mo after trial'}</button>
+          <button className="admin-button admin-button--primary" type="button" disabled={busy} onClick={addCard}>{busy ? 'Opening Stripe…' : 'Add card · $149/mo after trial'}</button>
           <button className="admin-button" type="button" onClick={close}>{kind === 'welcome' ? 'Skip for now' : 'Remind me later'}</button>
         </div>
       </div>
@@ -170,7 +170,7 @@ export function TrialGate({ shop, children }: { shop: MyShop; children: ReactNod
         <p>Your builder at /b/{shop.slug} isn’t taking designs right now. Start your plan and it switches back on straight away, with your prices, options and design requests just as you left them.</p>
         {owner ? (
           <>
-            <button className="admin-button admin-button--primary" type="button" disabled={busy} onClick={addCard}>{busy ? 'Opening Stripe…' : 'Start your plan · $199/mo'}</button>
+            <button className="admin-button admin-button--primary" type="button" disabled={busy} onClick={addCard}>{busy ? 'Opening Stripe…' : 'Start your plan · $149/mo'}</button>
             <p className="admin-muted dash-small">Cancel any time from your dashboard.</p>
             {error && <p className="admin-error" role="alert">{error}</p>}
             <button className="admin-button dash-gate__data" type="button" onClick={() => void download()}><Download size={15} /> Download your data</button>

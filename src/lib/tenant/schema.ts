@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import {
   ADD_ON_ID,
+  CHARMS,
   CUTS,
   DIAMOND_GRADES,
   MAX_ADD_ONS,
@@ -35,6 +36,7 @@ export const PvdColorIdSchema = z.enum(ids(PVD_COLORS));
 export const CutIdSchema = z.enum(ids(CUTS));
 export const MoldIdSchema = z.enum(ids(MOLDS));
 export const InscriptionStyleIdSchema = z.enum(ids(INSCRIPTION_STYLES));
+export const CharmIdSchema = z.enum(ids(CHARMS));
 
 const money = z.number().min(0).max(100_000);
 /**
@@ -89,6 +91,8 @@ export const CatalogSchema = z.object({
   inscription: z.object({ enabled: z.boolean(), styles: nonEmptyUnique(InscriptionStyleIdSchema) }),
   /** The "Make it yours" step: free-text idea and inspiration upload. */
   vision: z.boolean(),
+  /** One-of-one charms the shop makes (Extras). Absent = none, as for shops from before charms. */
+  charms: z.object({ enabled: z.boolean(), ids: nonEmptyUnique(CharmIdSchema) }).optional(),
   /** The shop's own extras (rush order, carrier case…), offered on the Extras step. */
   addOns: z
     .array(
@@ -149,14 +153,23 @@ export const PricingSchema = z.object({
   /** The fangs price is for the set (default) or for each fang (one per upper canine in the set). */
   fangsPer: z.enum(['set', 'fang']).optional(),
   inscription: priceMap(InscriptionStyleIdSchema),
+  /**
+   * Charms: a price for each charm (`each`), or per charm (`byId`, which wins). A charm with
+   * neither is quoted by the shop: it shows as "Quoted" and stays out of the estimate. Absent = all quoted.
+   */
+  charms: z.object({ each: money.optional(), byId: priceMap(CharmIdSchema).optional() }).optional(),
   /** Totals below this are raised to it; 0 = no minimum. */
   minimumOrder: money,
   /**
    * Iced open face holds fewer stones than a full face: charge this share (%)
    * of the stone and setting price, plus a labour price per tooth (absent =
    * the open-face finish price). Absent = 100%, which is how it worked first.
+   * custom is the on/off switch for a separate iced price (MAG-225, option
+   * B): off, iced open face uses the open-face price, never below $0, and
+   * perTooth is ignored; on, perTooth applies, a charge or a discount.
+   * No custom key with a perTooth (saved before the switch) counts as on.
    */
-  icedOpenFace: z.object({ stoneShare: z.number().min(0).max(100), perTooth: money.optional() }).optional(),
+  icedOpenFace: z.object({ stoneShare: z.number().min(0).max(100), perTooth: signedMoney.optional(), custom: z.boolean().optional() }).optional(),
   /**
    * Iced opal (MAG-169): an opal centre inside a border of stones. The same
    * shape as icedOpenFace: this share (%) of the stone and setting price plus
@@ -274,6 +287,23 @@ export const TenantConfigSchema = z
     deposit: DepositSchema,
     leads: z.object({ email: z.array(z.string().email()).max(5), sms: z.array(z.string().max(30)).max(3) }),
     ai: z.object({ monthlyGenerations: z.number().int().min(0).max(100_000) }),
+    /**
+     * What the shop tells shoppers about delivery, returns and warranty
+     * (MAG-211): shown in the landing FAQ and on Your grill. Absent = the
+     * platform's generic answers (see lib/tenant/policies.ts), which say the
+     * shop confirms the details. A shop writes its own in the dashboard.
+     */
+    policies: z
+      .object({
+        delivery: z.string().trim().min(10).max(400).optional(),
+        returns: z.string().trim().min(10).max(400).optional(),
+        warranty: z.string().trim().min(10).max(400).optional(),
+      })
+      .optional(),
+    // MAG-212: which builder the shop's customers get. Stored configs written
+    // before the flag default to v1 in the transform below — the old builder
+    // stays until the shop (or an admin for them) opts in.
+    builderVersion: z.enum(['v1', 'v2']).optional(),
   })
   .superRefine((config, ctx) => {
     const { catalog, pricing, deposit } = config;
@@ -300,7 +330,7 @@ export const TenantConfigSchema = z
   })
   // Pricing only ever charges for cuts the shop offers: drop entries left over from cuts turned off.
   // The same for named extras and diamond grade tiers.
-  .transform((config) => ({ ...config, pricing: pruneGradePrices(pruneExtraPrices(pruneCutPrices(config.pricing, config.catalog.cuts), config.catalog.extras ?? []), config.catalog.grades ?? []) }));
+  .transform((config) => ({ ...config, builderVersion: config.builderVersion ?? 'v1', pricing: pruneGradePrices(pruneExtraPrices(pruneCutPrices(config.pricing, config.catalog.cuts), config.catalog.extras ?? []), config.catalog.grades ?? []) }));
 
 export type TenantConfig = z.infer<typeof TenantConfigSchema>;
 export type TenantCatalog = TenantConfig['catalog'];
