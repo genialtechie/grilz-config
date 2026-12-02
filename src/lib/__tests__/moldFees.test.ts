@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { priceBreakdown } from '../pricing';
 import { DEFAULT_SET, parseRenderSpec, summarizeDesign, type ToothDesign } from '../renderSpec';
 import { defaultSet } from '../tenant/catalog';
-import { parseTenantConfig } from '../tenant/schema';
+import { parseTenantConfig, type TenantPricing } from '../tenant/schema';
 import { VVSLAB_CONFIG } from '../tenant/vvslab';
 
 const tooth: ToothDesign = { metal: 'yellow', karat: '10k', type: 'plain', style: 'solid', setting: 'honeycomb', stone: 'moissanite' };

@@ -4,11 +4,13 @@ import type { TenantConfig } from './schema.js';
  * expensive live shop, Mr Frost Jewelry & Co. (MAG-234, Dec 2, 2026 — live v4
  * config from https://vvslab.magpollo.com/api/tenant/mr-frost-jewelry-and-co,
  * compared against Luckey v5, Slum Goddess v3 and Nate&Co v2 on 22 standard
- * builds through lib/pricing: Frost won 21 of 22. The one exception is a
- * 12-tooth iced moissanite set, where Luckey's set price + stone stack
- * ($2,500) beats Frost's all-in iced table ($2,450) by $50. The deposit is
- * NOT Frost's: Frost takes deposits by Cash App link, which would send the
- * demo's deposits to Frost — the demo keeps its own stripe rule below. */
+ * builds through lib/pricing: Frost is the most expensive on most of them,
+ * but Luckey beats it on set-size iced-moissanite builds (12 teeth: $2,500
+ * vs $2,450) and some iced-lab sets (16 teeth: $5,700 vs $5,610). Copying
+ * Frost wholesale is still the MAG-234 call — one real shop's config, not a
+ * per-build hybrid. The deposit is NOT Frost's: Frost takes deposits by Cash
+ * App link, which would send the demo's deposits to Frost — the demo keeps
+ * its own stripe rule below. */
 export const VVSLAB_CONFIG: TenantConfig = {
   schemaVersion: 1,
   // Keeps the builder's existing look: Magpollo red accent, Inter throughout.

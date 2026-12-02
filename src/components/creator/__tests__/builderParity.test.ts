@@ -60,6 +60,10 @@ const LUCKEY_CONFIG: TenantConfig = {
   // carries Frost's prices, MAG-234): live Luckey has no icedPerTooth table,
   // no fangsPer, no mold prices and no set-price-free display; its inscription
   // is {cut 20, iced 150, engraved 30} and its mosaic setting is $0.
+  // Three items below are additions, not live v5: `cuts` (live has no
+  // pricing.cuts — deep $0/tooth, permanent $100/order), `gradePerTooth`
+  // ($250/$450/$650 — demo MAG-215 prices; Luckey sells no grades live),
+  // and `baseLabel: 'Appointment fee'` (absent in live v5).
   // Catalog above stays enriched (fangs, grades, photo, iced inscriptions,
   // kit/own molds, 'Appointment fee' label): live has fangs false, no grades,
   // no photo type, inscription [cut, engraved] and molds [store] only.
