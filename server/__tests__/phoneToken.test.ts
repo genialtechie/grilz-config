@@ -1,24 +1,24 @@
 // @vitest-environment node
 import { beforeAll, describe, expect, it } from 'vitest';
-import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from 'jose';
+import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT, type KeyLike } from 'jose';
 import { firebaseTokenVerifier, verifyPhoneToken } from '../phoneAuth.js';
 
 // Real RS256 tokens against local keys standing in for Google's: the check
 // firebase-admin used to do (it crashed on Vercel, Dec 2) now runs on jose alone.
 const PROJECT = 'vvs-lab-test';
-let privateKey: CryptoKey;
-let otherKey: CryptoKey;
+let privateKey: KeyLike;
+let otherKey: KeyLike;
 let verifier: ReturnType<typeof firebaseTokenVerifier>;
 
 beforeAll(async () => {
   const pair = await generateKeyPair('RS256');
-  privateKey = pair.privateKey as CryptoKey;
-  otherKey = (await generateKeyPair('RS256')).privateKey as CryptoKey;
+  privateKey = pair.privateKey;
+  otherKey = (await generateKeyPair('RS256')).privateKey;
   const jwk = { ...(await exportJWK(pair.publicKey)), kid: 'k1', alg: 'RS256', use: 'sig' };
   verifier = firebaseTokenVerifier(PROJECT, createLocalJWKSet({ keys: [jwk] }));
 });
 
-const token = (claims: Record<string, unknown> = {}, opts: { key?: CryptoKey; aud?: string; iss?: string; exp?: string; sub?: string } = {}) =>
+const token = (claims: Record<string, unknown> = {}, opts: { key?: KeyLike; aud?: string; iss?: string; exp?: string; sub?: string } = {}) =>
   new SignJWT({ phone_number: '+14045550199', firebase: { sign_in_provider: 'phone' }, auth_time: Math.floor(Date.now() / 1000) - 10, ...claims })
     .setProtectedHeader({ alg: 'RS256', kid: 'k1' })
     .setSubject(opts.sub ?? 'user-1')
