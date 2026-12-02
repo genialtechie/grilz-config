@@ -54,7 +54,8 @@ export const OWN_SITE_PRICING: TenantConfig['pricing'] = {
   karatMultiplier: { '10k': 1, '14k': 1.4, '18k': 1.85, '22k': 2.3 },
   stylePerTooth: { solid: 0, 'open-face': 80, 'diamond-cut': 40, 'diamond-dust': 120, engraving: 45, opals: 150 },
   stonePerTooth: { moissanite: 0, lab: 160, natural: 950 },
-  settingPerTooth: { honeycomb: 0, mosaic: 1950, prong: 0 },
+  // Mosaic is $25, the top of what other live shops charge: Frost's $1,950 looks like a typo (owner, Dec 2).
+  settingPerTooth: { honeycomb: 0, mosaic: 25, prong: 0 },
   extras: { fangs: 220, permanent: 180, photo: 450 },
   icedPerTooth: {
     lab: { '10k': 310, '14k': 370, '18k': 438, silver: 245, platinum: 475 },
