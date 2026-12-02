@@ -12,10 +12,9 @@ export const CLAIM_TRIAL_DAYS = TRIAL_DAYS;
 
 /**
  * How long this shop's free trial runs, in whole days: the span from when it
- * started to when it ends. Both paths write the start (self-signup 14 days,
- * claim links / owner invites 30), so the span says which offer the shop is
- * on. Rows from before the start was recorded fall back to the 14-day
- * self-signup trial — every trial before MAG-220 was 14 days.
+ * started to when it ends. Both paths write the start (self-signup and claim
+ * links / owner invites are both 14 days since Dec 1). Rows from before the
+ * start was recorded fall back to the 14-day trial — every trial before MAG-220 was 14 days.
  */
 export function trialLengthDays(shop: { trial_started_at?: string | null; trial_ends_at?: string | null }): number {
   if (shop.trial_started_at && shop.trial_ends_at) {
