@@ -13,7 +13,7 @@ import { randomizeDesign } from '../../lib/randomize';
 import { hasDesignHash, saveDesign, startingDesign } from '../../lib/savedDesign';
 import { describeBuild } from '../../lib/describe';
 import { confirmPhoneCode, forgetPhone, freshPhoneToken, rememberedPhone, startPhoneCode } from '../../lib/phoneAuth';
-import { METALS, SETTINGS, STYLES, label, planMasks, type ToothDesign } from '../../lib/renderSpec';
+import { METALS, SETTINGS, STYLES, groupTeeth as groupSpecTeeth, label, planMasks, type ToothDesign } from '../../lib/renderSpec';
 import type { PhotoStill } from '../../lib/photoStage';
 import type { Frame, ToothCustomization, ViewRequest } from '../../lib/types';
 import type { CreatorDesign } from './contract';
@@ -403,7 +403,7 @@ export default function CreatorApp() {
     const spec = toSpec(design);
     if (!spec) return;
     let preview = '';
-    let masks: { indices: number[]; mask: string }[] = [];
+    let masks: { kind: string; indices: number[]; mask: string }[] = [];
     let photo: PhotoStill | null = null;
     try {
       // The capture code comes with three.js, so it loads with the 3D, not with the panel.
@@ -411,9 +411,10 @@ export default function CreatorApp() {
       const { capturePhotoStill } = await import('../../lib/photoStage');
       if (three.current) {
         const state = three.current;
-        preview = capturePreview(state, spec.teeth.map((t) => t.index));
+        preview = capturePreview(state, spec.teeth.map((t) => t.index), groupSpecTeeth(spec.teeth).length > 1);
         // Mixed designs: one mask per tooth group that differs (the old builder's capture, MAG-76).
         masks = planMasks(spec).map((plan) => ({
+          kind: plan.kind,
           indices: plan.indices,
           mask: captureToothMask(state, plan.indices, plan.kind === 'fangs' ? 90 : 0),
         }));

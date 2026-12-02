@@ -28,13 +28,19 @@ import {
 // old builder does. Without them /api/render refuses a mixed design ("Invalid tooth masks").
 describe('studioPhotoArgs — what the after flow sends to the studio photo', () => {
   const still = { image: 'data:image/jpeg;base64,AAAA', labels: 'data:image/png;base64,BBBB' };
-  const masks = [{ indices: [1, 2], mask: 'data:image/png;base64,CCCC' }];
+  const masks = [{ kind: 'fangs', indices: [1, 2], mask: 'data:image/png;base64,CCCC' }];
 
   it('sends the photo still and the masks the builder captured', () => {
     const args = studioPhotoArgs({ preview: 'data:image/png;base64,PREV', masks, photo: still });
     expect(args.photo).toEqual(still);
     expect(args.masks).toEqual(masks);
     expect(args.preview).toBe('data:image/png;base64,PREV');
+  });
+
+  it('keeps each mask’s kind, which the server checks against its own plan', () => {
+    const args = studioPhotoArgs({ preview: '', masks: [{ kind: 'bare', indices: [3], mask: 'data:image/png;base64,DDDD' }] });
+    expect(args.masks[0]).toHaveProperty('kind', 'bare');
+    expect(args.masks[0]).toEqual({ kind: 'bare', indices: [3], mask: 'data:image/png;base64,DDDD' });
   });
 
   it('sends null and no masks when the builder captured neither (no 3D)', () => {

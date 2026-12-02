@@ -166,7 +166,7 @@ export const isEmail = (value: string) => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v
  * masks for mixed designs and the photo stage's still. Without the masks a mixed design is
  * refused ("Invalid tooth masks"), so they go with every send.
  */
-export const studioPhotoArgs = (design: { preview: string; masks?: { indices: number[]; mask: string }[]; photo?: PhotoStill | null }) => ({
+export const studioPhotoArgs = (design: { preview: string; masks?: { kind: string; indices: number[]; mask: string }[]; photo?: PhotoStill | null }) => ({
   preview: design.preview,
   masks: design.masks ?? [],
   photo: design.photo ?? null,

@@ -16,7 +16,7 @@ export type CreatorDesign = {
   /** A still of the 3D (data URL) for the lead and the studio photo. */
   preview: string;
   /** Tooth masks for mixed designs (one per tooth group that differs), for the studio photo. */
-  masks?: { indices: number[]; mask: string }[];
+  masks?: { kind: string; indices: number[]; mask: string }[];
   /** The photo stage's still (the exact piece, posed and lit), for the studio photo. */
   photo?: PhotoStill | null;
   /** Their own words and picture when the AI built it, sent to the shop as "their idea". */
