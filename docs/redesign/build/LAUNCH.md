@@ -28,11 +28,17 @@ Status key: [x] done · [ ] to do · (owner) = only the owner can do it.
 **Firebase (phone codes; about $7 per 1,000 sign-ups).** Without it, sending a design fails on the live site.
 1. console.firebase.google.com → Add project (e.g. "vvs-lab"). Analytics not needed.
 2. Build → Authentication → Get started → Sign-in method → Phone → Enable.
-3. Authentication → Settings → Authorized domains → add `vvslab.magpollo.com`, the Vercel preview domain, and
-   each shop's custom domain.
+3. Authentication → Settings → Authorized domains → add `vvslab.magpollo.com`, the Vercel preview domain
+   (`new.vvslab.magpollo.com`), and each shop's custom domain. Every new shop custom domain must be added
+   here too, before that shop launches — phone sign-in fails on a domain that isn't listed.
 4. Authentication → Settings → SMS region policy → Allow only → United States.
-5. Project settings → General → Your apps → Add app → Web. Copy `apiKey`, `authDomain`, `projectId`, `appId`.
-6. Project settings → Service accounts → Generate new private key (a JSON file). Keep it secret.
+5. Project settings → General → Your apps → Add app → Web. Copy `apiKey`, `authDomain`, `projectId`, `appId`
+   (`projectId` goes in two rows below).
+6. Do NOT generate a service account key: `FIREBASE_PROJECT_ID` alone is enough for the server
+   (`server/phoneAuth.ts` verifies the token against Google's public keys with jose; firebase-admin isn't
+   used). If a `FIREBASE_SERVICE_ACCOUNT` JSON is already set somewhere it still works — just don't create a
+   new one. Creating service account keys is blocked under the magpollo.com org policy anyway (confirm in
+   the Google Cloud console if unsure).
 
 **Vercel → Project → Settings → Environment Variables** (Production and Preview):
 | Name | Value |
@@ -41,9 +47,12 @@ Status key: [x] done · [ ] to do · (owner) = only the owner can do it.
 | `VITE_FIREBASE_AUTH_DOMAIN` | `authDomain` |
 | `VITE_FIREBASE_PROJECT_ID` | `projectId` |
 | `VITE_FIREBASE_APP_ID` | `appId` |
-| `FIREBASE_SERVICE_ACCOUNT` | the whole JSON file from step 6, pasted as one value |
+| `FIREBASE_PROJECT_ID` | `projectId` from step 5 — same value as `VITE_FIREBASE_PROJECT_ID` (server-side; the server reads this one, the browser reads the `VITE_` one) |
 | `PHONE_HASH_SECRET` | any long random text (keeps phone numbers hashed when counting free AI builds) |
 `OPENAI_API_KEY` is already set (studio photos). Optional: `OPENAI_DESCRIBE_MODEL`, `DESCRIBE_DAILY_LIMIT` (600).
+After adding the vars, redeploy the preview (Vercel → Deployments → latest `redesign` → ⋯ → Redeploy):
+`VITE_` keys are baked in at build time, so a deployment built before the keys were added can't text codes
+(this happened Nov 27 — see `LOG.md`).
 Never set `ALLOW_DEV_PHONE` on Production (the server ignores it there anyway).
 
 **Database (Supabase).** Nothing applies migrations automatically. In the Supabase dashboard → SQL editor, run
@@ -53,7 +62,7 @@ before launch: the live code ignores the new column and table.
 **Vercel.** Confirm Settings → Git → Production Branch is `main`. Functions stay at 12 of 12 (nothing added).
 
 ## 4. Full test on the preview link (before "go live")
-Vercel → Deployments → branch `redesign` → latest. On a real phone and a computer:
+Vercel → Deployments → branch `redesign` → latest deployment built *after* the vars in §3 were added. On a real phone and a computer:
 - [ ] Landing page `/`: words, moving strip, hero grill, questions, links (Sign in, Start free, Design your grillz).
 - [ ] A shop link `/b/<shop>`, one custom-domain shop at "/", one website embed.
 - [ ] Build: starting build, drag the panel, Select teeth + tap teeth, Undo, quick question, iced + opal,

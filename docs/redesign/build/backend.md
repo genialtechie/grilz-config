@@ -9,8 +9,8 @@ Owns `server/*`, `api/*`, `src/lib/phoneAuth.ts`, `src/lib/describe.ts`, migrati
   imported only when a code is sent, so the builder bundle doesn't carry it. Contract kept
   (`startPhoneCode`, `confirmPhoneCode`, `rememberedPhone`); added `freshPhoneToken()` and `forgetPhone()`.
   Without `VITE_FIREBASE_*` it behaves like the old stand-in (any 6 digits, token `dev:<10 digits>`).
-- **Phone codes, server** (`server/phoneAuth.ts`). `verifyPhoneToken` checks the ID token with
-  `firebase-admin` (loaded lazily) and reads the phone only from a phone sign-in. Dev tokens pass only with
+- **Phone codes, server** (`server/phoneAuth.ts`). `verifyPhoneToken` checks the ID token against
+  Google's public keys with jose (no service account needed) and reads the phone only from a phone sign-in. Dev tokens pass only with
   `ALLOW_DEV_PHONE=1`, and never when `VERCEL_ENV=production`.
 - **Leads** (`server/leads.ts`). Optional `phoneToken`: when sent, the verified phone is the contact and
   the typed contact is not needed (a handle sent with it is kept on the lead's `created` event). A token
@@ -53,8 +53,8 @@ Owns `server/*`, `api/*`, `src/lib/phoneAuth.ts`, `src/lib/describe.ts`, migrati
 - **Firebase tokens last an hour.** `describeBuild` refreshes the remembered phone's token through
   Firebase (the sign-in stays on the device) and returns `unverified` when it can't, so the UI asks for a
   new code.
-- **firebase-admin rather than hand-checking Google's keys**: it's the official path, handles key rotation
-  and revocation rules, and is imported only by the requests that check a token.
+- **jose rather than firebase-admin**: the token is checked against Google's public keys directly;
+  firebase-admin isn't used (its jwks-rsa dependency crashed on Vercel, Dec 2).
 
 ## Env vars (names only)
 
