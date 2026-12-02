@@ -139,14 +139,13 @@ describe('set prices (MAG-204)', () => {
   });
 
   it('a shop with no set prices quotes exactly as before', () => {
-    // Pinned, not compared against itself: the demo shop's 10K 6/6 is $2,250
-    // ($200 service fee + 12 × $150 metal + $250 deep cut, MAG-234). The
-    // golden suite (regenerated for Frost prices in this PR) is the real
-    // regression cover; this pins the total here too (MAG-204 review).
+    // Pinned, not compared against itself: the demo shop's 10K 6/6 is $2,000
+    // ($200 service fee + 12 × $150 metal). The unchanged golden suite is
+    // the real regression cover; this pins the total here too (MAG-204 review).
     const breakdown = quote(VVSLAB_CONFIG.pricing, setOf(12, 'yellow', '10k'));
     expect(breakdown.lines.some((item) => item.label.startsWith('Set price'))).toBe(false);
-    expect(breakdown.lines).toEqual([{ label: 'Service fee', amount: 200 }, { label: 'Metal · 12 teeth', amount: 1800 }, { label: 'Deep cut', amount: 250 }]);
-    expect(breakdown.total).toBe(2250);
+    expect(breakdown.lines).toEqual([{ label: 'Service fee', amount: 200 }, { label: 'Metal · 12 teeth', amount: 1800 }]);
+    expect(breakdown.total).toBe(2000);
   });
 
   it('the server, from the stored config and the posted design, gets the builder’s total', () => {

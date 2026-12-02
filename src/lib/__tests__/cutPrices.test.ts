@@ -14,13 +14,7 @@ const tooth: ToothDesign = { metal: 'yellow', karat: '10k', type: 'plain', style
 const at = (...indices: number[]): RenderTooth[] => indices.map((index) => ({ ...tooth, index }));
 const SIX_TOP = at(5, 6, 7, 8, 9, 10);
 const SIX_BOTTOM = at(21, 22, 23, 24, 25, 26);
-// The demo's pricing before cut prices (and mold fees) existed: MAG-234
-// copied Frost's cuts ($250 deep / $180 permanent per order) and mold fees
-// ($200 kit) into VVSLAB_CONFIG, so the "no cut prices" fixture strips both
-// back out — the tests below pin the pre-cut behaviour, not Frost's prices.
 const legacy: TenantPricing = { ...VVSLAB_CONFIG.pricing, minimumOrder: 0 };
-delete legacy.cuts;
-delete legacy.molds;
 // Atlanta Custom Gold Grillz: deep cut $5 a tooth, permanent look $100 an arch.
 const ceddy: TenantPricing = { ...legacy, cuts: { deep: { amount: 5, per: 'tooth' }, permanent: { amount: 100, per: 'arch' } } };
 const quote = (pricing: TenantPricing, teeth: RenderTooth[], cut: CutId) => priceBreakdown(pricing, teeth, { ...DEFAULT_SET, cut });

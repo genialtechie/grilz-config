@@ -11,12 +11,7 @@ import { VVSLAB_CONFIG } from '../tenant/vvslab';
 const iced: ToothDesign = { metal: 'yellow', karat: '10k', type: 'iced', style: 'solid', setting: 'honeycomb', stone: 'moissanite' };
 const sixTop = (design: Partial<ToothDesign>): RenderTooth[] => [5, 6, 7, 8, 9, 10].map((index) => ({ ...iced, ...design, index }));
 // The teeth alone: no service fee, minimum, set discount or back-teeth pricing.
-// MAG-234: the demo now carries Frost's iced table, cuts ($250 deep) and mold
-// fees, so the "before the table" fixture strips all three back out.
 const legacy: TenantPricing = { ...VVSLAB_CONFIG.pricing, base: 0, minimumOrder: 0, volume: undefined, positions: undefined };
-delete legacy.cuts;
-delete legacy.molds;
-delete legacy.icedPerTooth;
 // Atlanta Custom Gold Grillz, all-in per tooth.
 const ceddy: TenantPricing = {
   ...legacy,
@@ -92,11 +87,10 @@ describe('iced all-in prices', () => {
     expect(offered(legacy, { ...iced, metal: 'platinum', stone: 'natural' })).toBe(true);
     const metal = metalPerTooth(legacy, 'yellow', '14k');
     const stone = legacy.stonePerTooth.moissanite ?? 0;
-    // Moissanite stones are $0 on the demo now (MAG-234), so no Stones line:
-    // a $0 component is left out of the breakdown, as before.
     expect(priceBreakdown(legacy, sixTop({ karat: '14k' }), DEFAULT_SET).lines).toEqual([
       { label: 'Service fee', amount: 0 },
       { label: 'Metal · 6 teeth', amount: metal * 6 },
+      { label: 'Stones', amount: stone * 6 },
     ]);
     expect(priceHints(legacy).stone('moissanite', 'yellow', '14k')).toBe(`+$${stone} / tooth`);
   });

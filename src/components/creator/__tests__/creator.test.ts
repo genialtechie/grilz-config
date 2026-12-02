@@ -153,8 +153,8 @@ describe('the design', () => {
   });
   it('prices with the shop’s own rules', () => {
     const d = setRange(blankDesign(shop), 6, 6);
-    // Service fee $200 + 12 × $150 yellow 10K + $200 mold kit + $250 deep cut.
-    expect(price(shop, d).total).toBe(2450);
+    // Service fee $200 + 12 × $150 yellow 10K.
+    expect(price(shop, d).total).toBe(2000);
     expect(summary(d)).toBe('6 × 6 · 10K yellow gold · solid');
   });
   it('keeps a design through the saved-design format', () => {
@@ -187,7 +187,7 @@ describe('the design', () => {
   it('offers the lab’s builds the shop sells, with a price', () => {
     const builds = shopBuilds(shop);
     expect(builds.map((b) => b.id)).toEqual(['gold6', 'gold66', 'iced8', 'fangs', 'tone', 'open', 'oneof']);
-    expect(buildPrice(shop, builds[1])).toBe('From $2,450');
+    expect(buildPrice(shop, builds[1])).toBe('From $2,000');
     expect(builds.find((b) => b.id === 'tone')!.design.designs[7].metal).toBe('white');
   });
   it('only offers presets the shop sells every part of', () => {

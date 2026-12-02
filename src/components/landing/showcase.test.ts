@@ -11,7 +11,7 @@ describe('the front door showcase', () => {
   });
 
   it('prices each caption with the demo shop’s real prices', () => {
-    expect(builds.find((build) => build.id === 'tone')?.caption).toBe('Two-tone 6 × 6 · from $2,450');
+    expect(builds.find((build) => build.id === 'tone')?.caption).toBe('Two-tone 6 × 6 · from $2,000');
     builds.forEach((build) => expect(build.caption).toMatch(/ · from \$\d{1,3}(,\d{3})*$/));
   });
 

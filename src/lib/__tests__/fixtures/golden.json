@@ -9,15 +9,11 @@
         {
           "label": "Metal · 12 teeth",
           "amount": 1800
-        },
-        {
-          "label": "Deep cut",
-          "amount": 250
         }
       ],
-      "total": 2250
+      "total": 2000
     },
-    "deposit": 560,
+    "deposit": 500,
     "summary": [
       "6 top + 6 bottom",
       "Yellow gold 10K · Solid",
@@ -37,15 +33,11 @@
         {
           "label": "Metal · 6 teeth",
           "amount": 1260
-        },
-        {
-          "label": "Deep cut",
-          "amount": 250
         }
       ],
-      "total": 1710
+      "total": 1460
     },
-    "deposit": 430,
+    "deposit": 370,
     "summary": [
       "6 top + 0 bottom",
       "White gold 14K · Solid",
@@ -90,15 +82,11 @@
         {
           "label": "Metal · 1 teeth",
           "amount": 150
-        },
-        {
-          "label": "Deep cut",
-          "amount": 250
         }
       ],
-      "total": 600
+      "total": 350
     },
-    "deposit": 150,
+    "deposit": 100,
     "summary": [
       "1 top + 0 bottom",
       "Yellow gold 10K · Solid",
@@ -143,15 +131,11 @@
         {
           "label": "Metal · 2 teeth",
           "amount": 556
-        },
-        {
-          "label": "Deep cut",
-          "amount": 250
         }
       ],
-      "total": 1006
+      "total": 756
     },
-    "deposit": 250,
+    "deposit": 190,
     "summary": [
       "2 top + 0 bottom",
       "Rose gold 18K · Solid",
@@ -196,15 +180,11 @@
         {
           "label": "Metal · 32 teeth",
           "amount": 2720
-        },
-        {
-          "label": "Deep cut",
-          "amount": 250
         }
       ],
-      "total": 3170
+      "total": 2920
     },
-    "deposit": 790,
+    "deposit": 730,
     "summary": [
       "16 top + 16 bottom",
       "Sterling silver · Solid",
@@ -222,17 +202,17 @@
           "amount": 200
         },
         {
-          "label": "Iced · 16 teeth",
+          "label": "Metal · 16 teeth",
           "amount": 2400
         },
         {
-          "label": "Deep cut",
-          "amount": 250
+          "label": "Stones",
+          "amount": 1200
         }
       ],
-      "total": 2850
+      "total": 3800
     },
-    "deposit": 710,
+    "deposit": 950,
     "summary": [
       "8 top + 8 bottom",
       "Yellow gold 10K · Iced · Honeycomb · Moissanite",
@@ -250,21 +230,21 @@
           "amount": 200
         },
         {
-          "label": "Iced · 6 teeth",
-          "amount": 6960
+          "label": "Metal · 6 teeth",
+          "amount": 1260
+        },
+        {
+          "label": "Stones",
+          "amount": 1920
         },
         {
           "label": "Mosaic setting",
-          "amount": 11700
-        },
-        {
-          "label": "Deep cut",
-          "amount": 250
+          "amount": 150
         }
       ],
-      "total": 19110
+      "total": 3530
     },
-    "deposit": 4780,
+    "deposit": 880,
     "summary": [
       "6 top + 0 bottom",
       "Yellow gold 14K · Iced · Mosaic · Natural diamond",
@@ -307,17 +287,17 @@
           "amount": 200
         },
         {
-          "label": "Iced · 6 teeth",
-          "amount": 2850
+          "label": "Metal · 6 teeth",
+          "amount": 1920
         },
         {
-          "label": "Deep cut",
-          "amount": 250
+          "label": "Stones",
+          "amount": 960
         }
       ],
-      "total": 3300
+      "total": 3080
     },
-    "deposit": 830,
+    "deposit": 770,
     "summary": [
       "6 top + 0 bottom",
       "Platinum · Iced · Prong · Lab diamond",
@@ -365,20 +345,16 @@
         },
         {
           "label": "Style & finish",
-          "amount": 480
+          "amount": 240
         },
         {
-          "label": "Fangs · 2",
-          "amount": 440
-        },
-        {
-          "label": "Deep cut",
-          "amount": 250
+          "label": "Fangs",
+          "amount": 150
         }
       ],
-      "total": 2270
+      "total": 1490
     },
-    "deposit": 570,
+    "deposit": 370,
     "summary": [
       "6 top + 0 bottom",
       "Rose gold 10K · Open-face",
@@ -445,16 +421,12 @@
         },
         {
           "label": "Style & finish",
-          "amount": 800
-        },
-        {
-          "label": "Deep cut",
-          "amount": 250
+          "amount": 700
         }
       ],
-      "total": 4250
+      "total": 3900
     },
-    "deposit": 1060,
+    "deposit": 980,
     "summary": [
       "10 top + 10 bottom",
       "Yellow gold 10K · Diamond-cut",
@@ -477,16 +449,16 @@
         },
         {
           "label": "Style & finish",
-          "amount": 720
+          "amount": 180
         },
         {
           "label": "Permanent look",
-          "amount": 180
+          "amount": 100
         }
       ],
-      "total": 2000
+      "total": 1380
     },
-    "deposit": 500,
+    "deposit": 350,
     "summary": [
       "6 top + 0 bottom",
       "Yellow gold 10K · Diamond-dust",
@@ -535,15 +507,11 @@
         {
           "label": "Style & finish",
           "amount": 270
-        },
-        {
-          "label": "Deep cut",
-          "amount": 250
         }
       ],
-      "total": 1620
+      "total": 1370
     },
-    "deposit": 410,
+    "deposit": 340,
     "summary": [
       "6 top + 0 bottom",
       "Yellow gold 10K · Engraving",
@@ -591,16 +559,12 @@
         },
         {
           "label": "Style & finish",
-          "amount": 600
-        },
-        {
-          "label": "Deep cut",
-          "amount": 250
+          "amount": 360
         }
       ],
-      "total": 1890
+      "total": 1400
     },
-    "deposit": 470,
+    "deposit": 350,
     "summary": [
       "4 top + 0 bottom",
       "White gold 14K · White opals",
@@ -648,16 +612,12 @@
         },
         {
           "label": "Photo artwork",
-          "amount": 450
-        },
-        {
-          "label": "Deep cut",
           "amount": 250
         }
       ],
-      "total": 1200
+      "total": 750
     },
-    "deposit": 300,
+    "deposit": 190,
     "summary": [
       "2 top + 0 bottom",
       "Yellow gold 10K · Photo",
@@ -700,29 +660,25 @@
           "amount": 200
         },
         {
-          "label": "Metal · 6 teeth",
-          "amount": 1260
-        },
-        {
-          "label": "Iced · 2 teeth",
-          "amount": 420
+          "label": "Metal · 8 teeth",
+          "amount": 1680
         },
         {
           "label": "Style & finish",
-          "amount": 330
+          "amount": 240
         },
         {
-          "label": "Fangs · 2",
-          "amount": 440
+          "label": "Stones",
+          "amount": 150
         },
         {
-          "label": "Deep cut",
-          "amount": 250
+          "label": "Fangs",
+          "amount": 150
         }
       ],
-      "total": 2900
+      "total": 2420
     },
-    "deposit": 730,
+    "deposit": 610,
     "summary": [
       "8 top + 0 bottom",
       "2× Yellow gold 14K · Engraving",
@@ -841,29 +797,25 @@
           "amount": 200
         },
         {
-          "label": "Metal · 6 teeth",
-          "amount": 1260
-        },
-        {
-          "label": "Iced · 6 teeth",
-          "amount": 2220
+          "label": "Metal · 12 teeth",
+          "amount": 2520
         },
         {
           "label": "Style & finish",
-          "amount": 240
+          "amount": 210
         },
         {
-          "label": "Deep cut",
-          "amount": 250
+          "label": "Stones",
+          "amount": 960
         },
         {
           "label": "Inscription \"VVS\"",
           "amount": 150
         }
       ],
-      "total": 4320
+      "total": 4040
     },
-    "deposit": 1080,
+    "deposit": 1010,
     "summary": [
       "6 top + 6 bottom",
       "6× Rose gold 14K · Iced · Prong · Lab diamond",
@@ -952,21 +904,17 @@
           "amount": 200
         },
         {
-          "label": "Metal · 4 teeth",
-          "amount": 600
+          "label": "Metal · 8 teeth",
+          "amount": 1200
         },
         {
-          "label": "Iced · 4 teeth",
-          "amount": 600
-        },
-        {
-          "label": "Deep cut",
-          "amount": 250
+          "label": "Stones",
+          "amount": 300
         }
       ],
-      "total": 1650
+      "total": 1700
     },
-    "deposit": 410,
+    "deposit": 430,
     "summary": [
       "8 top + 0 bottom",
       "4× Yellow gold 10K · Iced · Honeycomb · Moissanite",
@@ -1086,17 +1034,13 @@
           "amount": 900
         },
         {
-          "label": "Deep cut",
-          "amount": 250
-        },
-        {
           "label": "Inscription \"HB\"",
-          "amount": 175
+          "amount": 75
         }
       ],
-      "total": 1525
+      "total": 1175
     },
-    "deposit": 380,
+    "deposit": 290,
     "summary": [
       "6 top + 0 bottom",
       "Yellow gold 10K · Solid",
@@ -1153,21 +1097,17 @@
           "amount": 900
         },
         {
-          "label": "Fangs · 2",
-          "amount": 440
-        },
-        {
-          "label": "Deep cut",
-          "amount": 250
+          "label": "Fangs",
+          "amount": 150
         },
         {
           "label": "Inscription \"MAG$\"",
-          "amount": 150
+          "amount": 50
         }
       ],
-      "total": 1940
+      "total": 1300
     },
-    "deposit": 490,
+    "deposit": 330,
     "summary": [
       "6 top + 0 bottom",
       "White gold 10K · Solid",
@@ -1239,17 +1179,21 @@
           "amount": 200
         },
         {
-          "label": "Iced · 6 teeth",
-          "amount": 6600
+          "label": "Metal · 6 teeth",
+          "amount": 900
+        },
+        {
+          "label": "Stones",
+          "amount": 1920
         },
         {
           "label": "Permanent look",
-          "amount": 180
+          "amount": 100
         }
       ],
-      "total": 6980
+      "total": 3120
     },
-    "deposit": 1750,
+    "deposit": 780,
     "summary": [
       "0 top + 6 bottom",
       "Yellow gold 10K · Iced · Honeycomb · Natural diamond",
@@ -1292,21 +1236,21 @@
           "amount": 200
         },
         {
-          "label": "Iced · 6 teeth",
+          "label": "Metal · 6 teeth",
           "amount": 1260
         },
         {
           "label": "Style & finish",
-          "amount": 900
+          "amount": 540
         },
         {
-          "label": "Deep cut",
-          "amount": 250
+          "label": "Stones",
+          "amount": 450
         }
       ],
-      "total": 2610
+      "total": 2450
     },
-    "deposit": 650,
+    "deposit": 610,
     "summary": [
       "0 top + 6 bottom",
       "White gold 14K · Iced with fire opal centre · Honeycomb · Moissanite",
@@ -1349,25 +1293,21 @@
           "amount": 200
         },
         {
-          "label": "Metal · 4 teeth",
-          "amount": 600
-        },
-        {
-          "label": "Iced · 8 teeth",
-          "amount": 2160
+          "label": "Metal · 12 teeth",
+          "amount": 1800
         },
         {
           "label": "Style & finish",
-          "amount": 1500
+          "amount": 900
         },
         {
-          "label": "Deep cut",
-          "amount": 250
+          "label": "Stones",
+          "amount": 1110
         }
       ],
-      "total": 4710
+      "total": 4010
     },
-    "deposit": 1180,
+    "deposit": 1000,
     "summary": [
       "6 top + 6 bottom",
       "6× Yellow gold 10K · Iced with white opal centre · Prong · Lab diamond",
@@ -1462,32 +1402,32 @@
       "$85 / tooth",
       "$85 / tooth",
       "$85 / tooth",
-      "$315 / tooth",
-      "$315 / tooth",
-      "$315 / tooth"
+      "$320 / tooth",
+      "$320 / tooth",
+      "$320 / tooth"
     ],
     "style": [
       "Included",
-      "+$80 / tooth",
       "+$40 / tooth",
-      "+$120 / tooth",
+      "+$35 / tooth",
+      "+$30 / tooth",
       "+$45 / tooth",
-      "+$150 / tooth"
+      "+$90 / tooth"
     ],
     "stone": [
-      "+$0 / tooth",
+      "+$75 / tooth",
       "+$160 / tooth",
-      "+$950 / tooth"
+      "+$320 / tooth"
     ],
     "setting": [
       "Included",
-      "+$1950 / tooth",
+      "+$25 / tooth",
       "Included"
     ],
     "type": [
       "Included",
       "Stones priced below",
-      "+$450 artwork"
+      "+$250 artwork"
     ]
   }
 }

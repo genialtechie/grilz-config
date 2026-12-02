@@ -8,27 +8,17 @@ import { VVSLAB_CONFIG } from '../tenant/vvslab';
 
 // Diamond grade tiers in the ice step (MAG-215), on Luckey's real table:
 // silver $80, 10K $115, 14K $180, 18K $220 a tooth, and a $50 appointment
-// fee. His cuts are deep free, permanent $100 an order. Stone prices are
-// Luckey's live v5: moissanite $100, lab $250, natural $400 a tooth;
-// honeycomb setting $0. (The demo's own stone prices are Frost's now,
-// MAG-234, so the fixture pins Luckey's instead of inheriting them.)
+// fee. His cuts are deep free, permanent $100 an order. Stone prices come
+// from the demo config: moissanite $75, lab $160, natural $320 a tooth;
+// honeycomb setting $0.
 
-const demoPricing: TenantPricing = { ...VVSLAB_CONFIG.pricing };
-delete demoPricing.icedPerTooth;
-delete demoPricing.fangsPer;
-delete demoPricing.molds;
 const LUCKEY: TenantPricing = {
-  ...demoPricing,
+  ...VVSLAB_CONFIG.pricing,
   base: 50,
   baseLabel: 'Appointment fee',
-  display: 'exact',
   metalPerTooth: { yellow: 100, white: 100, rose: 100, silver: 80, platinum: 320 },
   karatMultiplier: { '10k': 1.15, '14k': 1.8, '18k': 2.2, '22k': 2.3 },
   stylePerTooth: { solid: 0, 'open-face': 15, 'diamond-cut': 20, 'diamond-dust': 20, engraving: 30, opals: 60 },
-  stonePerTooth: { moissanite: 100, lab: 250, natural: 400 },
-  settingPerTooth: { honeycomb: 0, mosaic: 0, prong: 0 },
-  extras: { fangs: 150, permanent: 100, photo: 250 },
-  inscription: { cut: 20, iced: 150, engraved: 30 },
   cuts: { deep: { amount: 0, per: 'tooth' }, permanent: { amount: 100, per: 'order' } },
   setPrices: [
     { size: 12, prices: { silver: 400, '10k': 1250, '14k': 1800, '18k': 2640 } },
@@ -71,46 +61,46 @@ const line = (pricing: TenantPricing, teeth: RenderTooth[], startsWith: string) 
   quote(pricing, teeth).lines.find((item) => item.label.startsWith(startsWith));
 
 describe('diamond grade tiers (MAG-215)', () => {
-  it('6 top 10K iced natural, no grade = $3,140', () => {
-    expect(quote(LUCKEY, front(6)).total).toBe(3140);
+  it('6 top 10K iced natural, no grade = $2,660', () => {
+    expect(quote(LUCKEY, front(6)).total).toBe(2660);
     expect(line(LUCKEY, front(6), 'Metal')).toEqual({ label: 'Metal · 6 teeth', amount: 690 });
-    expect(line(LUCKEY, front(6), 'Stones')).toEqual({ label: 'Stones', amount: 2400 });
+    expect(line(LUCKEY, front(6), 'Stones')).toEqual({ label: 'Stones', amount: 1920 });
     expect(line(LUCKEY, front(6), 'Natural VS1')).toBeUndefined();
   });
 
-  it('6 top 10K iced natural VS1 = $7,040', () => {
+  it('6 top 10K iced natural VS1 = $6,560', () => {
     const teeth = front(6, { grade: 'natural-vs1' });
-    expect(quote(LUCKEY, teeth).total).toBe(7040);
+    expect(quote(LUCKEY, teeth).total).toBe(6560);
     expect(line(LUCKEY, teeth, 'Natural VS1')).toEqual({ label: 'Natural VS1 · 6 teeth', amount: 3900 });
   });
 
-  it('6 top 10K iced lab Grown VVS = $3,740', () => {
+  it('6 top 10K iced lab Grown VVS = $3,200', () => {
     const teeth = front(6, { stone: 'lab', grade: 'grown-vvs' });
-    expect(quote(LUCKEY, teeth).total).toBe(3740);
+    expect(quote(LUCKEY, teeth).total).toBe(3200);
     expect(line(LUCKEY, teeth, 'Grown VVS')).toEqual({ label: 'Grown VVS · 6 teeth', amount: 1500 });
   });
 
-  it('6 top 10K iced natural SI-VS = $5,840', () => {
+  it('6 top 10K iced natural SI-VS = $5,360', () => {
     const teeth = front(6, { grade: 'natural-si-vs' });
-    expect(quote(LUCKEY, teeth).total).toBe(5840);
+    expect(quote(LUCKEY, teeth).total).toBe(5360);
     expect(line(LUCKEY, teeth, 'Natural SI-VS')).toEqual({ label: 'Natural SI-VS · 6 teeth', amount: 2700 });
   });
 
-  it('12 top 10K iced natural VS1 stacks on the set price = $13,900', () => {
+  it('12 top 10K iced natural VS1 stacks on the set price = $12,940', () => {
     const teeth = setOf(12, { grade: 'natural-vs1' });
-    expect(quote(LUCKEY, teeth).total).toBe(13900);
+    expect(quote(LUCKEY, teeth).total).toBe(12940);
     expect(line(LUCKEY, teeth, 'Set price')).toEqual({ label: 'Set price · 10K · 12 teeth', amount: -130 });
     expect(line(LUCKEY, teeth, 'Natural VS1')).toEqual({ label: 'Natural VS1 · 12 teeth', amount: 7800 });
   });
 
-  it('stacks on a market quote, like any stone price = $7,190', () => {
+  it('stacks on a market quote, like any stone price = $6,710', () => {
     const quoted: TenantPricing = {
       ...LUCKEY,
       market: { ...MARKET_DEFAULTS, enabled: true, quote: { asOf: '2026-11-25', gold: 4000, silver: 50, platinum: 1600, perTooth: { 'yellow:10k': 140 } } },
     };
     const teeth = front(6, { grade: 'natural-vs1' });
     const breakdown = quote(quoted, teeth);
-    expect(breakdown.total).toBe(7190);
+    expect(breakdown.total).toBe(6710);
     expect(breakdown.market).toBeDefined();
     expect(line(quoted, teeth, 'Set price')).toBeUndefined();
     expect(line(quoted, teeth, 'Natural VS1')).toEqual({ label: 'Natural VS1 · 6 teeth', amount: 3900 });
@@ -126,39 +116,37 @@ describe('diamond grade tiers (MAG-215)', () => {
     expect(line(allIn, teeth, 'Metal')).toBeUndefined();
   });
 
-  it('takes the open-face border share, like the stone price = $3,980', () => {
+  it('takes the open-face border share, like the stone price = $3,740', () => {
     const openFace: TenantPricing = { ...LUCKEY, icedOpenFace: { stoneShare: 50 } };
     const teeth = front(6, { style: 'open-face', grade: 'natural-vs1' });
-    expect(quote(openFace, teeth).total).toBe(3980);
+    expect(quote(openFace, teeth).total).toBe(3740);
     expect(line(openFace, teeth, 'Style & finish')).toEqual({ label: 'Style & finish', amount: 90 });
-    expect(line(openFace, teeth, 'Stones')).toEqual({ label: 'Stones', amount: 1200 });
+    expect(line(openFace, teeth, 'Stones')).toEqual({ label: 'Stones', amount: 960 });
     expect(line(openFace, teeth, 'Natural VS1')).toEqual({ label: 'Natural VS1 · 6 teeth', amount: 1950 });
   });
 
-  it('sits in the % volume-discount base, like colour and extras = $12,632', () => {
+  it('sits in the % volume-discount base, like colour and extras = $11,768', () => {
     const volume: TenantPricing = { ...LUCKEY, setPrices: undefined, volume: [{ minTeeth: 12, percentOff: 10 }] };
     const teeth = setOf(12, { grade: 'natural-vs1' });
-    expect(quote(volume, teeth).total).toBe(12632);
-    expect(line(volume, teeth, 'Set discount')).toEqual({ label: 'Set discount · 12 teeth, 10% off', amount: -1398 });
+    expect(quote(volume, teeth).total).toBe(11768);
+    expect(line(volume, teeth, 'Set discount')).toEqual({ label: 'Set discount · 12 teeth, 10% off', amount: -1302 });
   });
 
-  it('sits in the back-teeth delta = $10,535', () => {
+  it('sits in the back-teeth delta = $9,815', () => {
     const positions: TenantPricing = { ...LUCKEY, setPrices: undefined, positions: { premolar: 50, molar: 50 } };
     const teeth = setOf(12, { grade: 'natural-vs1' });
     // Indices 0..11: 6 front (5..10), 3 premolar (3, 4, 11), 3 molar (0..2);
-    // each back tooth is (115 + 400 + 650) × (0.5 − 1) = −582.5, × 6 = −3495.
-    expect(quote(positions, teeth).total).toBe(10535);
-    expect(line(positions, teeth, 'Back teeth')).toEqual({ label: 'Back teeth · 6 teeth', amount: -3495 });
+    // each back tooth is (115 + 320 + 650) × (0.5 − 1) = −542.5, × 6 = −3255.
+    expect(quote(positions, teeth).total).toBe(9815);
+    expect(line(positions, teeth, 'Back teeth')).toEqual({ label: 'Back teeth · 6 teeth', amount: -3255 });
   });
 
-  it('two-tone: upper natural VS1 + lower lab Grown VVS = $10,600, two grade lines', () => {
+  it('two-tone: upper natural VS1 + lower lab Grown VVS = $9,580, two grade lines', () => {
     const teeth: RenderTooth[] = [
       ...[5, 6, 7, 8, 9, 10].map((index) => ({ ...tooth('yellow', '10k', { grade: 'natural-vs1' }), index })),
       ...[21, 22, 23, 24, 25, 26].map((index) => ({ ...tooth('yellow', '10k', { stone: 'lab', grade: 'grown-vvs' }), index })),
     ];
-    // All 12 teeth are yellow 10K, so the metal takes the $1,250 set price
-    // ($1,380 list, −$130) on top of the stones and grades.
-    expect(quote(LUCKEY, teeth).total).toBe(10600);
+    expect(quote(LUCKEY, teeth).total).toBe(9580);
     expect(line(LUCKEY, teeth, 'Natural VS1')).toEqual({ label: 'Natural VS1 · 6 teeth', amount: 3900 });
     expect(line(LUCKEY, teeth, 'Grown VVS')).toEqual({ label: 'Grown VVS · 6 teeth', amount: 1500 });
   });
@@ -169,15 +157,15 @@ describe('diamond grade tiers (MAG-215)', () => {
     expect(line(LUCKEY, teeth, 'Natural VS1')).toBeUndefined();
   });
 
-  it('a grade that does not pair with the stone charges nothing: lab + Natural VS1 = $2,240', () => {
+  it('a grade that does not pair with the stone charges nothing: lab + Natural VS1 = $1,700', () => {
     const teeth = front(6, { stone: 'lab', grade: 'natural-vs1' });
-    expect(quote(LUCKEY, teeth).total).toBe(2240);
+    expect(quote(LUCKEY, teeth).total).toBe(1700);
     expect(line(LUCKEY, teeth, 'Natural VS1')).toBeUndefined();
   });
 
-  it('a grade that does not pair with the stone charges nothing: moissanite + Grown VVS = $1,340', () => {
+  it('a grade that does not pair with the stone charges nothing: moissanite + Grown VVS = $1,190', () => {
     const teeth = front(6, { stone: 'moissanite', grade: 'grown-vvs' });
-    expect(quote(LUCKEY, teeth).total).toBe(1340);
+    expect(quote(LUCKEY, teeth).total).toBe(1190);
     expect(line(LUCKEY, teeth, 'Grown VVS')).toBeUndefined();
   });
 

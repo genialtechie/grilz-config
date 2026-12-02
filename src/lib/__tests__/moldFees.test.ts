@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { priceBreakdown } from '../pricing';
 import { DEFAULT_SET, parseRenderSpec, summarizeDesign, type ToothDesign } from '../renderSpec';
 import { defaultSet } from '../tenant/catalog';
-import { parseTenantConfig, type TenantPricing } from '../tenant/schema';
+import { parseTenantConfig } from '../tenant/schema';
 import { VVSLAB_CONFIG } from '../tenant/vvslab';
 
 const tooth: ToothDesign = { metal: 'yellow', karat: '10k', type: 'plain', style: 'solid', setting: 'honeycomb', stone: 'moissanite' };
@@ -15,11 +15,8 @@ describe('fit (mould) fees', () => {
     const store = priceBreakdown(pricing, teeth, { ...DEFAULT_SET, mold: 'store' });
     expect(kit.lines.find((line) => line.label === 'Mold kit by mail')?.amount).toBe(30);
     expect(kit.total - store.total).toBe(30);
-    // No fees set: totals are as before. (The demo itself now sets mold fees,
-    // MAG-234, so this uses the demo pricing with the mold table removed.)
-    const noFeePricing: TenantPricing = { ...VVSLAB_CONFIG.pricing };
-    delete noFeePricing.molds;
-    expect(priceBreakdown(noFeePricing, teeth, { ...DEFAULT_SET, mold: 'kit' }).total).toBe(priceBreakdown(noFeePricing, teeth, DEFAULT_SET).total);
+    // No fees set: totals are as before.
+    expect(priceBreakdown(VVSLAB_CONFIG.pricing, teeth, { ...DEFAULT_SET, mold: 'kit' }).total).toBe(priceBreakdown(VVSLAB_CONFIG.pricing, teeth, DEFAULT_SET).total);
     expect(parseTenantConfig({ ...VVSLAB_CONFIG, pricing }).ok).toBe(true);
   });
 

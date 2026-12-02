@@ -56,8 +56,7 @@ const LUCKEY_CONFIG: TenantConfig = {
     grades: ['grown-vvs', 'natural-si-vs', 'natural-vs1'],
     pvd: true,
   },
-  // Live v5 pricing, verbatim — NOT inherited from VVSLAB_CONFIG (which now
-  // carries Frost's prices, MAG-234): live Luckey has no icedPerTooth table,
+  // Live v5 pricing, verbatim — NOT inherited from VVSLAB_CONFIG: live Luckey has no icedPerTooth table,
   // no fangsPer, no mold prices and no set-price-free display; its inscription
   // is {cut 20, iced 150, engraved 30} and its mosaic setting is $0.
   // Three items below are additions, not live v5: `cuts` (live has no
@@ -382,33 +381,30 @@ describe('builder parity (MAG-210 merge)', () => {
   });
 
   it('demo iced teeth with a Natural VS1 grade price the same on both builders', () => {
-    // 6 × ($1,160 all-in natural 14K + $650 VS1) + $200 fee + $200 mold kit + $250 deep cut.
-    // (Demo prices are Frost's now, MAG-234 — the old $7,280 used $320 natural stones.)
-    checkParity(demo, spec(topSix('yellow', '14k', { type: 'iced', stone: 'natural', grade: 'natural-vs1' })), 11510);
+    // 6 × ($210 metal at 14K + $320 natural stones + $650 VS1 grade) + $200 fee.
+    checkParity(demo, spec(topSix('yellow', '14k', { type: 'iced', stone: 'natural', grade: 'natural-vs1' })), 7280);
   });
   it('demo PVD coat is free and survives the round trip on both builders', () => {
-    // 6 × $150 metal + $200 fee + $200 mold kit + $250 deep cut.
+    // 6 × $150 metal + $200 fee.
     const s = spec(topSix('yellow', '10k', { pvd: 'pink' }));
-    checkParity(demo, s, 1550);
+    checkParity(demo, s, 1100);
     expect(toSpec(fromSpec(demo, s))!.teeth[0].pvd).toBe('pink');
   });
   it('demo charms are quoted, not charged, on both builders', () => {
-    // 6 × $150 metal + $200 fee + $200 mold kit + $250 deep cut.
+    // 6 × $150 metal + $200 fee.
     const s = spec(topSix('yellow', '10k'), { charms: [{ id: 'crest', tooth: 7 }] });
-    checkParity(demo, s, 1550);
+    checkParity(demo, s, 1100);
     expect(newPath(demo, s).quoted).toEqual(['Crest charm']);
     expect(oldPath(demo, s).quoted).toEqual(['Crest charm']);
   });
   it('demo fangs price the same on both builders', () => {
-    // 6 × $150 metal + $200 fee + $200 mold kit + $250 deep cut + 2 × $220 per
-    // fang (MAG-234: Frost prices fangs per fang; the old $1,250 was a $150
-    // flat set price and no cut/mold charges).
-    checkParity(demo, spec(topSix('yellow', '10k'), { fangs: true }), 1990);
+    // 6 × $150 metal + $200 fee + $150 fangs (the sample price is a flat charge).
+    checkParity(demo, spec(topSix('yellow', '10k'), { fangs: true }), 1250);
   });
   it('demo letters price the same on both builders', () => {
-    // 6 × $150 metal + 2 × $150 engraved letters + $200 fee + $200 mold kit + $250 deep cut.
+    // 6 × $150 metal + 2 × $50 engraved letters + $200 fee.
     const s = spec(topSix('yellow', '10k'), { inscriptions: [{ text: 'HB', style: 'engraved', font: 'block', enamel: null, teeth: [7, 8] }] });
-    checkParity(demo, s, 1850);
+    checkParity(demo, s, 1200);
   });
 
   it('a below-base style prices as an open discount on both builders (MAG-219)', () => {
@@ -420,8 +416,8 @@ describe('builder parity (MAG-210 merge)', () => {
     };
     expect(parseTenantConfig(belowBase).ok).toBe(true);
     expect(priceHints(belowBase.pricing).style('open-face')).toBe('-$60 / tooth');
-    // 6 × $150 metal + 6 × (−$60) open-face + $200 fee + $200 mold kit + $250 deep cut.
-    checkParity(buildTenant('vvslab', belowBase, true), spec(topSix('yellow', '10k', { style: 'open-face' })), 1190);
+    // 6 × $150 metal + 6 × (−$60) open-face + $200 fee.
+    checkParity(buildTenant('vvslab', belowBase, true), spec(topSix('yellow', '10k', { style: 'open-face' })), 740);
   });
 
   it('a seeded roll in budget prices the same as the rolled set (MAG-217)', () => {

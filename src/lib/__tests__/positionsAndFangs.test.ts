@@ -7,10 +7,7 @@ import { VVSLAB_CONFIG } from '../tenant/vvslab';
 
 const tooth: ToothDesign = { metal: 'yellow', karat: '10k', type: 'plain', style: 'solid', setting: 'honeycomb', stone: 'moissanite' };
 const at = (...indices: number[]): RenderTooth[] => indices.map((index) => ({ ...tooth, index }));
-// MAG-234: the demo now charges fangs per fang, so the "per set by default"
-// fixture strips fangsPer back out; the per-fang test below sets it explicitly.
 const base: TenantPricing = { ...VVSLAB_CONFIG.pricing, minimumOrder: 0, extras: { ...VVSLAB_CONFIG.pricing.extras, fangs: 40 } };
-delete base.fangsPer;
 const line = (pricing: TenantPricing, teeth: RenderTooth[], label: string, fangs = false) =>
   priceBreakdown(pricing, teeth, { ...DEFAULT_SET, fangs }).lines.find((item) => item.label.startsWith(label))?.amount;
 
@@ -68,10 +65,7 @@ describe('shop settings', () => {
     const pricing = { ...VVSLAB_CONFIG.pricing, fangsPer: 'fang' as const, positions: { premolar: 110, molar: 130 } };
     expect(parseTenantConfig({ ...VVSLAB_CONFIG, pricing }).ok).toBe(true);
     expect(parseTenantConfig({ ...VVSLAB_CONFIG, pricing: { ...pricing, positions: { premolar: 10, molar: 130 } } }).ok).toBe(false);
-    // The demo already charges per fang (MAG-234), so the "before" side is
-    // the demo with fangsPer removed — otherwise there is no change to list.
-    const before = { ...VVSLAB_CONFIG, pricing: { ...VVSLAB_CONFIG.pricing, fangsPer: undefined } };
-    const changes = JSON.stringify(describeChanges(before, { ...VVSLAB_CONFIG, pricing }));
+    const changes = JSON.stringify(describeChanges(VVSLAB_CONFIG, { ...VVSLAB_CONFIG, pricing }));
     expect(changes).toContain('Fangs charged per fang');
     expect(changes).toContain('Molars: 100% → 130% of a front tooth');
   });

@@ -28,7 +28,7 @@ export type ShowcaseBuild = { id: string; caption: string; design: DesignSnapsho
 
 const money = (value: number) => `$${value.toLocaleString('en-US')}`;
 
-/** The builds this shop sells, each with its design and its caption ("Two-tone 6 × 6 · from $2,450"). */
+/** The builds this shop sells, each with its design and its caption ("Two-tone 6 × 6 · from $2,000"). */
 export function showcaseBuilds(shop: Tenant): ShowcaseBuild[] {
   return SHOWCASE.flatMap((look) => {
     const design = lookDesign(look, shop);

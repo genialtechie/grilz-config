@@ -46,9 +46,7 @@ describe('quick pricing', () => {
   });
 
   it('reads the answers back from a shop’s prices', () => {
-    // Moissanite is $0 on the demo now (MAG-234), so the iced answer reads
-    // $150 — the gold price with no stone on top.
-    expect(quickAnswers(start)).toEqual({ gold: 150, iced: 150, fee: { kind: 'service', amount: 200 } });
+    expect(quickAnswers(start)).toEqual({ gold: 150, iced: 225, fee: { kind: 'service', amount: 200 } });
     const pricing = quickPricing(start, { gold: 100, iced: 175, fee: { kind: 'minimum', amount: 400 } });
     expect(quickAnswers(pricing)).toEqual({ gold: 100, iced: 175, fee: { kind: 'minimum', amount: 400 } });
   });
@@ -68,15 +66,8 @@ describe('quick pricing', () => {
     expect(totals(after)).toMatchObject({ gold10k: 720, gold14k: 1080, icedLab: 1920 });
   });
 
-  it('prices that follow the ratios round-trip', () => {
-    // The demo's own prices do NOT round-trip (MAG-234): Frost prices
-    // moissanite at $0 but lab at $160 and natural at $950, so the iced
-    // answer reads $150 and re-deriving from it zeroes lab and natural —
-    // never run quickPricing over the demo expecting its prices back.
-    expect(quickPricing(start, quickAnswers(start)).stonePerTooth).toEqual({ moissanite: 0, lab: 0, natural: 0 });
-    // The round trip is pinned on a shop whose prices do follow them.
-    const ratioStart = { ...start, stonePerTooth: { moissanite: 75, lab: 160, natural: 325 } };
-    const derived = quickPricing(ratioStart, quickAnswers(ratioStart));
-    expect(totals(derived)).toEqual(totals(ratioStart));
+  it('the starting prices follow the same ratios', () => {
+    const derived = quickPricing(start, quickAnswers(start));
+    expect(totals(derived)).toEqual(totals(start));
   });
 });

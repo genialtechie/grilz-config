@@ -9,14 +9,8 @@ import { VVSLAB_CONFIG } from '../tenant/vvslab';
 // "4 more 14K teeth → −$50/tooth". Luckey's real table: silver $80, 10K
 // $115, 14K $180, 18K $220 a tooth, and a $50 appointment fee.
 
-// MAG-234: the demo now prices deep cuts at $250/order, which would ride
-// along in every DEFAULT_SET total below. The fixtures strip the cuts table
-// back out — these tests pin set-price hints, not the fit charge.
-const demoPricing: TenantPricing = { ...VVSLAB_CONFIG.pricing };
-delete demoPricing.cuts;
-
 const LUCKEY: TenantPricing = {
-  ...demoPricing,
+  ...VVSLAB_CONFIG.pricing,
   base: 50,
   baseLabel: 'Appointment fee',
   metalPerTooth: { yellow: 100, white: 100, rose: 100, silver: 80, platinum: 320 },
@@ -34,7 +28,7 @@ const LUCKEY: TenantPricing = {
 // what the tooth actually costs. The 10K ladder is $1,900 at 12 teeth,
 // $2,400 at 16.
 const MIXED_QUOTE: TenantPricing = {
-  ...demoPricing,
+  ...VVSLAB_CONFIG.pricing,
   base: 25,
   metalPerTooth: { yellow: 200, white: 180, rose: 180, silver: 80, platinum: 320 },
   karatMultiplier: { '10k': 1, '14k': 1, '18k': 1, '22k': 1 },
@@ -52,7 +46,7 @@ const MIXED_QUOTE: TenantPricing = {
 // Reviewer probe P9 (MAG-216 re-review N1): white 10K lists at $240 a
 // tooth, yellow at $180 — same karat, same ladder as MIXED_QUOTE, no quote.
 const MIXED_COLOUR: TenantPricing = {
-  ...demoPricing,
+  ...VVSLAB_CONFIG.pricing,
   base: 0,
   metalPerTooth: { yellow: 180, white: 240, rose: 180, silver: 80, platinum: 320 },
   karatMultiplier: { '10k': 1, '14k': 1, '18k': 1, '22k': 1 },
@@ -65,7 +59,7 @@ const MIXED_COLOUR: TenantPricing = {
 // The $20 total-saving gate: a $100-a-tooth metal, 12 teeth at $1,140
 // ($95 a tooth), 16 at $1,456 ($91 a tooth).
 const GATE: TenantPricing = {
-  ...demoPricing,
+  ...VVSLAB_CONFIG.pricing,
   base: 0,
   metalPerTooth: { yellow: 100, white: 100, rose: 100, silver: 80, platinum: 320 },
   karatMultiplier: { '10k': 1, '14k': 1, '18k': 1, '22k': 1 },
@@ -78,7 +72,7 @@ const GATE: TenantPricing = {
 // Trax's own ladder, from the teardown's price book: 14K $400 a tooth, and
 // the 12-tooth set at $4,200 — $350 a tooth, $50 less per tooth.
 const TRAX: TenantPricing = {
-  ...demoPricing,
+  ...VVSLAB_CONFIG.pricing,
   base: 0,
   metalPerTooth: { yellow: 400, white: 400, rose: 400, silver: 110, platinum: 3000 },
   karatMultiplier: { '10k': 1, '14k': 1, '18k': 1, '22k': 1 },

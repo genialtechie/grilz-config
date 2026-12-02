@@ -12,17 +12,7 @@ const iced: ToothDesign = { metal: 'yellow', karat: '10k', type: 'iced', style: 
 const icedOpal: ToothDesign = { ...iced, style: 'opals', opal: 'fire' };
 const sixTop = (design: ToothDesign): RenderTooth[] => [5, 6, 7, 8, 9, 10].map((index) => ({ ...design, index }));
 // The teeth alone: no service fee, minimum, set discount or back-teeth pricing.
-// MAG-234: the demo now carries Frost's iced table, cut prices and opals at
-// $150 with moissanite stones at $0 — all three would hollow these tests
-// out (an all-in table replaces the metal+stones split; $0 stones leave no
-// share to take). The fixture strips the table/cuts/molds and pins the old
-// demo opals ($90) and moissanite ($75) the numbers below are written on.
 const bare: TenantPricing = { ...VVSLAB_CONFIG.pricing, base: 0, minimumOrder: 0, volume: undefined, positions: undefined };
-delete bare.cuts;
-delete bare.molds;
-delete bare.icedPerTooth;
-bare.stylePerTooth = { ...bare.stylePerTooth, opals: 90 };
-bare.stonePerTooth = { ...bare.stonePerTooth, moissanite: 75 };
 const lines = (pricing: TenantPricing, teeth: RenderTooth[]) => Object.fromEntries(priceBreakdown(pricing, teeth, DEFAULT_SET).lines.map((line) => [line.label, line.amount]));
 
 describe('iced opal pricing', () => {
@@ -72,7 +62,7 @@ describe('iced opal pricing', () => {
     const config = parsed.config;
     expect(config.pricing.icedOpal).toEqual({ stoneShare: 50, perTooth: 120 });
     expect(parseTenantConfig({ ...VVSLAB_CONFIG, pricing: { ...VVSLAB_CONFIG.pricing, icedOpal: { stoneShare: 150 } } }).ok).toBe(false);
-    expect(describeChanges(VVSLAB_CONFIG, config).map((change) => change.text)).toContain('Iced opal: 100% of stones + $150 → 50% of stones + $120');
+    expect(describeChanges(VVSLAB_CONFIG, config).map((change) => change.text)).toContain('Iced opal: 100% of stones + $90 → 50% of stones + $120');
   });
 });
 
