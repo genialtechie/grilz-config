@@ -3,6 +3,7 @@ import { loadable } from './lib/loadable';
 import { Route, Routes } from 'react-router-dom';
 import { CreatorShell } from './components/creator/CreatorShell';
 import LandingPage from './components/landing/LandingPage';
+import { OwnSiteTenant } from './lib/tenant/ownSite';
 import './App.css';
 
 // The builder routes swap in the moment their code arrives (see loadable); the rest are plain lazy routes.
@@ -41,13 +42,19 @@ function App() {
           customDomainShop ? (
             <ShopPage slug={customDomainShop} fallback={<CreatorShell />} />
           ) : (
-            <LandingPage />
+            <OwnSiteTenant>
+              <LandingPage />
+            </OwnSiteTenant>
           )
         }
       />
       <Route
         path="/configurator"
-        element={<CreatorApp fallback={<CreatorShell />} />}
+        element={
+          <OwnSiteTenant>
+            <CreatorApp fallback={<CreatorShell />} />
+          </OwnSiteTenant>
+        }
       />
       <Route
         path="/b/:slug/*"

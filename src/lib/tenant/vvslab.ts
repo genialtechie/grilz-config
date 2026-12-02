@@ -42,3 +42,31 @@ export const VVSLAB_CONFIG: TenantConfig = {
   // passed parity, not before. Existing shops default to v1 in the schema.
   builderVersion: 'v2',
 };
+
+/**
+ * VVS Lab's own-site prices (MAG-234, Dec 2): the most expensive live shop, so the
+ * demo never undercuts a jeweler. Monty (loafboymonty, v2) had the highest total
+ * across six standard builds (6 top 10K, 6x6 10K, 6 top 14K, 8 iced 10K, 6 silver,
+ * 6 silver iced) among the real live shops. Used wherever the own site is served:
+ * the landing page and /configurator (the app's default tenant, no fetch), the
+ * server's bundled fallback, and the published database config (/b/vvslab) carries
+ * the same prices.
+ * VVSLAB_CONFIG.pricing stays the sample prices: new shops start from them and
+ * the pricing tests are worked out on them.
+ */
+export const OWN_SITE_PRICING: TenantConfig['pricing'] = {
+  currency: 'USD',
+  display: 'exact',
+  base: 200,
+  metalPerTooth: { yellow: 200, white: 200, rose: 200, silver: 115, platinum: 420 },
+  karatMultiplier: { '10k': 1, '14k': 1.4, '18k': 1.85, '22k': 2.3 },
+  stylePerTooth: { solid: 0, 'open-face': 55, 'diamond-cut': 50, 'diamond-dust': 50, engraving: 60, opals: 120 },
+  stonePerTooth: { moissanite: 75, lab: 160, natural: 325 },
+  settingPerTooth: { honeycomb: 0, mosaic: 25, prong: 0 },
+  extras: { fangs: 200, permanent: 100, photo: 250 },
+  inscription: { cut: 75, iced: 150, engraved: 50 },
+  minimumOrder: 0,
+};
+
+/** The demo as VVS Lab's own site serves it: the demo config with the own-site prices. */
+export const OWN_SITE_CONFIG: TenantConfig = { ...VVSLAB_CONFIG, pricing: OWN_SITE_PRICING };
