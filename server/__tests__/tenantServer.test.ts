@@ -29,11 +29,36 @@ const lookups = (fetch: ReturnType<typeof vi.fn>) => fetch.mock.calls.filter(([u
 afterEach(() => vi.unstubAllGlobals());
 
 describe('tenant lookup', () => {
-  it('serves tenant zero without touching the database', async () => {
+  it('serves the bundled demo without a database', async () => {
     const fetch = vi.fn();
     vi.stubGlobal('fetch', fetch);
     expect(await getPublishedTenant('vvslab', {})).toEqual({ ok: true, tenant: TENANT_ZERO });
     expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('serves the demo from admin: what is published for vvslab, always as the demo (Dec 2)', async () => {
+    await forgetTenant('vvslab');
+    const fromAdmin = shopConfig();
+    fromAdmin.pricing.base = 275;
+    mockFetch(async () => Response.json([row('vvslab', fromAdmin, { kind: 'shop' })]));
+    const lookup = await getPublishedTenant('vvslab', env);
+    expect(lookup.ok && lookup.tenant.config.pricing.base).toBe(275);
+    expect(lookup.ok && lookup.tenant.kind).toBe('demo');
+    await forgetTenant('vvslab');
+  });
+
+  it('keeps the own site up with the bundled demo when admin cannot answer or it is not live', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    await forgetTenant('vvslab');
+    mockFetch(async () => new Response('down', { status: 500 }));
+    expect(await getPublishedTenant('vvslab', env)).toEqual({ ok: true, tenant: TENANT_ZERO });
+    mockFetch(async () => Response.json([]));
+    expect(await getPublishedTenant('vvslab', env)).toEqual({ ok: true, tenant: TENANT_ZERO });
+    mockFetch(async () => Response.json([row('vvslab', { brand: {} })]));
+    expect(await getPublishedTenant('vvslab', env)).toEqual({ ok: true, tenant: TENANT_ZERO });
+    mockFetch(async () => Response.json([row('vvslab', shopConfig(), { status: 'paused' })]));
+    expect(await getPublishedTenant('vvslab', env)).toEqual({ ok: true, tenant: TENANT_ZERO });
+    await forgetTenant('vvslab');
   });
 
   it('rejects malformed slugs before querying', async () => {

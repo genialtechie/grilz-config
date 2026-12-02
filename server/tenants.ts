@@ -1,7 +1,7 @@
 import { dangerouslyDeleteByTag } from '@vercel/functions';
 import { withMarketQuote } from '../src/lib/metalMarket.js';
 import { parseTenantConfig, type TenantConfig } from '../src/lib/tenant/schema.js';
-import { VVSLAB_CONFIG } from '../src/lib/tenant/vvslab.js';
+import { OWN_SITE_CONFIG } from '../src/lib/tenant/vvslab.js';
 import { trialExpired } from '../src/lib/trial.js';
 import { latestSpot } from './metalPrices.js';
 
@@ -41,7 +41,7 @@ export const TENANT_ZERO: PublishedTenant = {
   status: 'live',
   kind: 'demo',
   version: 0,
-  config: VVSLAB_CONFIG,
+  config: OWN_SITE_CONFIG,
 };
 
 export const isValidSlug = (slug: string) => SLUG.test(slug);
@@ -59,8 +59,19 @@ type Row = {
   tenant_configs: { version: number; config: unknown }[];
 };
 
+/**
+ * The demo (VVS Lab's own site) reads what admin published for "vvslab", like
+ * any shop (Dec 2). It is always a demo and never paused or closed: without a
+ * database, or when the lookup fails or isn't live, the bundled copy serves.
+ */
 export async function getPublishedTenant(slug: string, env: TenantEnv): Promise<TenantLookup> {
-  if (slug === TENANT_ZERO.slug) return { ok: true, tenant: TENANT_ZERO };
+  if (slug !== TENANT_ZERO.slug) return lookupTenant(slug, env);
+  const value = await lookupTenant(slug, env);
+  if (!value.ok || value.tenant.status !== 'live') return { ok: true, tenant: TENANT_ZERO };
+  return { ok: true, tenant: { ...value.tenant, kind: 'demo' } };
+}
+
+async function lookupTenant(slug: string, env: TenantEnv): Promise<TenantLookup> {
   if (!isValidSlug(slug)) return { ok: false, reason: 'invalid_slug' };
   const hit = cache.get(slug);
   if (hit && Date.now() - hit.at < CACHE_MS) return hit.value;
@@ -102,7 +113,7 @@ export async function getPublishedTenant(slug: string, env: TenantEnv): Promise<
             slug: row.slug,
             name: row.name,
             // The trial gate takes effect the moment it ends, not at the nightly cron.
-            status: row.status === 'live' && trialExpired(row) ? 'paused' : (row.status as TenantStatus),
+            status: row.status === 'live' && slug !== TENANT_ZERO.slug && trialExpired(row) ? 'paused' : (row.status as TenantStatus),
             kind: row.kind as PublishedTenant['kind'],
             version: published.version,
             // A shop on market pricing gets today's per-tooth quote (or its fixed prices without one).
