@@ -8,7 +8,8 @@
 
 import { normaliseContact } from './contact';
 
-export type PhoneStart = { ok: true } | { ok: false; error: string };
+/** `code` is the Firebase error code (or a local one), so the caller can tell a bad number from a service problem. */
+export type PhoneStart = { ok: true } | { ok: false; error: string; code?: string };
 export type PhoneConfirm = { ok: true; token: string; phone: string } | { ok: false; error: string };
 
 const KEY = 'vvs-verified-phone';
@@ -75,13 +76,13 @@ const withCode = (message: string, code: string) => {
 
 export async function startPhoneCode(phone: string): Promise<PhoneStart> {
   const number = e164(phone);
-  if (!number) return { ok: false, error: 'Add your 10-digit phone number.' };
+  if (!number) return { ok: false, error: 'Add your 10-digit phone number.', code: 'number/invalid' };
   if (!firebaseOn()) {
     // Only `npm run dev` may fake the text; a deployed build without the Firebase keys says so instead of
     // pretending a code went out (it happened on the preview built before the keys were added, Nov 26).
     if (import.meta.env.DEV) return { ok: true };
     console.error('Phone codes: VITE_FIREBASE_* were missing when this site was built. Add them in Vercel and redeploy.');
-    return { ok: false, error: "We can't text codes right now. Please try again later." };
+    return { ok: false, error: "We can't text codes right now. Please try again later.", code: 'config/missing' };
   }
   try {
     const { auth, sdk } = await firebase();
@@ -98,7 +99,7 @@ export async function startPhoneCode(phone: string): Promise<PhoneStart> {
     // A used-up reCAPTCHA can't be run again: start fresh next time.
     verifier?.clear();
     verifier = null;
-    return { ok: false, error: say(error, "We couldn't send the code. Try again.") };
+    return { ok: false, error: say(error, "We couldn't send the code. Try again."), code: (error as { code?: string })?.code };
   }
 }
 

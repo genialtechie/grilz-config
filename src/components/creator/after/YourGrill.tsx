@@ -29,6 +29,9 @@ export type YourGrillProps = {
   onName: (value: string) => void;
   onPhone: (value: string) => void;
   error: ContactError | null;
+  /** The text failed for a reason that isn't their number: offer sending the lead unverified. */
+  sendAnyway: boolean;
+  onSendAnyway: () => void;
   nameRef: RefObject<HTMLInputElement>;
   phoneRef: RefObject<HTMLInputElement>;
   more: boolean;
@@ -188,6 +191,11 @@ export function YourGrill(props: YourGrillProps) {
                 <p className="err" id={`${id}-phone-err`} role="alert">
                   {phoneErr}
                 </p>
+                {props.sendAnyway && (
+                  <button type="button" className="link" onClick={props.onSendAnyway}>
+                    Send anyway
+                  </button>
+                )}
               </div>
               <p className="note" id={`${id}-phone-note`}>
                 {shop} texts you about this grill only. We’ll send a code first; msg &amp; data rates may apply.
