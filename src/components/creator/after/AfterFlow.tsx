@@ -23,6 +23,7 @@ import {
   nextScreen,
   pickFitting,
   shopNameFor,
+  studioPhotoArgs,
   type ContactError,
   type DepositState,
   type Screen,
@@ -212,7 +213,8 @@ export function AfterFlow({ design, onKeepEditing, onStartOver }: AfterFlowProps
     setScreen('sent');
     if (photo) {
       setPhotoAsked(true);
-      void render.start(design.preview, spec, design.idea?.picture ?? null, [], outcome.receipt);
+      const still = studioPhotoArgs(design);
+      void render.start(still.preview, spec, design.idea?.picture ?? null, still.masks, outcome.receipt, still.photo);
     }
   };
 

@@ -1,6 +1,7 @@
 // The after-Done flow's rules, kept free of React so they can be tested on their own.
 // Screens (signed off Nov 17): 1. Your grill (price, fitting, where to text) → 2. the code → 3. Sent.
 import type { MoldId } from '../../../lib/renderSpec';
+import type { PhotoStill } from '../../../lib/photoStage';
 
 export type Screen = 'grill' | 'code' | 'sent';
 
@@ -159,6 +160,17 @@ export const photoCaption = (status: 'developing' | 'ready' | 'none', elapsedSec
         : 'Developing your studio photo… almost there';
 
 export const isEmail = (value: string) => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(value.trim());
+
+/**
+ * What the studio photo starts from, as the old builder sends it: the 3D still, the tooth
+ * masks for mixed designs and the photo stage's still. Without the masks a mixed design is
+ * refused ("Invalid tooth masks"), so they go with every send.
+ */
+export const studioPhotoArgs = (design: { preview: string; masks?: { kind: string; indices: number[]; mask: string }[]; photo?: PhotoStill | null }) => ({
+  preview: design.preview,
+  masks: design.masks ?? [],
+  photo: design.photo ?? null,
+});
 
 /** A handle as they typed it ("[Shop] sees it as you typed it"), only trimmed and capped. */
 export const cleanHandle = (value: string) => value.trim().slice(0, 40);
