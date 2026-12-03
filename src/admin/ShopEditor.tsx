@@ -176,19 +176,27 @@ function IcedTable({ pricing, catalog, onChange }: { pricing: TenantPricing; cat
 }
 
 /** Set prices (MAG-204): a row per metal (gold by karat), a column per set size. A cell is what the whole set costs in that metal; blank means no set price, so that metal stays per tooth. */
-function SetPricesTable({ pricing, catalog, onChange }: { pricing: TenantPricing; catalog: TenantConfig['catalog']; onChange: (table: TenantPricing['setPrices']) => void }) {
+/** The most set-price tiers a shop can keep, plain and iced together (the schema's limit). */
+const SET_TIER_LIMIT = 8;
+
+function SetPricesTable({ pricing, catalog, kind, onChange }: { pricing: TenantPricing; catalog: TenantConfig['catalog']; kind: 'plain' | 'iced'; onChange: (table: TenantPricing['setPrices']) => void }) {
   const rows = icedColumns(catalog);
-  const table = pricing.setPrices ?? [];
+  const iced = kind === 'iced';
+  const all = pricing.setPrices ?? [];
+  // This table shows only its own kind of tier. Saving writes the other kind back unchanged.
+  const table = all.filter((tier) => (tier.type === 'iced') === iced);
+  const save = (next: NonNullable<TenantPricing['setPrices']>) =>
+    onChange([...all.filter((tier) => (tier.type === 'iced') !== iced), ...next.map((tier) => (iced ? { ...tier, type: 'iced' as const } : tier))]);
   const setCell = (size: number, key: IcedKey, text: string) => {
     const next = table.map((tier) => (tier.size === size ? { ...tier, prices: { ...tier.prices } } : tier));
     const tier = next.find((item) => item.size === size)!;
     if (text === '') delete tier.prices[key];
     else tier.prices[key] = Math.max(0, Number(text));
-    onChange(next);
+    save(next);
   };
   const setSize = (oldSize: number, text: string) => {
     const size = Math.max(2, Math.min(32, Math.round(Number(text) || oldSize)));
-    onChange(table.map((tier) => (tier.size === oldSize ? { ...tier, size } : tier)));
+    save(table.map((tier) => (tier.size === oldSize ? { ...tier, size } : tier)));
   };
   return (
     <div>
@@ -206,7 +214,7 @@ function SetPricesTable({ pricing, catalog, onChange }: { pricing: TenantPricing
               value={tier.size}
               onChange={(event) => setSize(tier.size, event.target.value)}
             />
-            <button className="admin-icon-button" type="button" aria-label={`Remove the ${tier.size}-tooth set size`} onClick={() => onChange(table.filter((item) => item.size !== tier.size))}>
+            <button className="admin-icon-button" type="button" aria-label={`Remove the ${tier.size}-tooth set size`} onClick={() => save(table.filter((item) => item.size !== tier.size))}>
               <X size={13} />
             </button>
           </span>
@@ -230,7 +238,7 @@ function SetPricesTable({ pricing, catalog, onChange }: { pricing: TenantPricing
           </Fragment>
         ))}
       </div>
-      {table.length < 4 && (() => {
+      {all.length < SET_TIER_LIMIT && (() => {
         // The smallest size not already in the table, so Add can never create
         // an unsavable duplicate (MAG-204 review): with the table ending at
         // 32, "last + 4" capped at 32 used to duplicate it.
@@ -241,7 +249,7 @@ function SetPricesTable({ pricing, catalog, onChange }: { pricing: TenantPricing
           <button
             className="admin-button admin-button--small"
             type="button"
-            onClick={() => onChange([...table, { size: nextSize, prices: {} }])}
+            onClick={() => save([...table, { size: nextSize, prices: {} }])}
           >
             Add a set size
           </button>
@@ -993,7 +1001,16 @@ export function ShopEditor({ mode = 'admin', slug: slugProp, role = 'admin' }: E
               <input type="checkbox" checked={Boolean(pricing.setPrices)} onChange={(event) => update((next) => { if (event.target.checked) next.pricing.setPrices = [12, 16, 20, 24].map((size) => ({ size, prices: {} })); else delete next.pricing.setPrices; })} />
               <span>Price whole sets by metal and karat</span>
             </label>
-            {pricing.setPrices && <SetPricesTable pricing={pricing} catalog={catalog} onChange={(table) => update((next) => { next.pricing.setPrices = table; })} />}
+            {pricing.setPrices && (
+              <>
+                <SetPricesTable kind="plain" pricing={pricing} catalog={catalog} onChange={(table) => update((next) => { next.pricing.setPrices = table; })} />
+                <div className="admin-iced-sets">
+                  <h4>Iced sets</h4>
+                  <p className="admin-muted">This price is the whole iced set, stones included.</p>
+                  <SetPricesTable kind="iced" pricing={pricing} catalog={catalog} onChange={(table) => update((next) => { next.pricing.setPrices = table; })} />
+                </div>
+              </>
+            )}
             <h3>Back teeth</h3>
             <p className="admin-muted admin-section__hint">Premolars and molars are bigger than front teeth. Price them as a share of a front tooth's price: 100% is the same, 125% is a quarter more. Covers metal, finish, stones and setting.</p>
             <div className="admin-grid admin-grid--prices">
