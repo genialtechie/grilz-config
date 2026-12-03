@@ -225,11 +225,14 @@ export const PricingSchema = z.object({
     .array(
       z.object({
         size: z.number().int().min(2).max(32),
+        // 'iced': the price is the whole iced set of that metal, stones included (Lawrence, Dec 3).
+        // Untyped tiers price the metal of the plain teeth, as before.
+        type: z.enum(['iced']).optional(),
         prices: z.record(IcedKeySchema, money),
       }),
     )
-    .max(4)
-    .refine((tiers) => new Set(tiers.map((tier) => tier.size)).size === tiers.length, 'Each set size can have one price.')
+    .max(8)
+    .refine((tiers) => new Set(tiers.map((tier) => `${tier.size}:${tier.type ?? 'any'}`)).size === tiers.length, 'Each set size can have one price.')
     .optional(),
   /**
    * A flat surcharge per tooth on a metal (MAG-204): white and rose gold cost

@@ -143,7 +143,7 @@ export function describeChanges(live: TenantConfig | null, draft: TenantConfig):
   const setPrices = (pricing: typeof p0) =>
     [...(pricing.setPrices ?? [])]
       .sort((a, b) => a.size - b.size)
-      .flatMap((tier) => Object.entries(tier.prices).sort(([a], [b]) => a.localeCompare(b)).map(([key, price]) => `${setPriceKeyLabel(key as (typeof ICED_KEYS)[number])} · ${tier.size} teeth: ${usd(price)}`))
+      .flatMap((tier) => Object.entries(tier.prices).sort(([a], [b]) => a.localeCompare(b)).map(([key, price]) => `${setPriceKeyLabel(key as (typeof ICED_KEYS)[number])} · ${tier.size} teeth${tier.type === 'iced' ? ' iced' : ''}: ${usd(price)}`))
       .join(', ') || 'none';
   if (setPrices(p0) !== setPrices(p1)) add('Prices', `Set prices: ${setPrices(p0)} → ${setPrices(p1)}`);
   (['fangs', 'photo'] as const).forEach((key) => {

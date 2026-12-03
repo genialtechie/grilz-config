@@ -45,9 +45,9 @@ export const setPriceKeyLabel = (key: IcedKey) => KARATS.find((karat) => karat.i
  * set size at or below the count that has a price for it. Undefined without
  * one — then the per-tooth price applies.
  */
-export const setPriceCell = (pricing: TenantPricing, key: IcedKey, count: number) => {
+export const setPriceCell = (pricing: TenantPricing, key: IcedKey, count: number, iced = false) => {
   const cell = (pricing.setPrices ?? [])
-    .filter((tier) => tier.size <= count && tier.prices[key] !== undefined)
+    .filter((tier) => (tier.type === 'iced') === iced && tier.size <= count && tier.prices[key] !== undefined)
     .sort((a, b) => b.size - a.size)[0];
   return cell ? { size: cell.size, price: cell.prices[key]! } : undefined;
 };
@@ -150,6 +150,31 @@ export const patchIcedOpenFace = (
   ...patch,
 });
 
+/**
+ * Iced set tiers (Lawrence, Dec 3): a tier with type 'iced' prices the whole iced set of one metal,
+ * metal, stones and setting together. The metal's iced teeth (all-in iced teeth excluded) pick the
+ * tier by count, and it covers their unquoted teeth. Returns the covered tooth indexes and, per tier
+ * in use, its teeth and cell.
+ */
+export const icedSetTiers = (pricing: TenantPricing, teeth: readonly RenderTooth[]) => {
+  const byKey = new Map<IcedKey, RenderTooth[]>();
+  teeth.forEach((tooth) => {
+    if (tooth.type !== 'iced' || icedAllIn(pricing, tooth) !== undefined) return;
+    const key = setPriceKey(tooth.metal, tooth.karat);
+    byKey.set(key, [...(byKey.get(key) ?? []), tooth]);
+  });
+  const covered = new Set<number>();
+  const groups: { key: IcedKey; teeth: RenderTooth[]; cell: { size: number; price: number } }[] = [];
+  byKey.forEach((list, key) => {
+    const cell = setPriceCell(pricing, key, list.length, true);
+    const takes = list.filter((tooth) => !metalQuoted(pricing, tooth.metal, tooth.karat));
+    if (!cell || !takes.length) return;
+    takes.forEach((tooth) => covered.add(tooth.index));
+    groups.push({ key, teeth: takes, cell });
+  });
+  return { covered, groups };
+};
+
 /** The share (%) of the stone and setting price an iced tooth with a border takes. */
 const borderShare = (pricing: TenantPricing, tooth: ToothDesign) =>
   icedOpal(tooth) ? icedOpalPrice(pricing).stoneShare : icedOpenFacePrice(pricing).stoneShare;
@@ -192,9 +217,13 @@ export type VolumeHint = { key: IcedKey; label: string; more: number; saving: nu
  */
 export const volumeHints = (pricing: TenantPricing, teeth: readonly RenderTooth[]): VolumeHint[] => {
   if (pricing.display === 'hidden' || !(pricing.setPrices ?? []).length) return [];
+  const { covered } = icedSetTiers(pricing, teeth);
+  const hints: VolumeHint[] = [];
+  // Untyped tiers: the teeth of each metal that an iced set tier doesn't cover.
   const byKey = new Map<IcedKey, { count: number; takesSetPrice: boolean; minList: number }>();
   teeth.forEach((tooth) => {
     if (tooth.type === 'iced' && icedAllIn(pricing, tooth) !== undefined) return;
+    if (covered.has(tooth.index)) return;
     const key = setPriceKey(tooth.metal, tooth.karat);
     const group = byKey.get(key) ?? { count: 0, takesSetPrice: false, minList: Infinity };
     group.count += 1;
@@ -207,11 +236,10 @@ export const volumeHints = (pricing: TenantPricing, teeth: readonly RenderTooth[
     }
     byKey.set(key, group);
   });
-  const hints: VolumeHint[] = [];
   byKey.forEach((group, key) => {
     if (!group.takesSetPrice) return;
     const next = (pricing.setPrices ?? [])
-      .filter((tier) => tier.size > group.count && tier.prices[key] !== undefined)
+      .filter((tier) => tier.type !== 'iced' && tier.size > group.count && tier.prices[key] !== undefined)
       .sort((a, b) => a.size - b.size)[0];
     if (!next) return;
     const current = setPriceCell(pricing, key, group.count);
@@ -221,6 +249,34 @@ export const volumeHints = (pricing: TenantPricing, teeth: readonly RenderTooth[
     const more = next.size - group.count;
     if (more * saving < 20) return;
     hints.push({ key, label: setPriceKeyLabel(key), more, saving });
+  });
+  // Iced set tiers (Lawrence, Dec 3): the next iced tier for each metal's iced teeth. The
+  // current reference is the all-in list of the cheapest unquoted iced tooth (metal + stones + setting).
+  const icedByKey = new Map<IcedKey, { count: number; takesSetPrice: boolean; minList: number }>();
+  teeth.forEach((tooth) => {
+    if (tooth.type !== 'iced' || icedAllIn(pricing, tooth) !== undefined) return;
+    const key = setPriceKey(tooth.metal, tooth.karat);
+    const group = icedByKey.get(key) ?? { count: 0, takesSetPrice: false, minList: Infinity };
+    group.count += 1;
+    if (!metalQuoted(pricing, tooth.metal, tooth.karat)) {
+      group.takesSetPrice = true;
+      group.minList = Math.min(group.minList, metalPerTooth(pricing, tooth.metal, tooth.karat) + (pricing.stonePerTooth[tooth.stone] ?? 0) + (pricing.settingPerTooth[tooth.setting] ?? 0));
+    }
+    icedByKey.set(key, group);
+  });
+  icedByKey.forEach((group, key) => {
+    if (!group.takesSetPrice) return;
+    const next = (pricing.setPrices ?? [])
+      .filter((tier) => tier.type === 'iced' && tier.size > group.count && tier.prices[key] !== undefined)
+      .sort((a, b) => a.size - b.size)[0];
+    if (!next) return;
+    const current = setPriceCell(pricing, key, group.count, true);
+    const nowPerTooth = current ? current.price / current.size : group.minList;
+    const saving = Math.round(nowPerTooth - next.prices[key]! / next.size);
+    if (saving < 1) return;
+    const more = next.size - group.count;
+    if (more * saving < 20) return;
+    hints.push({ key, label: `${setPriceKeyLabel(key)} iced`, more, saving });
   });
   return hints.sort((a, b) => b.saving - a.saving);
 };
@@ -253,12 +309,15 @@ export const priceBreakdown = (pricing: TenantPricing, teeth: RenderTooth[], set
   // Set prices replace the metal part: the biggest set size at or below how
   // many teeth of this metal (gold by karat) the set has. Counted per key, so
   // a mixed set only discounts the metal that reaches a set size.
+  // Iced set tiers cover their unquoted iced teeth (icedSetTiers); the untyped tiers count the rest.
+  const { covered, groups: icedGroups } = icedSetTiers(pricing, teeth);
+  const isCovered = (tooth: ToothDesign) => covered.has((tooth as RenderTooth).index);
   const keyCounts = new Map<IcedKey, number>();
   teeth.forEach((tooth) => {
-    if (allIn(tooth) === undefined) keyCounts.set(setPriceKey(tooth.metal, tooth.karat), (keyCounts.get(setPriceKey(tooth.metal, tooth.karat)) ?? 0) + 1);
+    if (allIn(tooth) === undefined && !isCovered(tooth)) keyCounts.set(setPriceKey(tooth.metal, tooth.karat), (keyCounts.get(setPriceKey(tooth.metal, tooth.karat)) ?? 0) + 1);
   });
   const setPerTooth = (tooth: ToothDesign) => {
-    if (allIn(tooth) !== undefined) return undefined;
+    if (allIn(tooth) !== undefined || isCovered(tooth)) return undefined;
     // A set price never overrides a market-linked quote: the quote is the
     // shop's live price for that metal, and a fixed set price would turn the
     // quote's daily movement into a phantom "saving" on the Set price line.
@@ -303,14 +362,14 @@ export const priceBreakdown = (pricing: TenantPricing, teeth: RenderTooth[], set
   // line shows the per-tooth total and the Set price line takes the saving
   // off, like the set-size discount below — never both at once.
   const metalGroups = [...keyCounts.entries()].map(([key, count]) => {
-    const teethOfKey = teeth.filter((tooth) => allIn(tooth) === undefined && setPriceKey(tooth.metal, tooth.karat) === key);
+    const teethOfKey = teeth.filter((tooth) => allIn(tooth) === undefined && !isCovered(tooth) && setPriceKey(tooth.metal, tooth.karat) === key);
     const list = teethOfKey.reduce((total, tooth) => total + metalPerTooth(pricing, tooth.metal, tooth.karat), 0);
     // The cell only applies when a tooth of this metal actually takes a set
     // price — market-quoted teeth never do (see setPerTooth above).
     const cell = teethOfKey.some((tooth) => setPerTooth(tooth) !== undefined) ? setPriceCell(pricing, key, count) : undefined;
     return { key, count, list, charged: cell ? Math.round((count * cell.price) / cell.size) : list, cell };
   });
-  const metal = metalGroups.reduce((total, group) => total + group.list, 0);
+  const metal = teeth.reduce((total, tooth) => total + (allIn(tooth) === undefined ? metalPerTooth(pricing, tooth.metal, tooth.karat) : 0), 0);
   const iced = Math.round(sum(icedOf));
   const finishes = sum(finish);
   const stones = Math.round(sum(stonesOf));
@@ -336,6 +395,12 @@ export const priceBreakdown = (pricing: TenantPricing, teeth: RenderTooth[], set
   metalGroups.forEach((group) => {
     if (!group.cell || group.list === group.charged) return;
     add(`Set price · ${setPriceKeyLabel(group.key)} · ${group.count} teeth`, -(group.list - group.charged));
+  });
+  // Iced set tiers: the saving against the list of metal, stones and setting for the teeth the tier covers.
+  icedGroups.forEach((group) => {
+    const list = group.teeth.reduce((total, tooth) => total + metalPerTooth(pricing, tooth.metal, tooth.karat) + stonesOf(tooth) + settingOf(tooth), 0);
+    const charged = Math.round((group.teeth.length * group.cell.price) / group.cell.size);
+    if (Math.round(list) !== charged) add(`Iced set price · ${setPriceKeyLabel(group.key)} · ${group.teeth.length} teeth`, charged - Math.round(list));
   });
   add(`Iced · ${allInTeeth} ${allInTeeth === 1 ? 'tooth' : 'teeth'}`, iced);
   add('Style & finish', finishes);
@@ -372,8 +437,9 @@ export const priceBreakdown = (pricing: TenantPricing, teeth: RenderTooth[], set
   // on set-priced teeth stay in the base: they are charged
   // on top of the set price, so the % discount does apply to them (MAG-204
   // review decision).
-  const backSet = Math.round(back.filter((tooth) => setPerTooth(tooth) !== undefined).reduce((total, tooth) => total + backDelta(tooth), 0));
-  const backRest = Math.round(back.filter((tooth) => setPerTooth(tooth) === undefined).reduce((total, tooth) => total + backDelta(tooth), 0));
+  const isSetTooth = (tooth: RenderTooth) => setPerTooth(tooth) !== undefined || isCovered(tooth);
+  const backSet = Math.round(back.filter((tooth) => isSetTooth(tooth)).reduce((total, tooth) => total + backDelta(tooth), 0));
+  const backRest = Math.round(back.filter((tooth) => !isSetTooth(tooth)).reduce((total, tooth) => total + backDelta(tooth), 0));
   const backAdjustment = backSet + backRest;
   add(`Back teeth · ${back.length} ${back.length === 1 ? 'tooth' : 'teeth'}`, backAdjustment);
   // The set-size discount comes off everything charged per tooth — except the
@@ -382,9 +448,13 @@ export const priceBreakdown = (pricing: TenantPricing, teeth: RenderTooth[], set
   // back-teeth delta on those teeth (backRest above, not the whole
   // backAdjustment).
   const volumeMetal = teeth.reduce((total, tooth) => {
-    if (allIn(tooth) !== undefined || setPerTooth(tooth) !== undefined) return total;
+    if (allIn(tooth) !== undefined || setPerTooth(tooth) !== undefined || isCovered(tooth)) return total;
     return total + metalPerTooth(pricing, tooth.metal, tooth.karat);
   }, 0);
+  // Iced set teeth leave the % base for their stones and setting too: the set price covers them.
+  const uncovered = teeth.filter((tooth) => !isCovered(tooth));
+  const baseStones = Math.round(uncovered.reduce((total, tooth) => total + stonesOf(tooth), 0));
+  const baseSettings = Math.round(uncovered.reduce((total, tooth) => total + settingOf(tooth), 0));
   const percent = volumeDiscount(pricing, teeth.length);
   // A discount line can never be positive: on set-priced teeth the base can go
   // negative (a below-base finish is the only component — set-priced metal is
@@ -392,7 +462,7 @@ export const priceBreakdown = (pricing: TenantPricing, teeth: RenderTooth[], set
   // the same bug class MAG-204 fixed once by excluding backSet). Clamping the
   // line, not the base, preserves the MAG-204 decision that finishes on
   // set-priced teeth sit in the % base.
-  if (percent) add(`Set discount · ${teeth.length} teeth, ${percent}% off`, Math.min(0, -Math.round(((volumeMetal + iced + finishes + stones + settings + grades + colour + extras + backRest) * percent) / 100)));
+  if (percent) add(`Set discount · ${teeth.length} teeth, ${percent}% off`, Math.min(0, -Math.round(((volumeMetal + iced + finishes + baseStones + baseSettings + grades + colour + extras + backRest) * percent) / 100)));
   if (teeth.some((tooth) => tooth.type === 'photo')) add('Photo artwork', pricing.extras.photo);
   // Fangs are built on the upper canines: none in the set, no fangs to charge for.
   const fangs = fangCount(teeth, set.fangs);
