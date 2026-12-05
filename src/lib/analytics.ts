@@ -125,6 +125,18 @@ export const enrichAnalyticsProperties = (
       // No URL available — the event still goes out without it.
     }
   }
+  // Same for $referrer: the SDK auto-adds document.referrer and only
+  // redacts its own preview token, not our sign-in token. Pass a scrubbed
+  // one explicitly so the guarantee rests on this helper, not on the
+  // token-bearing page stripping its query at import.
+  if (!('$referrer' in props)) {
+    try {
+      const ref = document.referrer;
+      if (ref) props.$referrer = scrubToken(ref);
+    } catch {
+      // Keep the SDK value — the event still goes out without it.
+    }
+  }
   return {
     ...props,
     ...campaignAttribution,

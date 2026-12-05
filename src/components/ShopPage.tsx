@@ -92,7 +92,6 @@ export default function ShopPage({ slug: slugProp }: { slug?: string } = {}) {
     posthog.group('tenant', loaded.slug);
     // Same tenant attribution for Mixpanel (its events otherwise lack it).
     if (isMixpanelReady()) {
-      mixpanel.register({ tenant: loaded.slug });
       mixpanel.set_group('tenant', loaded.slug);
     }
     document.title = `Design your custom grillz · ${loaded.config.brand.name}`;
