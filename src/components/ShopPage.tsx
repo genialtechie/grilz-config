@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
 import { usePostHog } from '@posthog/react';
+import mixpanel from 'mixpanel-browser';
+import { isMixpanelReady } from '../lib/analytics';
 import { CreatorShell } from './creator/CreatorShell';
 import { loadable } from '../lib/loadable';
 import { TenantProvider } from '../lib/tenant/context';
@@ -88,8 +90,16 @@ export default function ShopPage({ slug: slugProp }: { slug?: string } = {}) {
     if (loaded.preview) return;
     posthog.register({ tenant: loaded.slug });
     posthog.group('tenant', loaded.slug);
+    // Same tenant attribution for Mixpanel (its events otherwise lack it).
+    if (isMixpanelReady()) {
+      mixpanel.register({ tenant: loaded.slug });
+      mixpanel.set_group('tenant', loaded.slug);
+    }
     document.title = `Design your custom grillz · ${loaded.config.brand.name}`;
-    return () => posthog.unregister('tenant');
+    return () => {
+      posthog.unregister('tenant');
+      if (isMixpanelReady()) mixpanel.unregister('tenant');
+    };
   }, [loaded, posthog]);
 
   if (!loaded) return <Loading />;

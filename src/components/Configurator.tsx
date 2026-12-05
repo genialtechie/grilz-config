@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from 'react';
-import { usePostHog } from '@posthog/react';
+import { trackAnalyticsEvent } from '../lib/analytics';
 import type { RootState } from '@react-three/fiber';
 import { Link } from 'react-router-dom';
 import {
@@ -204,7 +204,6 @@ const onCustomDomain = () => typeof document !== 'undefined' && Boolean(document
 type ResetSnapshot = { design: DesignSnapshot; inspiration: string | null; step: StepId };
 
 function Configurator() {
-  const posthog = usePostHog();
   const tenant = useTenant();
   const { catalog, hints } = tenant;
   // MAG-211: VVS Lab's own site has no store yet, so no in-store fitting
@@ -467,7 +466,7 @@ function Configurator() {
     // Another group: the camera comes back from any close-up.
     setCloseUp(null);
     setLookOpen((current) => (current === id ? null : id));
-    posthog.capture('sample_look_group_toggled', { group: id, open: lookOpen !== id });
+    trackAnalyticsEvent('sample_look_group_toggled', { group: id, open: lookOpen !== id });
   };
 
   // A named extra on or off the teeth being styled, per tooth.
@@ -545,12 +544,12 @@ function Configurator() {
     });
 
   const renderCapture = (capture: Capture, receipt: LeadReceipt | null) => {
-    posthog.capture('sample_render_started', { ...designProperties(), masked_groups: capture.masks.length });
+    trackAnalyticsEvent('sample_render_started', { ...designProperties(), masked_groups: capture.masks.length });
     void render.start(capture.preview, capture.spec, inspiration, capture.masks, receipt, capture.photo).then((result) => {
       if (result.ok) {
-        posthog.capture('sample_render_completed', { ...designProperties(), render_seconds: result.seconds });
+        trackAnalyticsEvent('sample_render_completed', { ...designProperties(), render_seconds: result.seconds });
       } else if (result.reason !== 'aborted') {
-        posthog.capture('sample_render_failed', { ...designProperties(), reason: result.reason });
+        trackAnalyticsEvent('sample_render_failed', { ...designProperties(), reason: result.reason });
       }
     });
   };
@@ -585,14 +584,14 @@ function Configurator() {
     if (!outcome.ok) {
       // The code stopped applying since it was checked: drop it so the price shown is the one they'd get.
       if (outcome.code === 'promo') setPromo(null);
-      posthog.capture('sample_lead_failed', { ...designProperties(), reason: outcome.code });
+      trackAnalyticsEvent('sample_lead_failed', { ...designProperties(), reason: outcome.code });
       return outcome.error;
     }
     setLead(submitted);
     setReceipt(outcome.receipt);
     setShowPhoto(true);
     // The demo's leads are Magpollo's own prospects; a shop's customers stay out of our analytics.
-    posthog.capture('sample_lead_submitted', {
+    trackAnalyticsEvent('sample_lead_submitted', {
       ...designProperties(),
       ...(tenant.demo
         ? {
@@ -604,7 +603,7 @@ function Configurator() {
         : { has_email: Boolean(submitted.email) }),
       render_status_at_submit: render.status,
     });
-    posthog.capture('sample_configuration_completed', designProperties());
+    trackAnalyticsEvent('sample_configuration_completed', designProperties());
     if (photo && render.status === 'idle') renderCapture(capture, outcome.receipt);
     return null;
   };
@@ -617,16 +616,16 @@ function Configurator() {
   useEffect(() => {
     if (hasCapturedOpen.current) return;
     hasCapturedOpen.current = true;
-    posthog.capture('sample_configurator_opened');
-  }, [posthog]);
+    trackAnalyticsEvent('sample_configurator_opened');
+  }, []);
 
   const goTo = (target: StepId) => {
     if (target !== 'teeth' && selectedTeeth.length === 0) return;
     if (step === 'teeth' && target !== 'teeth') {
-      posthog.capture('sample_design_started', { selected_teeth: selectedTeeth.length });
+      trackAnalyticsEvent('sample_design_started', { selected_teeth: selectedTeeth.length });
     }
     if (target === 'photo' && step !== 'photo') {
-      posthog.capture('sample_design_reviewed', { placement: 'stepper', ...designProperties() });
+      trackAnalyticsEvent('sample_design_reviewed', { placement: 'stepper', ...designProperties() });
     }
     if (step === 'photo' && target !== 'photo') {
       // The design may change, so the next photo is generated fresh.
@@ -634,7 +633,7 @@ function Configurator() {
       setShowPhoto(false);
       setDepositReached(false);
     }
-    posthog.capture('sample_step_viewed', { step: target });
+    trackAnalyticsEvent('sample_step_viewed', { step: target });
     setCloseUp(null);
     if (target === 'look' && step !== 'look') setLookOpen('type');
     setPickMode(false);
@@ -661,7 +660,7 @@ function Configurator() {
   const handleReset = () => {
     // No "are you sure?": it clears at once, and Undo puts it all back.
     setUndoReset({ design: snapshot(), inspiration, step });
-    posthog.capture('sample_start_over', designProperties());
+    trackAnalyticsEvent('sample_start_over', designProperties());
     setLinkState(null);
     setCloseUp(null);
     render.reset();
@@ -692,7 +691,7 @@ function Configurator() {
     // Only the look's own choices change: cut, fit, add-ons and any text stay as they are.
     setSetOptions((previous) => ({ ...previous, fangs: design.set.fangs }));
     setCloseUp(null);
-    posthog.capture('sample_look_started', { look: id });
+    trackAnalyticsEvent('sample_look_started', { look: id });
   };
 
   // "Roll it" (MAG-213): build a random set inside the customer's budget from
@@ -718,7 +717,7 @@ function Configurator() {
     setSetOptions((previous) => ({ ...previous, fangs: rolled.set.fangs }));
     setCloseUp(null);
     setRollMessage(null);
-    posthog.capture('sample_randomize_rolled', { budget, total });
+    trackAnalyticsEvent('sample_randomize_rolled', { budget, total });
   };
   const lookActive = (design: DesignSnapshot) =>
     design.teeth.join() === selectedTeeth.join() &&
@@ -732,7 +731,7 @@ function Configurator() {
     setInspiration(undoReset.inspiration);
     setStep(undoReset.step);
     setUndoReset(null);
-    posthog.capture('sample_start_over_undone', { step: undoReset.step });
+    trackAnalyticsEvent('sample_start_over_undone', { step: undoReset.step });
   };
 
   // The Undo offer goes after a few seconds.
@@ -757,9 +756,9 @@ function Configurator() {
   // A shared link: say whether it opened, then take the design out of the address so edits aren't confused with it.
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    if (start?.source === 'saved') posthog.capture('sample_design_restored', { source: 'saved' });
+    if (start?.source === 'saved') trackAnalyticsEvent('sample_design_restored', { source: 'saved' });
     if (!hasDesignHash(window.location.hash)) return;
-    posthog.capture('sample_design_restored', { source: 'link', valid: start?.source === 'link' });
+    trackAnalyticsEvent('sample_design_restored', { source: 'link', valid: start?.source === 'link' });
     try {
       window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search);
     } catch {
@@ -770,7 +769,7 @@ function Configurator() {
 
   const copyDesignLink = async () => {
     const link = designLink(snapshot(), tenant.slug, window.location.origin, onCustomDomain());
-    posthog.capture('sample_design_link_copied', designProperties());
+    trackAnalyticsEvent('sample_design_link_copied', designProperties());
     try {
       await navigator.clipboard.writeText(link);
       setLinkState({ status: 'copied', link });
@@ -781,7 +780,7 @@ function Configurator() {
   };
 
   const reserveDeposit = () => {
-    posthog.capture('sample_deposit_clicked', { ...designProperties(), deposit, mold: setOptions.mold });
+    trackAnalyticsEvent('sample_deposit_clicked', { ...designProperties(), deposit, mold: setOptions.mold });
     const { mode, link } = tenant.config.deposit;
     if (!tenant.demo && mode === 'link' && link) window.open(link, '_blank', 'noopener');
     if (!tenant.demo && mode === 'stripe' && receipt) {
@@ -902,7 +901,7 @@ function Configurator() {
       <div className={panelOpen ? 'builder-workspace' : 'builder-workspace builder-workspace--closed'}>
         <section className="visualizer" aria-label="Interactive 3D grillz preview">
           <ViewerBoundary
-            onError={(error) => posthog.capture('sample_3d_failed', { reason: error.message.slice(0, 200) })}
+            onError={(error) => trackAnalyticsEvent('sample_3d_failed', { reason: error.message.slice(0, 200) })}
           >
           <Scene
             // v1's layout treats 861–899px as desktop (compactLook is 860), so
@@ -952,7 +951,7 @@ function Configurator() {
                 onClick={() => {
                   setCloseUp(null);
                   setView({ side });
-                  posthog.capture('sample_view_changed', { view: side, step });
+                  trackAnalyticsEvent('sample_view_changed', { view: side, step });
                 }}
               >
                 {side === 'left' ? 'Left' : side === 'front' ? 'Front' : 'Right'}

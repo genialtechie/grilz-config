@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { usePostHog } from '@posthog/react';
+import { trackAnalyticsEvent } from '../../lib/analytics';
 import type { RootState } from '@react-three/fiber';
 import { useTenant } from '../../lib/tenant/useTenant';
 import { fontPairClass, themeStyle } from '../../lib/tenant/theme';
@@ -162,7 +162,6 @@ function PriceChip({ total, text, hidden, quote }: { total: number; text: (n: nu
 export default function CreatorApp() {
   const tenant = useTenant();
   const shop = tenant;
-  const posthog = usePostHog();
   const { catalog, config } = tenant;
   const showPrices = config.pricing.display !== 'hidden';
   const priceText = useCallback((n: number) => displayTotal(config.pricing, n, money).text, [config.pricing]);
@@ -282,7 +281,7 @@ export default function CreatorApp() {
   }, []);
 
   useEffect(() => {
-    posthog.capture('creator_opened', { restored: start?.source ?? 'none' });
+    trackAnalyticsEvent('creator_opened', { restored: start?.source ?? 'none' });
     // A shared link: take the design out of the address once it is read, so edits aren't confused with it.
     if (typeof window !== 'undefined' && hasDesignHash(window.location.hash)) {
       try {
@@ -349,7 +348,7 @@ export default function CreatorApp() {
     setStartBig(false);
     touch();
     setMode('build');
-    posthog.capture('creator_build_started', { build: buildId ?? 'empty', teeth: d.teeth.length });
+    trackAnalyticsEvent('creator_build_started', { build: buildId ?? 'empty', teeth: d.teeth.length });
   };
   const goDoor = () => {
     setSelOpen(false);
@@ -441,7 +440,7 @@ export default function CreatorApp() {
       photo,
       ...(words || picture ? { idea: { ...(words ? { words } : {}), ...(picture ? { picture } : {}) } } : {}),
     });
-    posthog.capture('creator_done', { teeth: spec.teeth.length, total, seconds: Math.round(performance.now() / 1000) });
+    trackAnalyticsEvent('creator_done', { teeth: spec.teeth.length, total, seconds: Math.round(performance.now() / 1000) });
     setMode('after');
   };
 
@@ -830,7 +829,7 @@ export default function CreatorApp() {
         return;
       }
       setAi((a) => ({ ...a, busy: false, error: result.code === 'no_builds_left' ? '' : result.error }));
-      posthog.capture('creator_ai_failed', { code: result.code });
+      trackAnalyticsEvent('creator_ai_failed', { code: result.code });
       return;
     }
     const next = fromSpec(shop, result.spec, fromStart ? blankDesign(shop) : design);
@@ -865,7 +864,7 @@ export default function CreatorApp() {
     touch();
     setMode('build');
     showUndo(`${summary(next)}${note ? `. ${note.split(/(?<=\.)\s/)[0]}` : ''}`, before, null, 'AI built it', 10000);
-    posthog.capture('creator_ai_built', { closest: result.closest, left: result.buildsLeft, picture: Boolean(pic) });
+    trackAnalyticsEvent('creator_ai_built', { closest: result.closest, left: result.buildsLeft, picture: Boolean(pic) });
   };
 
   const aiSend = (from: 'door' | 'build' = ai.from) => {
@@ -1055,7 +1054,7 @@ export default function CreatorApp() {
             onReady={(state) => {
               three.current = state;
             }}
-            onError={(error) => posthog.capture('creator_3d_failed', { reason: error.message.slice(0, 200) })}
+            onError={(error) => trackAnalyticsEvent('creator_3d_failed', { reason: error.message.slice(0, 200) })}
           />
         </Suspense>
 
