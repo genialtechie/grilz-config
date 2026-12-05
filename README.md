@@ -1,7 +1,63 @@
-# MagPollo custom commerce demo
+# vvslab — AI design and instant quoting for custom grillz
 
-The Vite application behind `commerce.magpollo.com`. It contains the marketing
-landing page and the interactive sample configurator.
+vvslab is Magpollo's production platform for custom grillz jewelers: a
+customer designs a grill on a jeweler's own branded shop and sees the price
+live, then it comes to the jeweler as an order. AI design and instant quote
+only — no STL or production file export; the jeweler's making process stays
+theirs.
+
+Live at <https://vvslab.magpollo.com>. This repo is the application behind
+it: the landing page, the builders, shop pages, the admin and shop-owner
+dashboards, and the pricing and render servers.
+
+## Shops (multi-tenant)
+
+Every jeweler gets their own branded shop — a **tenant config**
+(`src/lib/tenant/schema.ts`, validated with zod): brand, which options it
+sells, its prices, its deposit rule, lead routes and AI allowance. Shops live
+at `vvslab.magpollo.com/b/<slug>` and can connect their own domain. Live
+shops include Mr Frost Jewelry & Co., Slum Goddess Grillz, LuckeytheJeweler,
+Weezy Wit Da Drip and Kold Bidness Grillz.
+
+The option catalog itself (ids, labels, images, AI prompt text) stays
+platform-owned in `src/lib/renderSpec.ts`; a shop only chooses and prices
+options.
+
+- `src/lib/pricing.ts` is the price engine: pure functions of a design and a
+  tenant's pricing, shared by the builder and the server. It also supports
+  whole-set prices (`pricing.setPrices`, max 4 tiers).
+- `src/lib/tenant/vvslab.ts` is the platform's own shop config (tenant zero).
+  Its prices are the site's published prices.
+- The builder reads the tenant through `useTenant()`; `parseRenderSpec(spec, catalog)`
+  rejects options a shop does not sell.
+- `npm test` runs the golden tests: tenant zero must price, summarize and prompt
+  20 sample designs exactly as before (`src/lib/__tests__/fixtures/golden.json`).
+  Regenerate that file only when a price or prompt change is intended.
+
+## Builder versions
+
+Two builders, flipped per shop — never all at once:
+
+- v2 (`CreatorApp`) is production as of Dec 2, 2026. New shops get v2.
+- v1 (`Configurator`) is still available. Shops flip versions themselves, and
+  an admin can flip for them. A shop that switches gets a 30-day switch-back
+  window.
+
+## Ordering flow
+
+- A shop's customers design on the shop page and see the price live; the
+  order comes to the jeweler through the shop's lead routes.
+- Stripe checkout, with deposits per the shop's deposit rule.
+- Claim links: a jeweler whose shop was built for them claims it by email
+  link and gets a 30-day trial (`CLAIM_TRIAL_DAYS` in `src/lib/trial.ts`).
+  Owner invites work the same way.
+- Shop owners sign in at `/dashboard`; platform admin is at `/admin`.
+
+## Stack
+
+Vite + React + TypeScript, Three.js 3D preview, Vercel (hosting + serverless
+functions), Supabase, Firebase (auth / phone sign-in), Stripe, PostHog,
+FLUX (Black Forest Labs) for AI photo renders.
 
 ## Development
 
@@ -113,20 +169,3 @@ To restore normal tracking in a browser:
 ```text
 https://commerce.magpollo.com/?mp_internal=0
 ```
-
-## Tenants (multi-shop)
-
-Every shop is a **tenant config** (`src/lib/tenant/schema.ts`, validated with zod):
-brand, which options it sells, its prices, its deposit rule, lead routes and AI
-allowance. The option catalog itself (ids, labels, images, AI prompt text) stays
-platform-owned in `src/lib/renderSpec.ts`; a shop only chooses and prices options.
-
-- `src/lib/pricing.ts` is the price engine: pure functions of a design and a
-  tenant's pricing, shared by the builder and the server.
-- `src/lib/tenant/vvslab.ts` is tenant zero, the public demo. Its prices are the
-  site's sample prices.
-- The builder reads the tenant through `useTenant()`; `parseRenderSpec(spec, catalog)`
-  rejects options a shop does not sell.
-- `npm test` runs the golden tests: tenant zero must price, summarize and prompt
-  20 sample designs exactly as before (`src/lib/__tests__/fixtures/golden.json`).
-  Regenerate that file only when a price or prompt change is intended.
