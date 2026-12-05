@@ -8,6 +8,7 @@ import './index.css';
 import App from './App.tsx';
 import {
   filterAndEnrichAnalyticsEvent,
+  initMixpanel,
   isInternalTraffic,
 } from './lib/analytics.ts';
 
@@ -18,6 +19,10 @@ const postHogOptions = {
   before_send: filterAndEnrichAnalyticsEvent,
   disable_session_recording: isInternalTraffic,
 } as const;
+
+// Mixpanel stays off when VITE_MIXPANEL_PROJECT_TOKEN is unset (local dev
+// without the var, or before Vercel env vars are set after merge).
+initMixpanel();
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

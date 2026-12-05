@@ -1,3 +1,5 @@
+import mixpanel from 'mixpanel-browser';
+import posthog from 'posthog-js';
 import type { CaptureResult } from 'posthog-js';
 import { scrubToken } from './emailSignIn';
 
@@ -101,26 +103,109 @@ const applyInternalTrafficControl = (): boolean => {
 export const isInternalTraffic = applyInternalTrafficControl();
 const campaignAttribution = captureCampaignAttribution();
 
+/**
+ * The properties every analytics event carries, shared by PostHog and
+ * Mixpanel: UTM attribution, version/traffic/offer tags, and scrubbed URL
+ * fields so a sign-in token never reaches either destination.
+ */
+export const enrichAnalyticsProperties = (
+  properties: Record<string, unknown>,
+): Record<string, unknown> => {
+  const props = { ...properties };
+  for (const key of ['$current_url', '$initial_current_url', '$referrer', '$initial_referrer', '$pathname']) {
+    if (key in props) props[key] = scrubToken(props[key]);
+  }
+  // Mixpanel stamps $current_url at track time; pass a scrubbed one
+  // explicitly so a sign-in token never reaches Mixpanel (main.tsx strips
+  // it from the URL before anything reads it).
+  if (!('$current_url' in props)) {
+    try {
+      props.$current_url = scrubToken(window.location.href);
+    } catch {
+      // No URL available — the event still goes out without it.
+    }
+  }
+  // Same for $referrer: the SDK auto-adds document.referrer and only
+  // redacts its own preview token, not our sign-in token. Pass a scrubbed
+  // one explicitly so the guarantee rests on this helper, not on the
+  // token-bearing page stripping its query at import.
+  if (!('$referrer' in props)) {
+    try {
+      const ref = document.referrer;
+      if (ref) props.$referrer = scrubToken(ref);
+    } catch {
+      // Keep the SDK value — the event still goes out without it.
+    }
+  }
+  return {
+    ...props,
+    ...campaignAttribution,
+    analytics_version: ANALYTICS_VERSION,
+    traffic_type: 'external',
+    // Separates this offer's events from other Magpollo projects in PostHog.
+    offer: 'jeweler_builder',
+  };
+};
+
 export const filterAndEnrichAnalyticsEvent = (
   event: CaptureResult | null,
 ): CaptureResult | null => {
   if (!event || isInternalTraffic) return null;
 
-  // Second guard: a sign-in token must never reach PostHog (main.tsx strips it first).
-  const properties = { ...event.properties };
-  for (const key of ['$current_url', '$initial_current_url', '$referrer', '$initial_referrer', '$pathname']) {
-    if (key in properties) properties[key] = scrubToken(properties[key]);
-  }
-
   return {
     ...event,
-    properties: {
-      ...properties,
-      ...campaignAttribution,
-      analytics_version: ANALYTICS_VERSION,
-      traffic_type: 'external',
-      // Separates this offer's events from other Magpollo projects in PostHog.
-      offer: 'jeweler_builder',
-    },
+    properties: enrichAnalyticsProperties(event.properties ?? {}),
   };
+};
+
+// ---- Mixpanel ----
+
+let mixpanelReady = false;
+
+/** True once Mixpanel has been initialised with a project token. */
+export const isMixpanelReady = (): boolean => mixpanelReady;
+
+/**
+ * Initialise Mixpanel from VITE_MIXPANEL_PROJECT_TOKEN. Safe to call when
+ * the token is missing (local dev without the var, or before Vercel env
+ * vars are set) — Mixpanel simply stays off and trackAnalyticsEvent only
+ * sends to PostHog. US residency is the SDK default (api.mixpanel.com);
+ * no autocapture and no automatic pageviews — this app mirrors its
+ * explicit capture calls only.
+ */
+export const initMixpanel = (): void => {
+  const token = import.meta.env.VITE_MIXPANEL_PROJECT_TOKEN;
+  if (!token || mixpanelReady) return;
+  try {
+    mixpanel.init(token, {});
+    mixpanelReady = true;
+  } catch {
+    // Analytics must never break the app.
+    mixpanelReady = false;
+  }
+};
+
+/**
+ * Fan-out for every product event: same name, same enriched properties to
+ * PostHog (existing) and Mixpanel (new). Internal traffic never leaves
+ * the browser. Neither destination failing may break the app.
+ */
+export const trackAnalyticsEvent = (
+  event: string,
+  properties?: Record<string, unknown>,
+): void => {
+  if (isInternalTraffic) return;
+  const enriched = enrichAnalyticsProperties(properties ?? {});
+  try {
+    posthog.capture(event, enriched);
+  } catch {
+    // PostHog failing must not drop the Mixpanel event (or break the app).
+  }
+  if (mixpanelReady) {
+    try {
+      mixpanel.track(event, enriched);
+    } catch {
+      // Mixpanel failing must not break the app.
+    }
+  }
 };

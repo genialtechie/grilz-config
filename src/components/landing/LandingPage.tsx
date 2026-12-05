@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { usePostHog } from '@posthog/react';
+import { trackAnalyticsEvent } from '../../lib/analytics';
 import '@fontsource/geist/400.css';
 import '@fontsource/geist/500.css';
 import '@fontsource/geist/600.css';
@@ -79,7 +79,6 @@ function Faq({ list }: { list: [string, string][] }) {
 }
 
 export default function LandingPage() {
-  const posthog = usePostHog();
   const tenant = useTenant();
   const builds = useMemo(() => showcaseBuilds(tenant), [tenant]);
   // MAG-211: the shoppers' questions, answered from the shop's config — and
@@ -106,8 +105,8 @@ export default function LandingPage() {
   useEffect(() => {
     if (viewed.current) return;
     viewed.current = true;
-    posthog.capture('commerce_landing_viewed', { page_path: window.location.pathname, landing_version: 'vvs_lab_front_door' });
-  }, [posthog]);
+    trackAnalyticsEvent('commerce_landing_viewed', { page_path: window.location.pathname, landing_version: 'vvs_lab_front_door' });
+  }, []);
 
   // One background from the top bar to the footer, overscroll included.
   useEffect(() => {
@@ -147,9 +146,9 @@ export default function LandingPage() {
   const onPieceReady = useCallback(() => setPieceReady(true), []);
   const build = builds[shown];
 
-  const signup = (placement: string) => () => posthog.capture('signup_cta_clicked', { placement });
-  const design = (placement: string) => () => posthog.capture('sample_configurator_cta_clicked', { placement });
-  const dm = (placement: string) => () => posthog.capture('contact_clicked', { placement, channel: 'instagram_dm' });
+  const signup = (placement: string) => () => trackAnalyticsEvent('signup_cta_clicked', { placement });
+  const design = (placement: string) => () => trackAnalyticsEvent('sample_configurator_cta_clicked', { placement });
+  const dm = (placement: string) => () => trackAnalyticsEvent('contact_clicked', { placement, channel: 'instagram_dm' });
 
   return (
     <div className="vl" ref={page}>
@@ -159,7 +158,7 @@ export default function LandingPage() {
           <span>Lab</span>
         </Link>
         <nav className="vl-bar-r" aria-label="Account">
-          <Link className="vl-pill" to={SIGN_IN} onClick={() => posthog.capture('sign_in_clicked', { placement: 'header' })}>
+          <Link className="vl-pill" to={SIGN_IN} onClick={() => trackAnalyticsEvent('sign_in_clicked', { placement: 'header' })}>
             Sign in
           </Link>
           <Link className="vl-pill vl-ink" to={SIGN_UP} onClick={signup('header')}>
