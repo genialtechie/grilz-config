@@ -26,7 +26,15 @@ export function looksAutomated({ honeypot, elapsedMs }: BotSignals): boolean {
   return false;
 }
 
-/** Verifies a Turnstile token. Passes when Turnstile isn't configured; fails closed on a bad token. */
+/**
+ * Hosts a token may be issued for (MAG-242). Shop domains never run the widget themselves (the check page runs on
+ * vvslab.io in an iframe), so a token naming any other host was made somewhere else and isn't accepted.
+ */
+const OWN_TURNSTILE_HOSTS = ['vvslab.io', 'vvslab.magpollo.com', 'localhost', '127.0.0.1'];
+export const isOwnTurnstileHost = (hostname: unknown) =>
+  typeof hostname === 'string' && OWN_TURNSTILE_HOSTS.some((own) => hostname === own || hostname.endsWith(`.${own}`));
+
+/** Verifies a Turnstile token. Passes when Turnstile isn't configured; fails closed on a bad token or another host's token. */
 export async function verifyTurnstile(token: unknown, ip: string, env: SpamEnv): Promise<boolean> {
   const secret = env.TURNSTILE_SECRET_KEY;
   if (!secret) return true;
@@ -37,8 +45,13 @@ export async function verifyTurnstile(token: unknown, ip: string, env: SpamEnv):
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams({ secret, response: token, remoteip: ip }),
     });
-    const result = (await response.json()) as { success?: boolean };
-    return result.success === true;
+    const result = (await response.json()) as { success?: boolean; hostname?: unknown };
+    if (result.success !== true) return false;
+    if (!isOwnTurnstileHost(result.hostname)) {
+      console.error('turnstile token issued for another host');
+      return false;
+    }
+    return true;
   } catch {
     // Cloudflare unreachable: let the other checks decide rather than lose a real lead.
     console.error('turnstile unreachable');
