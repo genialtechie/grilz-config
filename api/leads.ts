@@ -1,6 +1,7 @@
 import { waitUntil } from '@vercel/functions';
 import { handleLead } from '../server/leads.js';
 import { handlePromo } from '../server/promos.js';
+import { hostMatchesShop } from '../server/shopHost.js';
 
 // Vercel function: POST /api/leads. A customer sends their design to the shop.
 // Also POST /api/promo (rewritten to ?route=promo): the builder checks a promo
@@ -18,6 +19,11 @@ export async function POST(request: Request): Promise<Response> {
   }
   const ip = (request.headers.get('x-forwarded-for') ?? 'unknown').split(',')[0].trim();
   const route = new URL(request.url).searchParams.get('route');
+  // On a shop's own domain the request can only be for that shop (MAG-243).
+  const named = (payload as { tenant?: unknown } | null)?.tenant;
+  if (typeof named === 'string' && !(await hostMatchesShop(request.headers.get('host'), named, process.env))) {
+    return Response.json({ error: 'Invalid request.', code: 'wrong_shop' }, { status: 403, headers: { 'Cache-Control': 'no-store' } });
+  }
   const { status, body } = route === 'promo' ? await handlePromo(payload, ip, process.env) : await handleLead(payload, ip, process.env, waitUntil);
   return Response.json(body, { status, headers: { 'Cache-Control': 'no-store' } });
 }
