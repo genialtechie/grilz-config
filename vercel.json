@@ -1,4 +1,5 @@
 {
+  "redirects": [{ "source": "/((?!api/|embed\\.js).*)", "has": [{ "type": "host", "value": "vvslab.magpollo.com" }], "destination": "https://vvslab.io/$1", "permanent": true }],
   "functions": {
     "api/render.ts": {
       "maxDuration": 120
