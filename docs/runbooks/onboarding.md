@@ -53,7 +53,9 @@ shop up on someone's behalf. Needs a platform-admin account
 6. Optional: custom domain from the shop's **Share** tab (DNS records shown
    there), and the embed snippet for their website. No Cloudflare step: the
    "confirm you're human" check runs on vvslab.io, so a new custom domain needs
-   nothing else (MAG-242).
+   nothing else (MAG-242). A bare domain (`theirshop.com`) also gets `www.`,
+   which redirects to it. Once the domain is active, `vvslab.io/b/<slug>`
+   redirects to it, and the domain serves only that shop (MAG-243).
 
 ## Hand-off message to the jeweler
 

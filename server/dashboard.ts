@@ -234,7 +234,7 @@ async function domain(db: Db, userId: string, action: string, payload: Record<st
   if (!UUID.test(tenantId)) return reply(400, { error: 'invalid' });
   const role = await roleFor(db, userId, tenantId);
   if (!role) return reply(404, { error: 'not_found' });
-  if (action === 'domain') return reply(200, { domain: await domainState(db, tenantId) });
+  if (action === 'domain') return reply(200, { domain: await domainState(db, env, tenantId) });
   if (action === 'domain_check') {
     const result = await checkDomain(db, env, tenantId);
     return reply(result.status, result.body);
