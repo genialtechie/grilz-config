@@ -13,6 +13,14 @@
   },
   "rewrites": [
     {
+      "source": "/api/human-check",
+      "destination": "/api/tenant?route=human-check"
+    },
+    {
+      "source": "/human-check",
+      "destination": "/index.html"
+    },
+    {
       "source": "/api/describe",
       "destination": "/api/render?route=describe"
     },
@@ -148,6 +156,15 @@
         {
           "key": "Access-Control-Allow-Origin",
           "value": "*"
+        }
+      ]
+    },
+    {
+      "source": "/human-check",
+      "headers": [
+        {
+          "key": "Content-Security-Policy",
+          "value": "frame-ancestors *"
         }
       ]
     }

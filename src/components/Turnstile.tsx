@@ -1,8 +1,11 @@
 import { useEffect, useRef } from 'react';
 import { TURNSTILE_SITE_KEY } from '../lib/turnstile';
+import { humanCheckFrameSrc, needsHumanCheckFrame, readHumanCheckMessage } from '../lib/humanCheck';
 
 // Cloudflare Turnstile, rendered only when VITE_TURNSTILE_SITE_KEY is set.
-// "Managed" mode: most people never see a challenge.
+// "Managed" mode: most people never see a challenge. On a shop's own domain the
+// widget runs on vvslab.io in an iframe (MAG-242), so the shop's domain never
+// has to be on the widget's hostname list.
 
 type TurnstileApi = {
   render: (element: HTMLElement, options: Record<string, unknown>) => string;
@@ -36,11 +39,24 @@ const loadTurnstile = () => {
 
 export function Turnstile({ onToken }: { onToken: (token: string | null) => void }) {
   const container = useRef<HTMLDivElement | null>(null);
+  const frame = useRef<HTMLIFrameElement | null>(null);
   const callback = useRef(onToken);
   callback.current = onToken;
+  const framed = typeof window !== 'undefined' && needsHumanCheckFrame(window.location.host);
 
   useEffect(() => {
-    if (!TURNSTILE_SITE_KEY || !container.current) return;
+    if (!TURNSTILE_SITE_KEY) return;
+    if (framed) {
+      // Only the check page's own messages count: from our domain, and from our iframe.
+      const onMessage = (event: MessageEvent) => {
+        if (!frame.current || event.source !== frame.current.contentWindow) return;
+        const message = readHumanCheckMessage(event.origin, event.data);
+        if (message) callback.current(message.token);
+      };
+      window.addEventListener('message', onMessage);
+      return () => window.removeEventListener('message', onMessage);
+    }
+    if (!container.current) return;
     let widget: string | null = null;
     let cancelled = false;
     loadTurnstile()
@@ -59,8 +75,22 @@ export function Turnstile({ onToken }: { onToken: (token: string | null) => void
       cancelled = true;
       if (widget && window.turnstile) window.turnstile.remove(widget);
     };
-  }, []);
+  }, [framed]);
 
   if (!TURNSTILE_SITE_KEY) return null;
+  if (framed) {
+    return (
+      <iframe
+        ref={frame}
+        className="turnstile"
+        title="Confirm you’re human"
+        src={humanCheckFrameSrc(window.location.origin)}
+        width={300}
+        height={80}
+        style={{ border: 0 }}
+        loading="eager"
+      />
+    );
+  }
   return <div ref={container} className="turnstile" />;
 }

@@ -51,7 +51,9 @@ shop up on someone's behalf. Needs a platform-admin account
    deposit section → Connect Stripe). Until then use **Shop's payment link** or
    no deposit.
 6. Optional: custom domain from the shop's **Share** tab (DNS records shown
-   there), and the embed snippet for their website.
+   there), and the embed snippet for their website. No Cloudflare step: the
+   "confirm you're human" check runs on vvslab.io, so a new custom domain needs
+   nothing else (MAG-242).
 
 ## Hand-off message to the jeweler
 

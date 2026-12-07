@@ -1,4 +1,5 @@
 import { next, rewrite } from '@vercel/functions';
+import { isPlatformHost } from './src/lib/platformHost.js';
 
 // Custom domains (MAG-198). Vercel serves a static file before it applies the
 // rewrites in vercel.json, and "/" is always index.html, so a rewrite of "/"
@@ -7,25 +8,7 @@ import { next, rewrite } from '@vercel/functions';
 // host and serves the app with the shop marked in the page. Only "/" goes
 // through here (see config.matcher); every other path is served as before.
 
-/**
- * Our own hosts keep the VVS Lab landing page: magpollo.com and its
- * subdomains (vvslab., commerce., grillz.; shops can't claim them, see
- * server/domains.ts), Vercel deployment and preview URLs, and local dev.
- * A host missing from this list is still safe: shop-page finds no shop for it
- * and serves the plain app.
- */
-export const isPlatformHost = (host: string) => {
-  const name = host.toLowerCase().replace(/:\d+$/, '');
-  return (
-    name === 'magpollo.com' ||
-    name.endsWith('.magpollo.com') ||
-    name === 'vvslab.io' ||
-    name.endsWith('.vvslab.io') ||
-    name.endsWith('.vercel.app') ||
-    name === 'localhost' ||
-    name === '127.0.0.1'
-  );
-};
+export { isPlatformHost };
 
 export const config = { matcher: '/' };
 

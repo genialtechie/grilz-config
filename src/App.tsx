@@ -1,6 +1,7 @@
 import { lazy, Suspense } from 'react';
 import { loadable } from './lib/loadable';
 import { Route, Routes } from 'react-router-dom';
+import HumanCheck from './components/HumanCheck';
 import { CreatorShell } from './components/creator/CreatorShell';
 import LandingPage from './components/landing/LandingPage';
 import { OwnSiteTenant } from './lib/tenant/ownSite';
@@ -62,6 +63,7 @@ function App() {
       />
       {LabPage && <Route path="/lab" element={<Suspense fallback={null}><LabPage /></Suspense>} />}
       {AfterLab && <Route path="/lab/after" element={<Suspense fallback={null}><AfterLab /></Suspense>} />}
+      <Route path="/human-check" element={<HumanCheck />} />
       <Route path="/signup" element={<Suspense fallback={null}><SignupPage /></Suspense>} />
       <Route path="/claim/*" element={<Suspense fallback={null}><ClaimPage /></Suspense>} />
       <Route path="/privacy" element={<Suspense fallback={null}><PrivacyPage /></Suspense>} />
