@@ -19,6 +19,14 @@ describe('custom domains', () => {
     }
   });
 
+  it('refuses vvslab.io and every subdomain of it, so no shop can claim our domain', () => {
+    for (const bad of ['vvslab.io', 'www.vvslab.io', 'build.vvslab.io', 'VVSLAB.IO']) {
+      expect(normaliseDomain(bad).ok, bad).toBe(false);
+    }
+    // A different domain that only ends the same way is still a shop's to use.
+    expect(normaliseDomain('notvvslab.io')).toEqual({ ok: true, domain: 'notvvslab.io' });
+  });
+
   it('gives a CNAME for subdomains, an A record for apex domains, plus any ownership TXT', () => {
     expect(dnsRecords('build.goldmouth.com')).toEqual([{ type: 'CNAME', name: 'build', value: 'cname.vercel-dns.com', why: expect.any(String) }]);
     expect(dnsRecords('goldmouth.com')[0]).toMatchObject({ type: 'A', name: '@', value: '76.76.21.21' });

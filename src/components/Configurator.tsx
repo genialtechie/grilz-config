@@ -1645,7 +1645,7 @@ function Configurator() {
                   {tenant.demo && <p className="fine-print">Sample pricing shown. A jeweler sets their own prices, options and deposit.</p>}
                   {!tenant.demo && brand.poweredBy && (
                     <p className="powered-by">
-                      Powered by <a href="https://vvslab.magpollo.com/?utm_source=shop&utm_medium=powered_by" target="_blank" rel="noreferrer">VVS Lab</a>
+                      Powered by <a href="https://vvslab.io/?utm_source=shop&utm_medium=powered_by" target="_blank" rel="noreferrer">VVS Lab</a>
                     </p>
                   )}
                 </>

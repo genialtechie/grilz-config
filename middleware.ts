@@ -19,6 +19,8 @@ export const isPlatformHost = (host: string) => {
   return (
     name === 'magpollo.com' ||
     name.endsWith('.magpollo.com') ||
+    name === 'vvslab.io' ||
+    name.endsWith('.vvslab.io') ||
     name.endsWith('.vercel.app') ||
     name === 'localhost' ||
     name === '127.0.0.1'

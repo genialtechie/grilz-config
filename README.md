@@ -1,6 +1,6 @@
 # vvslab
 
-The configurator/builder codebase for custom grillz shops. Production at https://vvslab.magpollo.com.
+The configurator/builder codebase for custom grillz shops. Production at https://vvslab.io.
 
 ## Setup
 
@@ -42,4 +42,4 @@ Cost guards: 3 renders per visitor (`MAX_RENDERS_PER_VISITOR`), a daily generati
 
 Events: `commerce_landing_viewed`, `sample_configurator_cta_clicked`, `sample_configurator_opened`, `sample_design_started`, `sample_design_reviewed`, `sample_configuration_completed`, `sample_lead_submitted`, `sample_render_started` / `completed` / `failed`, `sample_step_viewed`, `sample_deposit_clicked`, `contact_clicked`.
 
-Exclude a browser from tracking (sets a local flag; the parameter is stripped from the URL immediately): `https://vvslab.magpollo.com/?mp_internal=1` to exclude, `?mp_internal=0` to restore.
+Exclude a browser from tracking (sets a local flag; the parameter is stripped from the URL immediately): `https://vvslab.io/?mp_internal=1` to exclude, `?mp_internal=0` to restore.

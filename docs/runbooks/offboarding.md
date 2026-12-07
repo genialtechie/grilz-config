@@ -46,7 +46,7 @@ day).
    - Anything ending in `Run Offboard again to finish.`: press **Finish
      offboarding** (same place). If it keeps failing, see *Troubleshooting*.
 5. **Check**:
-   - `https://vvslab.magpollo.com/b/<slug>` shows "This builder is closed"
+   - `https://vvslab.io/b/<slug>` shows "This builder is closed"
      (allow up to a minute for caches).
    - Stripe Dashboard → Customers → the shop → subscription shows "Cancels
      <date>".

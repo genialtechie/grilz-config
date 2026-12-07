@@ -64,14 +64,14 @@ INTEGRATION_SUPABASE_URL=http://127.0.0.1:54321 INTEGRATION_SERVICE_KEY=<local s
 `/dashboard` is the jeweler's console: leads (search, notes, CSV), shop editor with a live preview, stats and team.
 
 - **Accounts are invitation only.** Turn off public sign-up in Supabase (Authentication → Sign In / Providers → "Allow new users to sign up" off; keep the Email provider on). `POST /api/dashboard/invite` refuses to run while sign-up is on.
-- Add `https://vvslab.magpollo.com/dashboard` to Authentication → URL Configuration → Redirect URLs.
+- Add `https://vvslab.io/dashboard` to Authentication → URL Configuration → Redirect URLs.
 - Invites are pending in `member_invites` until the invitee signs in with that email (`accept_member_invites()`); admins add a shop's first owner from the shop's Team tab in `/admin`.
 - Members publish through `POST /api/dashboard/publish` (validated; AI allowance and footer kept from the live config). Drafts written by members are locked the same way by a trigger.
 - Optional: `POSTHOG_PERSONAL_API_KEY` and `POSTHOG_PROJECT_ID` (prod) add builder views to the Stats tab.
 
 ## Embed and custom domains (Stage 6)
 
-**Embed.** Shops paste `<script src="https://vvslab.magpollo.com/embed.js" data-shop="<slug>" async></script>` (or a `<div data-vvslab-shop="<slug>">` placeholder when the script must go in the head). Wide screens get the builder inline; phones get a button that opens it full screen. Leads carry `source.embed` (the website's hostname). `/admin` and `/dashboard` refuse to be framed.
+**Embed.** Shops paste `<script src="https://vvslab.io/embed.js" data-shop="<slug>" async></script>` (or a `<div data-vvslab-shop="<slug>">` placeholder when the script must go in the head). Wide screens get the builder inline; phones get a button that opens it full screen. Leads carry `source.embed` (the website's hostname). `/admin` and `/dashboard` refuse to be framed.
 
 **Custom domains.** Owners connect one domain per shop from Share → Your own domain. The server adds it to the Vercel project and shows the DNS record (CNAME `cname.vercel-dns.com` for a subdomain, A `76.76.21.21` for an apex, plus a TXT if Vercel asks for proof of ownership). It goes live once Vercel reports it verified and DNS points at us; then `/` on that host serves the shop (vercel.json rewrites `/` on any other host to `/api/shop-page?domain=1`). Unverified claims lapse after 48 hours.
 

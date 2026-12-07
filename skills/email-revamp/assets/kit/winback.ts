@@ -109,7 +109,7 @@ export async function runWinback(env: MarketingEnv & { MARKETING_REPLY_TO?: stri
     select: 'id,slug,name,plan,billing_status,trial_ends_at,current_period_end',
   });
   run.shops = rows.length;
-  const origin = env.PUBLIC_ORIGIN || 'https://vvslab.magpollo.com';
+  const origin = env.PUBLIC_ORIGIN || 'https://vvslab.io';
   const count = (key: MarketingResult | 'no_owner') => (run.results[key] = (run.results[key] ?? 0) + 1);
   for (const row of rows) {
     const paused = pausedSince(row);

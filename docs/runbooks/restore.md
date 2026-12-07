@@ -34,7 +34,7 @@ everything since the backup, so first ask whether a targeted fix would do.
 2. Supabase → project `grillz` → Database → Backups → pick the backup or PITR
    time → Restore. The project is unavailable during the restore.
 3. After it finishes:
-   - `curl -s https://vvslab.magpollo.com/api/health` → `ok: true`.
+   - `curl -s https://vvslab.io/api/health` → `ok: true`.
    - Migrations: `select version from supabase_migrations.schema_migrations order by version desc limit 3;`
      must match the latest file in `supabase/migrations/`. Re-apply any newer ones.
    - Stripe: Developers → Webhooks → resend events since the restore point, so

@@ -120,7 +120,7 @@ export async function handleSignup(payload: unknown, ip: string, env: SignupEnv)
   if (chosenSlug && (await taken(chosenSlug))) return reply(409, { error: 'taken', field: 'slug', message: 'That link is taken. Try another.' });
   const slug = chosenSlug || (await pickSlug(name, instagram, taken));
 
-  const origin = (env.PUBLIC_ORIGIN || 'https://vvslab.magpollo.com').replace(/\/$/, '');
+  const origin = (env.PUBLIC_ORIGIN || 'https://vvslab.io').replace(/\/$/, '');
   const signIn = await signInLink(db, email, origin, slug);
   const access = signIn.ok ? { link: signIn.url, userId: signIn.userId } : null;
   if (!access) {

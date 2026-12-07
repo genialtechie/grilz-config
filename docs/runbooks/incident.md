@@ -10,7 +10,7 @@ alert: …"** (the daily spend and error check). See `HANDOFF.md` →
 
 ## 1. Triage (5 minutes)
 
-1. **Health:** `curl -s https://vvslab.magpollo.com/api/health`. 200 with
+1. **Health:** `curl -s https://vvslab.io/api/health`. 200 with
    `"ok":true` means the database answers, every live shop's config is valid
    and the AI, email and lead-token keys are set. A 503 names the failing check:
 
@@ -22,7 +22,7 @@ alert: …"** (the daily spend and error check). See `HANDOFF.md` →
 
    Health doesn't cover Stripe, Black Forest Labs credits, email delivery or the
    daily cron, so a green health doesn't rule those out.
-2. **Scope:** one shop or all? Try the demo `https://vvslab.magpollo.com/b/vvslab`
+2. **Scope:** one shop or all? Try the demo `https://vvslab.io/b/vvslab`
    (bundled, works without the database) and the affected `/b/<slug>`.
 3. **Recent change?** Vercel → Deployments: was something deployed in the last
    hours? If the timing matches, **roll back first** (§2), investigate after.

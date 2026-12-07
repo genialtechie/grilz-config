@@ -179,7 +179,7 @@ export function LeadCapture({
         {demo
           ? 'Demo: your details go to MagPollo (not a jeweler) so we can follow up about setting this up for your store.'
           : `Your design and contact go only to ${shopName}. Studio photos are AI-generated from your design.`}{' '}
-        <a href="https://vvslab.magpollo.com/privacy" target="_blank" rel="noopener">Privacy</a>
+        <a href="https://vvslab.io/privacy" target="_blank" rel="noopener">Privacy</a>
       </p>
     </form>
   );

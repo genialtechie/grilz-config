@@ -76,7 +76,7 @@ export function shopBrand(brand: TenantConfig['brand'], origin: string): Brand {
     name: brand.name,
     logo: brand.logo ? { src: at(origin, brand.logo), alt: brand.name, height: 36 } : { wordmark: brand.name },
     signOff: `— ${brand.name}`,
-    footerMark: { poweredBy: { label: 'VVS Lab', href: 'https://vvslab.magpollo.com/?utm_source=email&utm_medium=powered_by' } },
+    footerMark: { poweredBy: { label: 'VVS Lab', href: 'https://vvslab.io/?utm_source=email&utm_medium=powered_by' } },
     light: { page: '#ffffff', text: '#1b1714', muted: '#6f655a', line: '#ece5da', highlight: accent, link: accent, button: accent, buttonText: '#ffffff' },
     dark: { page: '#1b1714', text: '#f3ede4', muted: '#b5a995', line: '#3b332b', highlight: '#f3ede4', link: '#f3ede4', button: accent, buttonText: '#ffffff' },
     fonts: { serif: SERIF, sans: SANS, webFontCss: INSTRUMENT_SERIF },

@@ -22,7 +22,7 @@ domain setup).
 ```
               customers                           jewelers / VVS Lab admins
                   │                                         │
-   vvslab.magpollo.com/b/<slug>                 /dashboard        /admin
+   vvslab.io/b/<slug>                 /dashboard        /admin
    build.theirshop.com  (custom domain)            │                 │
    <script src=…/embed.js> on their site           │  Supabase Auth (magic link, PKCE)
                   │                                │  + RLS-scoped reads/writes
@@ -60,7 +60,7 @@ Routing lives in [`vercel.json`](../vercel.json) (rewrites, headers, cron) and
 
 | Path | Served by | Notes |
 | --- | --- | --- |
-| `/` on `vvslab.magpollo.com` | SPA → `LandingPage` | Marketing page |
+| `/` on `vvslab.io` | SPA → `LandingPage` | Marketing page |
 | `/` on any other host | `api/shop-page.ts?domain=1` | Custom domain: looks up the shop by host, injects `<meta name="vvs-shop">`, SPA renders that shop |
 | `/b/<slug>` | `api/shop-page.ts?slug=` | Rewrites `index.html` head (title, OG image) per shop; SPA renders `ShopPage` |
 | `/configurator` | SPA | Original demo configurator |
@@ -221,7 +221,7 @@ also change team roles, revoke invites and upload the logo.
 
 ### 6. Embed and custom domains
 
-- **Embed**: shops paste `<script src="https://vvslab.magpollo.com/embed.js"
+- **Embed**: shops paste `<script src="https://vvslab.io/embed.js"
   data-shop="<slug>" async>` (or a `<div data-vvslab-shop>` placeholder).
   Inline iframe on wide screens, full-screen button on phones. Leads record the
   embedding site's hostname in `source.embed`.
@@ -381,7 +381,7 @@ ships to the browser.
 | `FLUX_API_KEY` | yes | Black Forest Labs renders | No studio photos; `/api/health` reports 503 |
 | `RESEND_API_KEY` | yes | All email | Emails skipped (logged as `email_skipped`); `/api/health` reports 503 |
 | `PLATFORM_LEADS_EMAIL` | yes | Demo/test leads, allowance warnings | Those emails have no recipient |
-| `PUBLIC_ORIGIN` | recommended | Links in emails and Stripe return URLs | Defaults to `https://vvslab.magpollo.com` |
+| `PUBLIC_ORIGIN` | recommended | Links in emails and Stripe return URLs | Defaults to `https://vvslab.io` |
 | `EMAIL_FROM_DOMAIN` | optional | Sender domain (`leads@…`) | Defaults to `vvslab.magpollo.com` |
 | `EMAIL_MARKETING_FROM_DOMAIN` | for marketing | Marketing sender (`hello@news.vvslab.magpollo.com`) | Marketing mail isn't sent (`not_configured`) |
 | `ANNOUNCE_TEST_TO` | for announcements | Comma-separated addresses that get `audience: 'test'` announcements | Test announcements go nowhere |
@@ -409,7 +409,7 @@ ships to the browser.
 
 **Supabase dashboard settings the code depends on**: Authentication → "Allow
 new users to sign up" **off** (signup and invites refuse to run otherwise);
-`https://vvslab.magpollo.com/dashboard` in the redirect URL allow-list.
+`https://vvslab.io/dashboard` in the redirect URL allow-list.
 
 **Stripe settings**: two webhook endpoints. Platform:
 `/api/stripe/webhook` with `customer.subscription.created|updated|deleted`.

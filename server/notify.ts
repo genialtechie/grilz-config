@@ -90,7 +90,7 @@ async function tenantFor(db: Db, tenantId: string, env: NotifyEnv): Promise<Publ
 
 export async function notifyLead(leadId: string, reason: NotifyReason, env: NotifyEnv): Promise<'sent' | 'skipped' | 'already' | 'failed' | 'photo_sent'> {
   const db = createDb(env);
-  const origin = env.PUBLIC_ORIGIN || 'https://vvslab.magpollo.com';
+  const origin = env.PUBLIC_ORIGIN || 'https://vvslab.io';
 
   // Claim the first email. Only one caller gets the row back.
   const [claimed] = await db.update<LeadRow>('leads', { id: `eq.${leadId}`, notified_at: 'is.null' }, { notified_at: new Date().toISOString() });
@@ -175,7 +175,7 @@ export async function notifyLead(leadId: string, reason: NotifyReason, env: Noti
 /** Tells the shop a customer paid their deposit (from the Stripe webhook, once per lead). */
 export async function notifyDepositPaid(leadId: string, amount: number, env: NotifyEnv): Promise<'sent' | 'skipped' | 'failed'> {
   const db = createDb(env);
-  const origin = env.PUBLIC_ORIGIN || 'https://vvslab.magpollo.com';
+  const origin = env.PUBLIC_ORIGIN || 'https://vvslab.io';
   const [row] = await db.select<LeadRow>('leads', { id: `eq.${leadId}` });
   if (!row) return 'skipped';
   const tenant = await tenantFor(db, row.tenant_id, env);

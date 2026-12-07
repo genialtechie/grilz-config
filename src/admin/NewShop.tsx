@@ -46,7 +46,7 @@ export function NewShop() {
         </label>
         <label className="admin-field">
           <span>Link</span>
-          <div className="admin-prefix"><em>vvslab.magpollo.com/b/</em>
+          <div className="admin-prefix"><em>vvslab.io/b/</em>
             <input value={effectiveSlug} onChange={(event) => { setSlugEdited(true); setSlug(event.target.value.toLowerCase()); }} maxLength={40} />
           </div>
           {slugError && <small className="admin-error">{slugError}</small>}

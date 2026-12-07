@@ -38,7 +38,7 @@ export type ClaimState = 'open' | 'claimed' | 'expired' | 'revoked' | 'invalid';
 
 const reply = (status: number, body: unknown): ApiResult => ({ status, body, headers: { 'Cache-Control': 'no-store' } });
 export const hashToken = (token: string) => createHash('sha256').update(token).digest('hex');
-const originOf = (env: { PUBLIC_ORIGIN?: string }) => (env.PUBLIC_ORIGIN || 'https://vvslab.magpollo.com').replace(/\/$/, '');
+const originOf = (env: { PUBLIC_ORIGIN?: string }) => (env.PUBLIC_ORIGIN || 'https://vvslab.io').replace(/\/$/, '');
 
 const stateOf = (link: LinkRow, owned: boolean, now = Date.now()): ClaimState => {
   if (link.claimed_at || owned) return 'claimed';

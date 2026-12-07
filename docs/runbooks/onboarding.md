@@ -19,7 +19,7 @@ Nothing to do unless something goes wrong. What happens (`server/signup.ts`):
 ### Check a new signup
 
 - `/admin` lists the shop (status Draft, plan Trial).
-- Their page `https://vvslab.magpollo.com/b/<slug>` says the builder will be
+- Their page `https://vvslab.io/b/<slug>` says the builder will be
   back soon until they go live.
 
 ### When a jeweler says "I didn't get the email" / "the link doesn't work"
@@ -55,9 +55,9 @@ shop up on someone's behalf. Needs a platform-admin account
 
 ## Hand-off message to the jeweler
 
-> Your VVS Lab builder is live at https://vvslab.magpollo.com/b/<slug>. Design
+> Your VVS Lab builder is live at https://vvslab.io/b/<slug>. Design
 > requests go to <lead email>. Sign in any time at
-> https://vvslab.magpollo.com/dashboard with this email to see requests,
+> https://vvslab.io/dashboard with this email to see requests,
 > change prices or add your team.
 
 ## Done when
