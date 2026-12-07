@@ -15,7 +15,7 @@ import './claim.css';
 type Shop = { name: string; slug: string; logo?: string | null; accent?: string; from?: number | null };
 type Status = { state: 'loading' | 'open' | 'claimed' | 'expired' | 'revoked' | 'invalid' | 'error'; shop?: Shop };
 
-const host = typeof window === 'undefined' ? 'vvslab.magpollo.com' : window.location.host;
+const host = typeof window === 'undefined' ? 'vvslab.io' : window.location.host;
 const usd = (value: number) => `$${value.toLocaleString('en-US')}`;
 
 /** Their builder as customers will see it: their name, their colour, a starting price. */

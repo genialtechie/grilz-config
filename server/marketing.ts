@@ -21,7 +21,7 @@ export const TOPICS: Record<Topic, string> = {
 
 export type MarketingEnv = TenantEnv & EmailEnv & TokenEnv & { PUBLIC_ORIGIN?: string };
 
-const origin = (env: MarketingEnv) => (env.PUBLIC_ORIGIN || 'https://vvslab.magpollo.com').replace(/\/$/, '');
+const origin = (env: MarketingEnv) => (env.PUBLIC_ORIGIN || 'https://vvslab.io').replace(/\/$/, '');
 const secretFor = (env: TokenEnv) => env.LEAD_TOKEN_SECRET || env.SUPABASE_SERVICE_ROLE_KEY || '';
 const normalise = (email: string) => email.trim().toLowerCase();
 

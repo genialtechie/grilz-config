@@ -1,7 +1,7 @@
 /*
  * VVS Lab builder embed.
  *
- *   <script src="https://vvslab.magpollo.com/embed.js" data-shop="your-shop" async></script>
+ *   <script src="https://vvslab.io/embed.js" data-shop="your-shop" async></script>
  *
  * Puts the shop's 3D builder on its own website, where the tag sits. Site
  * builders that only allow scripts in the page head can use a placeholder
@@ -21,9 +21,9 @@
   var script = document.currentScript;
   var origin = (function () {
     try {
-      return new URL(script && script.src ? script.src : 'https://vvslab.magpollo.com/embed.js').origin;
+      return new URL(script && script.src ? script.src : 'https://vvslab.io/embed.js').origin;
     } catch (e) {
-      return 'https://vvslab.magpollo.com';
+      return 'https://vvslab.io';
     }
   })();
   var SLUG = /^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$/;

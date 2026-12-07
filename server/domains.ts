@@ -17,7 +17,7 @@ type DomainRow = { id: string; tenant_id: string; domain: string; status: 'pendi
 
 const HOST = /^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
 /** Our own and shared hosting domains can't be claimed by a shop. */
-const BLOCKED = ['magpollo.com', 'vercel.app', 'vercel.com', 'vercel.sh', 'now.sh', 'supabase.co', 'supabase.com', 'localhost', 'github.io', 'netlify.app', 'pages.dev', 'workers.dev'];
+const BLOCKED = ['magpollo.com', 'vvslab.io', 'vercel.app', 'vercel.com', 'vercel.sh', 'now.sh', 'supabase.co', 'supabase.com', 'localhost', 'github.io', 'netlify.app', 'pages.dev', 'workers.dev'];
 
 export const hasDomains = (env: DomainEnv) => Boolean(env.VERCEL_DOMAINS_TOKEN && env.VERCEL_PROJECT_ID);
 

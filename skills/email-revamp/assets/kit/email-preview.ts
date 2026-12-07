@@ -17,7 +17,7 @@ const PORT = 5310;
 const local = `http://127.0.0.1:${PORT}`;
 // Emails are rendered with the real origin (so links read right); only the
 // image assets are pointed at the local server.
-const origin = 'https://vvslab.magpollo.com';
+const origin = 'https://vvslab.io';
 const localAssets = (html: string) => html.replaceAll(`${origin}/assets/`, `${local}/assets/`);
 
 const lead: LeadForEmail = {

@@ -39,7 +39,7 @@ type Tenant = {
 const TENANT = 'id,slug,name,status,plan,trial_ends_at,stripe_customer_id,stripe_subscription_id,stripe_account_id,stripe_charges_enabled,billing_status';
 
 const reply = (status: number, body: unknown): ApiResult => ({ status, body, headers: { 'Cache-Control': 'no-store' } });
-const origin = (env: BillingEnv) => (env.PUBLIC_ORIGIN || 'https://vvslab.magpollo.com').replace(/\/$/, '');
+const origin = (env: BillingEnv) => (env.PUBLIC_ORIGIN || 'https://vvslab.io').replace(/\/$/, '');
 
 /** Days past a failed payment before a shop's page is paused. */
 export const GRACE_DAYS = 7;

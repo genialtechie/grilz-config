@@ -150,7 +150,7 @@ export async function runAnnouncements(
   const run: AnnouncementRun = { due: due.map((item) => item.id), recipients: 0, results: {}, capped: false };
   if (!due.length || !hasDb(env)) return run;
   const db = createDb(env);
-  const origin = env.PUBLIC_ORIGIN || 'https://vvslab.magpollo.com';
+  const origin = env.PUBLIC_ORIGIN || 'https://vvslab.io';
   const testers = (env.ANNOUNCE_TEST_TO ?? '').split(',').map((address) => address.trim().toLowerCase()).filter(Boolean);
 
   let owners: string[] | null = null;

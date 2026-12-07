@@ -84,7 +84,7 @@ export async function resendConfirmation(db: Db, user: AuthUser, env: EmailEnv &
   if (!user.email) return 'failed';
   const last = Number(user.app_metadata?.[SENT] ?? 0);
   if (Date.now() - last < RESEND_GAP_MS) return 'wait';
-  const origin = (env.PUBLIC_ORIGIN || 'https://vvslab.magpollo.com').replace(/\/$/, '');
+  const origin = (env.PUBLIC_ORIGIN || 'https://vvslab.io').replace(/\/$/, '');
   const link = await emailSignIn(db, user.email, origin, shop);
   if (!link) return 'failed';
   await db.authUpdateAppMetadata(user.id, { [SENT]: Date.now() });

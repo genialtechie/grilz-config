@@ -143,7 +143,7 @@ export async function runTrialSequence(env: MarketingEnv & { MARKETING_REPLY_TO?
     select: 'id,slug,name,status,plan,billing_status,trial_ends_at,trial_started_at,created_at,created_via,stripe_charges_enabled',
   });
   run.shops = rows.length;
-  const origin = env.PUBLIC_ORIGIN || 'https://vvslab.magpollo.com';
+  const origin = env.PUBLIC_ORIGIN || 'https://vvslab.io';
   const replyTo = marketingReplyTo(env);
   const count = (key: MarketingResult | 'no_owner' | HaleemResult) => (run.results[key] = (run.results[key] ?? 0) + 1);
   for (const row of rows) {

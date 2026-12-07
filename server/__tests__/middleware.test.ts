@@ -26,11 +26,11 @@ describe('routing middleware', () => {
   });
 
   it('keeps the landing page on our own hosts and previews', () => {
-    for (const host of ['vvslab.magpollo.com', 'commerce.magpollo.com', 'grillz.magpollo.com', 'magpollo.com', 'grilz-config.vercel.app', 'grilz-config-git-x-team.vercel.app', 'localhost:5173', '127.0.0.1:4173']) {
+    for (const host of ['vvslab.magpollo.com', 'vvslab.io', 'www.vvslab.io', 'commerce.magpollo.com', 'grillz.magpollo.com', 'magpollo.com', 'grilz-config.vercel.app', 'grilz-config-git-x-team.vercel.app', 'localhost:5173', '127.0.0.1:4173']) {
       expect(isPlatformHost(host), host).toBe(true);
       expect(route(`http://${host}/`), host).toBe('next');
     }
-    for (const host of ['build.genialtechie.site', 'magpollo.com.evil.site', 'notmagpollo.com', 'vercel.app.shop.com']) expect(isPlatformHost(host), host).toBe(false);
+    for (const host of ['build.genialtechie.site', 'magpollo.com.evil.site', 'notmagpollo.com', 'vercel.app.shop.com', 'vvslab.io.evil.site', 'notvvslab.io']) expect(isPlatformHost(host), host).toBe(false);
   });
 
   it('leaves every other path alone', () => {

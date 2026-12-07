@@ -19,7 +19,7 @@
 
 - All redesign work goes on the `redesign` branch and is pushed there.
   Never push it to `main`, merge it, or change anything the live site
-  (vvslab.magpollo.com) depends on until the owner says so.
+  (vvslab.io) depends on until the owner says so.
 - The living plan and the prototype are private Claude artifacts; their
   sources and a README are in `docs/redesign/`. Starting fresh (another
   session or account)? Read `docs/redesign/HANDOFF.md` first; `plan.md`

@@ -133,7 +133,7 @@ async function invite(db: Db, user: { id: string; email?: string }, payload: Rec
   // Every outcome gets the same answer, so this can't be used to learn who has an account.
   const done = reply(200, { invited: true, message: `If ${email} can be added, they'll get an email to join. They appear on the team once they sign in.` });
 
-  const origin = (env.PUBLIC_ORIGIN || 'https://vvslab.magpollo.com').replace(/\/$/, '');
+  const origin = (env.PUBLIC_ORIGIN || 'https://vvslab.io').replace(/\/$/, '');
   const link = await signInLink(db, email, origin, tenant.slug);
   if (!link.ok && link.reason === 'auth') return reply(502, { error: 'auth', message: 'Couldn’t send the invite. Try again in a minute.' });
   if (!link.ok) {
