@@ -174,9 +174,13 @@ export const PricingSchema = z.object({
    * Iced opal (MAG-169): an opal centre inside a border of stones. The same
    * shape as icedOpenFace: this share (%) of the stone and setting price plus
    * an opal price per tooth. Absent fields fall back to the iced open-face
-   * share and the Opals finish price.
+   * share and the Opals finish price. custom is the on/off switch for a
+   * separate iced price (MAG-226, same as MAG-225): off, iced opal teeth
+   * use the Opals price, never below $0, and perTooth is ignored; on,
+   * perTooth applies, a charge or a discount. No custom key with a
+   * perTooth (saved before the switch) counts as on.
    */
-  icedOpal: z.object({ stoneShare: z.number().min(0).max(100).optional(), perTooth: money.optional() }).optional(),
+  icedOpal: z.object({ stoneShare: z.number().min(0).max(100).optional(), perTooth: signedMoney.optional(), custom: z.boolean().optional() }).optional(),
   /**
    * Metal linked to the live market price (see lib/metalMarket): grams of
    * metal per tooth and labour per tooth for each metal, plus a markup on the

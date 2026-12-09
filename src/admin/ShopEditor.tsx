@@ -4,7 +4,7 @@ import { Archive, ArrowLeft, Eye, EyeOff, Pause, Play, Rocket, Save, Trash2, Upl
 import { CHARMS, CUTS, DIAMOND_GRADES, GRILLZ_TYPES, INSCRIPTION_STYLES, KARATS, MAX_ADD_ONS, METALS, MOLDS, SETTINGS, STONES, STYLES, TOOTH_EXTRAS, type CutId, type ExtraId, type GradeId } from '../lib/renderSpec';
 import { describeChanges } from '../lib/tenant/diff';
 import { CUT_UNITS, FONT_PAIRS, PRICE_DISPLAYS, parseTenantConfig, type ICED_KEYS, type TenantConfig, type TenantPricing } from '../lib/tenant/schema';
-import { cutPrice, feeLabel, icedOpalPrice, icedOpenFacePrice, metalPerTooth, patchIcedOpenFace, type CutPrice } from '../lib/pricing';
+import { cutPrice, feeLabel, icedOpalPrice, icedOpenFacePrice, metalPerTooth, patchIcedOpal, patchIcedOpenFace, type CutPrice } from '../lib/pricing';
 import { contrast, usableAccent } from '../lib/tenant/theme';
 import { getTenant, offboardShop, publish, publishAsMember, saveDraft, setStatus, STATUS_LABEL, uploadLogo, extendTrial, latestTrialExtension, latestBuilderFlip, type BuilderFlip, type ConfigRow, type TenantRow, type TrialExtension } from './data';
 import { BUILDER_VERSION_LABEL, builderVersionOf, switchBackDeadline, type BuilderVersion } from '../lib/tenant/builderVersion';
@@ -972,11 +972,22 @@ export function ShopEditor({ mode = 'admin', slug: slugProp, role = 'admin' }: E
                 {catalog.styles.includes('opals') && (
                   <>
                     <h3>Iced opal</h3>
-                    <p className="admin-muted admin-section__hint">An opal centre with a border of stones round it. Charge a share of the stone and setting prices, plus the opal. Until you set them, these follow your open-face share and your Opals price.</p>
+                    <p className="admin-muted admin-section__hint">An opal centre with a border of stones round it. Charge a share of the stone and setting prices, plus the opal. Iced opal teeth use your Opals price (never below $0) unless you set a separate price below.</p>
                     <div className="admin-grid admin-grid--prices">
-                      <Money label="Share of stone price" step={5} suffix="%" value={icedOpalPrice(pricing).stoneShare} onChange={(value) => update((next) => { next.pricing.icedOpal = { ...next.pricing.icedOpal, stoneShare: Math.min(100, value) }; })} />
-                      <Money label="Opal and labour" min={-100_000} value={icedOpalPrice(pricing).perTooth} onChange={(value) => update((next) => { next.pricing.icedOpal = { ...next.pricing.icedOpal, perTooth: value }; })} />
+                      <Money label="Share of stone price" step={5} suffix="%" value={icedOpalPrice(pricing).stoneShare} onChange={(value) => update((next) => { next.pricing.icedOpal = patchIcedOpal(next.pricing.icedOpal, { stoneShare: Math.min(100, value) }); })} />
+                      <Money label="Opal and labour" min={-100_000} disabled={!icedOpalPrice(pricing).custom} value={icedOpalPrice(pricing).perTooth} onChange={(value) => update((next) => { next.pricing.icedOpal = patchIcedOpal(next.pricing.icedOpal, { perTooth: value }); })} />
                     </div>
+                    <label className="admin-check">
+                      <input type="checkbox" checked={icedOpalPrice(pricing).custom} onChange={(event) => update((next) => {
+                        const on = event.target.checked;
+                        // Turning it on starts from what iced teeth cost now, so nothing jumps.
+                        next.pricing.icedOpal = patchIcedOpal(next.pricing.icedOpal, on
+                          ? { custom: true, perTooth: next.pricing.icedOpal?.perTooth ?? icedOpalPrice(next.pricing).perTooth }
+                          : { custom: false });
+                      })} />
+                      <span>Set a separate price for iced opal teeth</span>
+                    </label>
+                    <p className="admin-muted admin-section__hint">Off: the price above is greyed out and ignored, and iced opal teeth cost your Opals price. On: the price above applies to every iced opal tooth. It can be a charge or a discount (below $0).</p>
                   </>
                 )}
               </>
