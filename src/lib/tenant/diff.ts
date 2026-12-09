@@ -123,7 +123,7 @@ export function describeChanges(live: TenantConfig | null, draft: TenantConfig):
   });
   const openFace = (pricing: typeof p0) => { const iced = icedOpenFacePrice(pricing); return `${iced.stoneShare}% of stones + ${usd(iced.perTooth)}${iced.custom ? ' (own price)' : ''}`; };
   if (openFace(p0) !== openFace(p1)) add('Prices', `Iced open face: ${openFace(p0)} → ${openFace(p1)}`);
-  const opal = (pricing: typeof p0) => `${icedOpalPrice(pricing).stoneShare}% of stones + ${usd(icedOpalPrice(pricing).perTooth)}`;
+  const opal = (pricing: typeof p0) => `${icedOpalPrice(pricing).stoneShare}% of stones + ${usd(icedOpalPrice(pricing).perTooth)}${icedOpalPrice(pricing).custom ? ' (own price)' : ''}`;
   if (opal(p0) !== opal(p1)) add('Prices', `Iced opal: ${opal(p0)} → ${opal(p1)}`);
   if ((p0.fangsPer ?? 'set') !== (p1.fangsPer ?? 'set')) add('Prices', `Fangs charged ${p1.fangsPer === 'fang' ? 'per fang' : 'per set'}`);
   (['premolar', 'molar'] as const).forEach((position) => {

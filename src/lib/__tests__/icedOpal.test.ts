@@ -62,7 +62,7 @@ describe('iced opal pricing', () => {
     const config = parsed.config;
     expect(config.pricing.icedOpal).toEqual({ stoneShare: 50, perTooth: 120 });
     expect(parseTenantConfig({ ...VVSLAB_CONFIG, pricing: { ...VVSLAB_CONFIG.pricing, icedOpal: { stoneShare: 150 } } }).ok).toBe(false);
-    expect(describeChanges(VVSLAB_CONFIG, config).map((change) => change.text)).toContain('Iced opal: 100% of stones + $90 → 50% of stones + $120');
+    expect(describeChanges(VVSLAB_CONFIG, config).map((change) => change.text)).toContain('Iced opal: 100% of stones + $90 → 50% of stones + $120 (own price)');
   });
 });
 
@@ -166,6 +166,16 @@ describe('iced opal price: one on/off switch (MAG-226, same as MAG-225)', () => 
     expect(parseTenantConfig({ ...VVSLAB_CONFIG, pricing: { ...base, icedOpal: { stoneShare: 100, custom: true, perTooth: -30 } } }).ok).toBe(true);
     expect(parseTenantConfig({ ...VVSLAB_CONFIG, pricing: { ...base, icedOpal: { stoneShare: 100, custom: false, perTooth: -30 } } }).ok).toBe(true);
     expect(icedOpalPrice(bare).custom).toBe(false);
+  });
+
+  it('reads honestly in the publish diff — switching it off drops the own price', () => {
+    // Switch-only flip, same stored price: the effective price string must
+    // still change, or the publish diff would hide the flip entirely.
+    const changes = describeChanges(
+      { ...VVSLAB_CONFIG, pricing: { ...VVSLAB_CONFIG.pricing, icedOpal: { stoneShare: 100, custom: true, perTooth: -30 } } },
+      { ...VVSLAB_CONFIG, pricing: { ...VVSLAB_CONFIG.pricing, icedOpal: { stoneShare: 100, custom: false, perTooth: -30 } } },
+    );
+    expect(changes.map((change) => change.text)).toContain('Iced opal: 100% of stones + -$30 (own price) → 100% of stones + $90');
   });
 });
 
