@@ -1,18 +1,23 @@
 import { describe, expect, it } from 'vitest';
 import {
   blendshapeJawOpen,
+  blendshapeSmile,
   coverMap,
   detectInAppBrowser,
   eulerFromMatrix,
   fitScale,
+  initialSmileGate,
+  INNER_LIP_CONTOUR,
   landmarkTurnSign,
   lerpTowards,
   mouthGeometry,
   normaliseOpen,
   normaliseOpenScaled,
-  shouldShowGrillz,
+  smileRatio,
   TRYON_TUNING,
+  updateSmileGate,
   type Landmark,
+  type SmileGate,
 } from './fit';
 
 /** A face's worth of landmarks with only the indices the fit reads filled in. */
@@ -39,6 +44,18 @@ describe('mouthGeometry', () => {
     expect(geometry.widthPx).toBe(200);
     expect(geometry.rollRad).toBe(0);
     expect(geometry.gapPx).toBe(50);
+  });
+
+  it('anchors the bite line below the opening centre (FIX_PLAN §1.3 step 3)', () => {
+    // Upper lip y=225, gap=50: biteY = 225 + 0.55 × 50 = 252.5, below the
+    // opening centre (250) — upper crowns are taller than lower crowns.
+    const geometry = mouthGeometry(
+      landmarks({ 61: { x: 0.4, y: 0.5 }, 291: { x: 0.6, y: 0.5 }, 13: { x: 0.5, y: 0.45 }, 14: { x: 0.5, y: 0.55 } }),
+      1000,
+      500,
+    );
+    expect(geometry.biteY).toBeCloseTo(252.5);
+    expect(geometry.biteY).toBeGreaterThan(geometry.centreY);
   });
 
   it('rolls with the mouth corners', () => {
@@ -72,6 +89,30 @@ describe('blendshapeJawOpen', () => {
     expect(blendshapeJawOpen([{ categoryName: 'jawOpen', score: 0.42 }])).toBe(0.42);
     expect(blendshapeJawOpen([{ categoryName: 'mouthSmileLeft', score: 0.9 }])).toBeNull();
     expect(blendshapeJawOpen(undefined)).toBeNull();
+  });
+});
+
+describe('blendshapeSmile', () => {
+  it('finds mouthSmileLeft/Right and returns nulls when absent', () => {
+    expect(blendshapeSmile([{ categoryName: 'mouthSmileLeft', score: 0.8 }, { categoryName: 'mouthSmileRight', score: 0.7 }])).toEqual({ left: 0.8, right: 0.7 });
+    expect(blendshapeSmile([{ categoryName: 'jawOpen', score: 0.42 }])).toEqual({ left: null, right: null });
+    expect(blendshapeSmile(undefined)).toEqual({ left: null, right: null });
+  });
+});
+
+describe('smileRatio', () => {
+  it('is the lip gap over the mouth width, 0 on a zero width', () => {
+    expect(smileRatio(24, 200)).toBeCloseTo(0.12);
+    expect(smileRatio(16, 200)).toBeCloseTo(0.08);
+    expect(smileRatio(24, 0)).toBe(0);
+  });
+});
+
+describe('INNER_LIP_CONTOUR', () => {
+  it('is the 20-point inner-lip loop including 13 and 14', () => {
+    expect(INNER_LIP_CONTOUR).toHaveLength(20);
+    expect(INNER_LIP_CONTOUR).toContain(13);
+    expect(INNER_LIP_CONTOUR).toContain(14);
   });
 });
 
@@ -127,13 +168,94 @@ describe('landmarkTurnSign', () => {
   });
 });
 
-describe('shouldShowGrillz', () => {
-  it('hides on closed mouth, large turn, or no face', () => {
-    expect(shouldShowGrillz(true, 0.5, 0)).toBe(true);
-    expect(shouldShowGrillz(true, 0.1, 0)).toBe(false);
-    expect(shouldShowGrillz(true, 0.5, (31 * Math.PI) / 180)).toBe(false);
-    expect(shouldShowGrillz(false, 0.5, 0)).toBe(false);
-    expect(shouldShowGrillz(true, TRYON_TUNING.hideOpenThreshold, TRYON_TUNING.maxYawRad)).toBe(true);
+describe('updateSmileGate', () => {
+  const smile = (nowMs: number) => ({ r: 0.2, facePresent: true, yawOk: true, nowMs });
+  const closed = (nowMs: number) => ({ r: 0.02, facePresent: true, yawOk: true, nowMs });
+
+  it('stays hidden on a closed mouth', () => {
+    let gate = initialSmileGate;
+    for (let frame = 0; frame < 10; frame++) gate = updateSmileGate(gate, closed(frame * 16));
+    expect(gate.state).toBe('hidden');
+    expect(gate.showCount).toBe(0);
+  });
+
+  it('needs 3 consecutive frames at/above showSmileR to start fading in', () => {
+    let gate = initialSmileGate;
+    gate = updateSmileGate(gate, smile(0));
+    gate = updateSmileGate(gate, smile(16));
+    expect(gate.state).toBe('hidden');
+    expect(gate.showCount).toBe(2);
+    gate = updateSmileGate(gate, smile(32));
+    expect(gate.state).toBe('fading-in');
+    expect(gate.transitionAtMs).toBe(32);
+  });
+
+  it('resets the show count when the smile drops before the 3rd frame', () => {
+    let gate = initialSmileGate;
+    gate = updateSmileGate(gate, smile(0));
+    gate = updateSmileGate(gate, smile(16));
+    gate = updateSmileGate(gate, closed(32));
+    expect(gate.state).toBe('hidden');
+    expect(gate.showCount).toBe(0);
+  });
+
+  it('fades in to visible after fadeInMs', () => {
+    let gate: SmileGate = { ...initialSmileGate, state: 'fading-in' as const, transitionAtMs: 100 };
+    gate = updateSmileGate(gate, smile(100 + TRYON_TUNING.fadeInMs - 1));
+    expect(gate.state).toBe('fading-in');
+    gate = updateSmileGate(gate, smile(100 + TRYON_TUNING.fadeInMs));
+    expect(gate.state).toBe('visible');
+  });
+
+  it('rides through a mid-band dip while visible (hysteresis)', () => {
+    // r = 0.10 sits between hide (0.08) and show (0.12): neither condition.
+    let gate: SmileGate = { ...initialSmileGate, state: 'visible' as const };
+    for (let frame = 0; frame < 10; frame++) {
+      gate = updateSmileGate(gate, { r: 0.1, facePresent: true, yawOk: true, nowMs: frame * 16 });
+    }
+    expect(gate.state).toBe('visible');
+    expect(gate.hideCount).toBe(0);
+  });
+
+  it('needs 5 consecutive frames at/below hideSmileR to start fading out', () => {
+    let gate: SmileGate = { ...initialSmileGate, state: 'visible' as const };
+    for (let frame = 0; frame < 4; frame++) {
+      gate = updateSmileGate(gate, closed(frame * 16));
+      expect(gate.state).toBe('visible');
+    }
+    expect(gate.hideCount).toBe(4);
+    gate = updateSmileGate(gate, closed(4 * 16));
+    expect(gate.state).toBe('fading-out');
+  });
+
+  it('fades out to hidden after fadeOutMs', () => {
+    let gate: SmileGate = { ...initialSmileGate, state: 'fading-out' as const, transitionAtMs: 100 };
+    gate = updateSmileGate(gate, closed(100 + TRYON_TUNING.fadeOutMs - 1));
+    expect(gate.state).toBe('fading-out');
+    gate = updateSmileGate(gate, closed(100 + TRYON_TUNING.fadeOutMs));
+    expect(gate.state).toBe('hidden');
+  });
+
+  it('treats a large turn like a closed mouth (yaw gate stays)', () => {
+    let gate: SmileGate = { ...initialSmileGate, state: 'visible' as const };
+    for (let frame = 0; frame < 5; frame++) {
+      gate = updateSmileGate(gate, { r: 0.2, facePresent: true, yawOk: false, nowMs: frame * 16 });
+    }
+    expect(gate.state).toBe('fading-out');
+    // And a turned face never starts fading in.
+    gate = initialSmileGate;
+    for (let frame = 0; frame < 5; frame++) {
+      gate = updateSmileGate(gate, { r: 0.2, facePresent: true, yawOk: false, nowMs: frame * 16 });
+    }
+    expect(gate.state).toBe('hidden');
+  });
+
+  it('treats a lost face like a closed mouth', () => {
+    let gate: SmileGate = { ...initialSmileGate, state: 'visible' as const };
+    for (let frame = 0; frame < 5; frame++) {
+      gate = updateSmileGate(gate, { r: 0.2, facePresent: false, yawOk: true, nowMs: frame * 16 });
+    }
+    expect(gate.state).toBe('fading-out');
   });
 });
 

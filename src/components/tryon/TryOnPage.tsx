@@ -4,7 +4,7 @@ import { displayTotal, offered, priceBreakdown } from '../../lib/pricing';
 import { inlineTenant, loadTenant, type LoadedTenant } from '../../lib/tenant/loadTenant';
 import { VVSLAB_CONFIG } from '../../lib/tenant/vvslab';
 import { TRYON_DESIGN, TRYON_DESIGN_LABEL } from '../../lib/tryon/design';
-import { detectInAppBrowser, IN_APP_EXIT_PATH, type InAppBrowser } from '../../lib/tryon/fit';
+import { detectInAppBrowser, IN_APP_EXIT_PATH, TRYON_TUNING, type InAppBrowser } from '../../lib/tryon/fit';
 import { TryOnCanvas, type TryOnUiState } from './TryOnCanvas';
 import { TASKS_VISION_VERSION, useFaceTracker } from './useFaceTracker';
 import './TryOnPage.css';
@@ -32,6 +32,11 @@ const initialUiState: TryOnUiState = {
   pieceFront6Width: null,
   mouthWidthPx: 0,
   turnSign: 0,
+  r: 0,
+  gapPx: 0,
+  mouthSmileLeft: null,
+  mouthSmileRight: null,
+  gateState: 'hidden',
 };
 
 export default function TryOnPage() {
@@ -44,6 +49,11 @@ export default function TryOnPage() {
   const [pieceWidth, setPieceWidth] = useState<number | null>(null);
   const [uiSnapshot, setUiSnapshot] = useState<TryOnUiState>(initialUiState);
   const [copied, setCopied] = useState(false);
+  // Landmark overlay (FIX_PLAN §0): on behind `?debug` or the open Test
+  // readout — never in the normal view.
+  const [debugParam] = useState(() => typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('debug'));
+  const [debugOpen, setDebugOpen] = useState(false);
+  const debug = debugParam || debugOpen;
   const tracker = useFaceTracker(videoRef);
   const inApp: InAppBrowser | null = useMemo(
     () => (typeof navigator === 'undefined' ? null : detectInAppBrowser(navigator.userAgent)),
@@ -90,7 +100,7 @@ export default function TryOnPage() {
     const config = loaded.config;
     if (!TRYON_DESIGN.teeth.every((tooth) => offered(config.pricing, tooth))) return 'not-offered' as const;
     const breakdown = priceBreakdown(config.pricing, TRYON_DESIGN.teeth, TRYON_DESIGN, config.catalog.addOns ?? []);
-    return displayTotal(config.pricing, breakdown.total, formatPrice);
+    return { ...displayTotal(config.pricing, breakdown.total, formatPrice), display: config.pricing.display };
   }, [loaded]);
 
   const copyLink = useCallback(() => {
@@ -124,7 +134,14 @@ export default function TryOnPage() {
           <p className="tryon__design">{TRYON_DESIGN_LABEL}</p>
         </div>
         <p className="tryon__price" aria-live="polite">
-          {price === null ? '…' : price === 'not-offered' ? 'Not offered here' : price.amount === null ? price.text : `Total ${price.text}`}
+          {price === null
+            ? '…'
+            : price === 'not-offered'
+              ? 'Not offered here'
+              : // A `from` shop's text already reads "From $X" — no "Total " prefix (FIX_PLAN §4).
+                price.display === 'from' || price.amount === null
+                ? price.text
+                : `Total ${price.text}`}
         </p>
       </header>
 
@@ -160,7 +177,7 @@ export default function TryOnPage() {
       <div className="tryon__stage">
         <video ref={videoRef} className="tryon__video" playsInline muted autoPlay aria-label="Camera preview" />
         {tracker.status.state === 'live' && (
-          <TryOnCanvas videoRef={videoRef} resultRef={tracker.resultRef} uiRef={uiRef} onPieceMeasured={onPieceMeasured} />
+          <TryOnCanvas videoRef={videoRef} resultRef={tracker.resultRef} uiRef={uiRef} onPieceMeasured={onPieceMeasured} debug={debug} />
         )}
         {tracker.status.state !== 'live' && <div className="tryon__stage-empty" aria-hidden="true" />}
       </div>
@@ -192,13 +209,17 @@ export default function TryOnPage() {
         )}
       </div>
 
-      <details className="tryon__debug">
+      <details className="tryon__debug" onToggle={(event) => setDebugOpen(event.currentTarget.open)}>
         <summary>Test readout</summary>
         <dl>
           <div><dt>tracker</dt><dd>@mediapipe/tasks-vision {TASKS_VISION_VERSION}</dd></div>
           <div><dt>fps median / p10</dt><dd>{tracker.fps ? `${tracker.fps.median.toFixed(1)} / ${tracker.fps.p10.toFixed(1)} (${tracker.fps.samples} frames, 10s window)` : '—'}</dd></div>
+          <div><dt>smile ratio r</dt><dd>{uiSnapshot.r.toFixed(3)} (show ≥ {TRYON_TUNING.showSmileR} / hide ≤ {TRYON_TUNING.hideSmileR})</dd></div>
+          <div><dt>lip gap</dt><dd>{uiSnapshot.gapPx.toFixed(1)} video px</dd></div>
           <div><dt>mouth open</dt><dd>{uiSnapshot.open01.toFixed(2)} (blendshape jawOpen {uiSnapshot.jawOpenBlendshape === null ? '—' : uiSnapshot.jawOpenBlendshape.toFixed(2)})</dd></div>
+          <div><dt>mouthSmile L / R</dt><dd>{uiSnapshot.mouthSmileLeft === null ? '—' : uiSnapshot.mouthSmileLeft.toFixed(2)} / {uiSnapshot.mouthSmileRight === null ? '—' : uiSnapshot.mouthSmileRight.toFixed(2)}</dd></div>
           <div><dt>yaw</dt><dd>{uiSnapshot.yawDeg.toFixed(1)}°</dd></div>
+          <div><dt>grillz state</dt><dd>{uiSnapshot.gateState}</dd></div>
           <div><dt>grillz visible</dt><dd>{uiSnapshot.visible ? 'yes' : 'no'}</dd></div>
           <div><dt>piece front-6</dt><dd>{pieceWidth === null ? '—' : `${pieceWidth.toFixed(3)} scene units`}</dd></div>
           <div><dt>mouth width</dt><dd>{uiSnapshot.mouthWidthPx.toFixed(0)} video px</dd></div>

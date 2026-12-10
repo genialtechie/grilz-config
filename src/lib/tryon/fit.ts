@@ -32,6 +32,15 @@ export const LM = {
   faceRight: 454,
 } as const;
 
+/**
+ * The inner-lip contour (MediaPipe FaceMesh `FACEMESH_LIPS` inner loop),
+ * in loop order — used by the debug landmark overlay (§0) to check the
+ * contour hugs the lips before any fit constant is trusted.
+ */
+export const INNER_LIP_CONTOUR = [
+  78, 191, 80, 81, 82, 13, 312, 311, 310, 415, 308, 324, 318, 402, 317, 14, 87, 178, 88, 95,
+] as const;
+
 export type Landmark = { x: number; y: number; z: number };
 
 /** Mouth geometry in video pixels, from one frame of landmarks. */
@@ -39,6 +48,14 @@ export type MouthGeometry = {
   /** Centre of the lip opening, video px. */
   centreX: number;
   centreY: number;
+  /**
+   * The bite line, video px — where the upper and lower teeth meet when
+   * closed. The piece origin IS the bite line, so the piece is positioned
+   * here, not at the lip-opening centre (FIX_PLAN §1.3 step 3): upper
+   * crowns (~9.6 mm) are taller than lower crowns (~7 mm), so the bite
+   * line sits below the opening centre by BITE_FRACTION of the gap.
+   */
+  biteY: number;
   /** Corner-to-corner mouth width, video px. */
   widthPx: number;
   /** Roll of the 61→291 line, radians, in screen space (y down, so a head
@@ -57,12 +74,14 @@ export function mouthGeometry(landmarks: readonly Landmark[], videoWidth: number
   const right = px(LM.mouthRight);
   const upper = px(LM.upperLip);
   const lower = px(LM.lowerLip);
+  const gapPx = Math.hypot(lower.x - upper.x, lower.y - upper.y);
   return {
     centreX: (left.x + right.x) / 2,
     centreY: (upper.y + lower.y) / 2,
+    biteY: upper.y + TRYON_TUNING.biteFraction * gapPx,
     widthPx: Math.hypot(right.x - left.x, right.y - left.y),
     rollRad: Math.atan2(right.y - left.y, right.x - left.x),
-    gapPx: Math.hypot(lower.x - upper.x, lower.y - upper.y),
+    gapPx,
   };
 }
 
@@ -82,6 +101,21 @@ export function blendshapeJawOpen(categories: readonly { categoryName: string; s
   if (!categories) return null;
   const found = categories.find((category) => category.categoryName === 'jawOpen');
   return found ? found.score : null;
+}
+
+/**
+ * `mouthSmileLeft` / `mouthSmileRight` blendshape scores (0–1) for a frame,
+ * or null each when absent. A cross-check for the smile gate (FIX_PLAN §2.3):
+ * logged in the readout so the retest can see whether they separate a smile
+ * from talking/yawning — they are NOT the gate this round.
+ */
+export function blendshapeSmile(categories: readonly { categoryName: string; score: number }[] | undefined): {
+  left: number | null;
+  right: number | null;
+} {
+  if (!categories) return { left: null, right: null };
+  const score = (name: string) => categories.find((category) => category.categoryName === name)?.score ?? null;
+  return { left: score('mouthSmileLeft'), right: score('mouthSmileRight') };
 }
 
 /**
@@ -138,17 +172,55 @@ export function landmarkTurnSign(landmarks: readonly Landmark[]): -1 | 0 | 1 {
   return 0;
 }
 
-/** Tuning constants, with the plan's starting values (SPIKE_PLAN §5.4).
- * Final values are recorded in SPIKE_REPORT.md after the phone clips. */
+/** Tuning constants (FIX_PLAN §1–§2). Every value here is a STARTING value:
+ * the §0 calibration session on Haleem's face sets the finals, which are
+ * recorded in SPIKE_REPORT.md — never again as unmeasured defaults. */
 export const TRYON_TUNING = {
-  /** Grillz hide while open01 is below this. */
-  hideOpenThreshold: 0.15,
+  /**
+   * Smile-gate thresholds (FIX_PLAN §2.3), applied to the SMOOTHED ratio
+   * r = gapPx / widthPx. Hysteresis: two thresholds, not one. Show at
+   * 0.12, hide at 0.08 — deliberately well above the old trip point
+   * (r ≈ 0.055, which provably failed on a closed mouth) and well below a
+   * full smile (r ≈ 0.20–0.30). Calibrate both from the §0 session: set
+   * showSmileR midway between measured r_closed and r_smile, and
+   * hideSmileR = showSmileR − 0.04.
+   */
+  showSmileR: 0.12,
+  hideSmileR: 0.08,
+  /** Debounce (FIX_PLAN §2.3): consecutive frames before a gate change. */
+  showFrames: 3,
+  hideFrames: 5,
+  /** Fade timings, ms (FIX_PLAN §2.3): ~180 ms in, ~120 ms out, ease-out. */
+  fadeInMs: 180,
+  fadeOutMs: 120,
   /** Grillz hide past this head turn (radians, ~30°). */
   maxYawRad: (30 * Math.PI) / 180,
   /** Smoothing alphas (exponential lerp per frame): position, scale, open. */
   alphaPosition: 0.35,
   alphaScale: 0.5,
   alphaOpen: 0.5,
+  /**
+   * Jaw cap (FIX_PLAN §1.3 step 1): the jaw is driven by the jawOpen
+   * blendshape, capped at 0.5, so setJaw never exceeds ≈0.06 rad — a
+   * smile's jaw drop is small, and the cap stops the lower row ever
+   * floating a full crown below the teeth again.
+   */
+  jawCap: 0.5,
+  /**
+   * Width fraction (FIX_PLAN §1.3 step 2): the piece's front-6 width is
+   * scaled to this fraction of the 61–291 lip-corner span. The lip corners
+   * sit lateral to the canines, so the full span overstates the 6-tooth
+   * design; 0.85 is the starting value, calibrated in the session (step
+   * 0.05 per screenshot) so the gold span lands on the TEETH span — the
+   * outer edges of the visible front teeth, not the lip corners.
+   */
+  widthFraction: 0.85,
+  /**
+   * Bite fraction (FIX_PLAN §1.3 step 3): biteY = upper.y +
+   * biteFraction × gapPx. 0.55 is the starting value (upper crowns taller
+   * than lower crowns), tuned in the session.
+   */
+  biteFraction: 0.55,
   /** Starting normalisation for the 13–14 gap (video px at 720p, scaled by
    * mouth width at runtime — see normaliseOpenScaled). Measured on the test
    * face; these are placeholders until the clips are measured. */
@@ -173,11 +245,85 @@ export function lerpTowards(current: number, target: number, alpha: number): num
   return current + (target - current) * alpha;
 }
 
-/** Whether the grillz show this frame: face present, mouth open enough, head
- * not turned too far. Anything else hides them — never let them float beside
- * the face or sit on closed lips (SPIKE_PLAN §5.4, §6.5). */
-export function shouldShowGrillz(facePresent: boolean, open01: number, yawRad: number, hideOpenThreshold = TRYON_TUNING.hideOpenThreshold, maxYawRad = TRYON_TUNING.maxYawRad): boolean {
-  return facePresent && open01 >= hideOpenThreshold && Math.abs(yawRad) <= maxYawRad;
+/**
+ * The smile-gate signal (FIX_PLAN §2.3): r = gapPx / widthPx, the 13–14
+ * distance ÷ the 61–291 distance. Lips together → small r; smile with teeth
+ * showing → large r. A ratio, so it holds as the face leans in/out.
+ */
+export function smileRatio(gapPx: number, widthPx: number): number {
+  if (widthPx <= 0) return 0;
+  return gapPx / widthPx;
+}
+
+/**
+ * The smile-gate state machine (FIX_PLAN §2.3), replacing the old bare
+ * `shouldShowGrillz` boolean. Haleem's rule: the grillz stay hidden until
+ * he smiles — they appear only when the mouth is open and teeth are
+ * showing. No segmentation, no lip clipping: gating IS the occlusion
+ * behaviour for this round.
+ *
+ * - `hidden → fading-in`: only after `showFrames` consecutive frames with
+ *   smoothed r ≥ showSmileR (and face present, yaw within the gate).
+ * - `visible → fading-out`: only after `hideFrames` consecutive frames
+ *   with smoothed r ≤ hideSmileR (or face lost / turned too far). The
+ *   longer hide delay is deliberate: while talking, the mouth closes
+ *   briefly between words, and the grillz must ride through those
+ *   closures instead of blinking on every syllable.
+ * - `fading-in` / `fading-out` are real states with the `fadeInMs` /
+ *   `fadeOutMs` timings; the canvas fades the canvas element's CSS opacity
+ *   over them and only sets `group.visible = false` once fading-out
+ *   completes. The yaw gate stays: |yaw| ≤ 30° must pass alongside the
+ *   smile gate (both must pass).
+ */
+export type GrillzGateState = 'hidden' | 'fading-in' | 'visible' | 'fading-out';
+
+export type SmileGate = {
+  state: GrillzGateState;
+  /** Consecutive frames meeting the show condition (while hidden). */
+  showCount: number;
+  /** Consecutive frames meeting the hide condition (while visible). */
+  hideCount: number;
+  /** performance.now() ms when the current fade started. */
+  transitionAtMs: number;
+};
+
+export const initialSmileGate: SmileGate = { state: 'hidden', showCount: 0, hideCount: 0, transitionAtMs: 0 };
+
+export function updateSmileGate(
+  gate: SmileGate,
+  input: { r: number; facePresent: boolean; yawOk: boolean; nowMs: number },
+  tuning: Pick<typeof TRYON_TUNING, 'showSmileR' | 'hideSmileR' | 'showFrames' | 'hideFrames' | 'fadeInMs' | 'fadeOutMs'> = TRYON_TUNING,
+): SmileGate {
+  const showCondition = input.facePresent && input.yawOk && input.r >= tuning.showSmileR;
+  const hideCondition = !input.facePresent || !input.yawOk || input.r <= tuning.hideSmileR;
+  switch (gate.state) {
+    case 'hidden': {
+      const showCount = showCondition ? gate.showCount + 1 : 0;
+      if (showCount >= tuning.showFrames) {
+        return { state: 'fading-in', showCount: 0, hideCount: 0, transitionAtMs: input.nowMs };
+      }
+      return { ...gate, showCount, hideCount: 0 };
+    }
+    case 'fading-in': {
+      if (input.nowMs - gate.transitionAtMs >= tuning.fadeInMs) {
+        return { state: 'visible', showCount: 0, hideCount: 0, transitionAtMs: gate.transitionAtMs };
+      }
+      return gate;
+    }
+    case 'visible': {
+      const hideCount = hideCondition ? gate.hideCount + 1 : 0;
+      if (hideCount >= tuning.hideFrames) {
+        return { state: 'fading-out', showCount: 0, hideCount: 0, transitionAtMs: input.nowMs };
+      }
+      return { ...gate, showCount: 0, hideCount };
+    }
+    case 'fading-out': {
+      if (input.nowMs - gate.transitionAtMs >= tuning.fadeOutMs) {
+        return { state: 'hidden', showCount: 0, hideCount: 0, transitionAtMs: gate.transitionAtMs };
+      }
+      return gate;
+    }
+  }
 }
 
 /** Scale for the piece wrapper: mouth width (screen px) over the measured
