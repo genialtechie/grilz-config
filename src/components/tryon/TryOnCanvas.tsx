@@ -24,6 +24,14 @@ import {
   type GrillzGateState,
   type SmileGate,
 } from '../../lib/tryon/fit';
+import {
+  initialTeethPresence,
+  mouthEllipse,
+  updateTeethPresence,
+  type TeethPresence,
+  type TeethPresenceState,
+} from '../../lib/tryon/teethFit';
+import { loadTeethSegmenter, type TeethMaskResult, type TeethSegmenter } from '../../lib/tryon/teethSegmenter';
 import type { LatestResult } from './useFaceTracker';
 import { TryOnDebugOverlay } from './TryOnDebugOverlay';
 
@@ -76,6 +84,16 @@ export type TryOnUiState = {
   mouthSmileLeft: number | null;
   mouthSmileRight: number | null;
   gateState: GrillzGateState;
+  /** Teeth segmenter: off (not started) / loading / ready on a backend / unavailable. */
+  segStatus: 'off' | 'loading' | 'webgpu' | 'wasm' | 'unavailable';
+  /** Last segmenter run, ms (null = no run yet). */
+  segMs: number | null;
+  /** Teeth pixels in model coords from the last run (null = no run yet). */
+  segTeethPx: number | null;
+  /** Teeth-presence signal (unknown = segmenter not reporting yet). */
+  teethPresence: TeethPresenceState;
+  /** Whether the mouth-opening stencil is currently clipping the caps. */
+  stencilOn: boolean;
 };
 
 /**
@@ -101,11 +119,14 @@ function TryOnPiece({
   videoRef,
   resultRef,
   uiRef,
+  maskRef,
   onPieceMeasured,
 }: {
   videoRef: RefObject<HTMLVideoElement | null>;
   resultRef: RefObject<LatestResult | null>;
   uiRef: MutableRefObject<TryOnUiState>;
+  /** Latest teeth mask (written by the segmenter run loop, read by the debug overlay). */
+  maskRef: MutableRefObject<TeethMaskResult | null>;
   onPieceMeasured: (front6Width: number) => void;
 }) {
   const gl = useThree((state) => state.gl);
@@ -115,6 +136,75 @@ function TryOnPiece({
 
   const look = useMemo(() => lookFor(gl), [gl]);
 
+  /**
+   * Mouth-opening stencil uniforms (no-training build). ONE shared record:
+   * every stencilled material reads the same uniform objects, updated once
+   * per frame in useFrame. The stencil clips cap fragments outside the
+   * mouth ellipse (shape from the landmarks, on/off from the teeth mask —
+   * see teethFit.ts for why the mask itself is never the stencil shape:
+   * it covers 37% of the mouth width and would clip real caps).
+   * The uniforms are screen-space: gl_FragCoord -> stage px -> video px
+   * through the same cover transform the fit uses.
+   */
+  const stencilUniforms = useMemo(
+    () => ({
+      uStencilEnabled: { value: 0 },
+      uStencilEllipse: { value: new THREE.Vector4(0, 0, 1, 1) },
+      uStencilRoll: { value: 0 },
+      uVideoSize: { value: new THREE.Vector2(1, 1) },
+      uStageSize: { value: new THREE.Vector2(1, 1) },
+      uCoverScale: { value: 1 },
+      uCoverOffset: { value: new THREE.Vector2(0, 0) },
+      uDpr: { value: 1 },
+    }),
+    [],
+  );
+
+  /**
+   * Inject the stencil discard into a cloned material. The discard runs
+   * before lighting, so a clipped fragment costs nothing downstream.
+   * customProgramCacheKey is constant: the stencil code is identical for
+   * every stencilled material, and three still keys the program on the
+   * material's own parameters, so different materials do not collide.
+   */
+  const stencilize = useMemo(
+    () => (material: THREE.Material) => {
+      const std = material as THREE.MeshStandardMaterial;
+      std.onBeforeCompile = (shader) => {
+        Object.assign(shader.uniforms, stencilUniforms);
+        shader.fragmentShader = shader.fragmentShader
+          .replace(
+            '#include <common>',
+            `#include <common>
+uniform float uStencilEnabled;
+uniform vec4 uStencilEllipse;
+uniform float uStencilRoll;
+uniform vec2 uVideoSize;
+uniform vec2 uStageSize;
+uniform float uCoverScale;
+uniform vec2 uCoverOffset;
+uniform float uDpr;`,
+          )
+          .replace(
+            '#include <clipping_planes_fragment>',
+            `#include <clipping_planes_fragment>
+if (uStencilEnabled > 0.5) {
+  vec2 stagePx = vec2(gl_FragCoord.x / uDpr, uStageSize.y - gl_FragCoord.y / uDpr);
+  vec2 videoPx = (stagePx - uCoverOffset) / uCoverScale;
+  vec2 d = videoPx - uStencilEllipse.xy;
+  float c = cos(uStencilRoll);
+  float s = sin(uStencilRoll);
+  vec2 r = vec2(d.x * c + d.y * s, -d.x * s + d.y * c);
+  vec2 q = r / uStencilEllipse.zw;
+  if (dot(q, q) > 1.0) discard;
+}`,
+          );
+      };
+      std.customProgramCacheKey = () => 'tryon-teeth-stencil';
+    },
+    [stencilUniforms],
+  );
+
   // Build + dress + measure in ONE memo, during render — before the piece
   // is parented under the scaled/rotated wrapper group and before any
   // tracking frame runs. Measuring later (in an effect) is nondeterministic:
@@ -122,7 +212,7 @@ function TryOnPiece({
   // to ~12% between runs, and the fit scale derives from it. Measured here,
   // the width is in the piece's own frame (root scale included, wrapper
   // scale excluded) — exactly the frame the fit scale multiplies.
-  const { piece, front6Width } = useMemo(() => {
+  const { piece, front6Width, front6Height } = useMemo(() => {
     const built = buildPiece(look);
     const customizations = Array.from({ length: 32 }, (_, index) =>
       TRYON_TEETH.includes(index as (typeof TRYON_TEETH)[number])
@@ -167,19 +257,43 @@ function TryOnPiece({
         clone = material.clone();
         clone.envMapIntensity = TRYON_METAL.envMapIntensity;
         clone.roughness = TRYON_METAL.roughness;
+        stencilize(clone);
         clonedMats.set(material, clone);
       }
       slot.cap.material = clone;
     });
-    // Measure the front-6 width once, from the built piece — no magic numbers.
+    // Teeth stencil (no-training build): the same treatment for any deco
+    // children (stones, charms) under a dressed cap, so a clipped cap
+    // never leaves a floating stone behind. Deduped per shared material,
+    // like the metal clones — the shared builder materials are untouched.
+    // (For this one design the deco group is empty, so this is a no-op
+    // today; it exists so a future design with stones is stencilled too.)
+    const stencilMats = new Map<THREE.Material, THREE.MeshStandardMaterial>();
+    built.teeth.forEach((slot) => {
+      if (!slot.cap.visible) return;
+      slot.cap.traverse((object) => {
+        if (!(object instanceof THREE.Mesh) || object === slot.cap) return;
+        const material = object.material as THREE.MeshStandardMaterial;
+        let clone = stencilMats.get(material);
+        if (!clone) {
+          clone = material.clone();
+          stencilize(clone);
+          stencilMats.set(material, clone);
+        }
+        object.material = clone;
+      });
+    });
+    // Measure the front-6 width AND height once, from the built piece — no
+    // magic numbers. The height feeds the stencil ellipse (its vertical
+    // radius must contain the piece, inflated — see mouthEllipse).
     built.root.updateMatrixWorld(true);
     const box = new THREE.Box3();
     [5, 6, 7, 8, 9, 10].forEach((index) => {
       const slot = built.teeth[index];
       if (slot?.cap.visible) box.expandByObject(slot.cap);
     });
-    return { piece: built, front6Width: box.max.x - box.min.x };
-  }, [look]);
+    return { piece: built, front6Width: box.max.x - box.min.x, front6Height: box.max.y - box.min.y };
+  }, [look, stencilize]);
 
   // The studio lights whatever has no room of its own (as in GrillzModel).
   useEffect(() => {
@@ -191,16 +305,20 @@ function TryOnPiece({
   }, [scene, look]);
 
   const front6WidthRef = useRef<number | null>(null);
+  const front6HeightRef = useRef<number | null>(null);
   useEffect(() => {
     front6WidthRef.current = front6Width;
+    front6HeightRef.current = front6Height;
     onPieceMeasured(front6Width);
-  }, [front6Width, onPieceMeasured]);
+  }, [front6Width, front6Height, onPieceMeasured]);
 
   // Smoothed fit state (SPIKE_PLAN §5.4: raw landmarks jitter visibly).
   const smooth = useRef({
     centreX: 0,
+    centreY: 0,
     biteY: 0,
     widthPx: 0,
+    gapPx: 0,
     rollRad: 0,
     open01: 0,
     r: 0,
@@ -215,6 +333,68 @@ function TryOnPiece({
   const lastJawOpenRef = useRef(0);
   // The smile gate (FIX_PLAN §2.3): debounced, hysteresis, fading.
   const gateRef = useRef<SmileGate>(initialSmileGate);
+
+  // Teeth segmenter (no-training build). Loaded lazily once the piece is
+  // live — the 15 MB model and the ORT runtime are never downloaded for
+  // a page whose camera never starts. The run loop is a plain interval,
+  // not part of the render loop: inference must never block a frame.
+  // If the session cannot be created, the segmenter stays unavailable and
+  // the try-on behaves exactly as before (fail-open).
+  const segmenterRef = useRef<TeethSegmenter | null>(null);
+  const segmenterStatusRef = useRef<'off' | 'loading' | 'webgpu' | 'wasm' | 'unavailable'>('off');
+  const presenceRef = useRef<TeethPresence>(initialTeethPresence);
+  const maskRunRef = useRef({ inFlight: false, lastRunMs: 0 });
+  const segStatsRef = useRef({ ms: null as number | null, teethPx: null as number | null });
+
+  useEffect(() => {
+    let cancelled = false;
+    segmenterStatusRef.current = 'loading';
+    void loadTeethSegmenter().then(
+      (segmenter) => {
+        if (cancelled) {
+          segmenter.dispose();
+          return;
+        }
+        segmenterRef.current = segmenter;
+        segmenterStatusRef.current = segmenter.backend;
+      },
+      () => {
+        if (!cancelled) segmenterStatusRef.current = 'unavailable';
+      },
+    );
+    const timer = window.setInterval(() => {
+      const segmenter = segmenterRef.current;
+      const video = videoRef.current;
+      const now = performance.now();
+      if (!segmenter || !video || !video.videoWidth) return;
+      // No face, no inference — the full-frame model would only read the
+      // room (and PROOF4 shows it correctly reads nothing there, but the
+      // run still costs 25–90 ms).
+      if (!resultRef.current?.result.faceLandmarks?.[0]) return;
+      if (maskRunRef.current.inFlight) return;
+      if (now - maskRunRef.current.lastRunMs < 100) return;
+      maskRunRef.current.inFlight = true;
+      maskRunRef.current.lastRunMs = now;
+      void segmenter.run(video).then(
+        (result) => {
+          maskRunRef.current.inFlight = false;
+          if (cancelled) return;
+          maskRef.current = result;
+          presenceRef.current = updateTeethPresence(presenceRef.current, result.teethPx);
+          segStatsRef.current = { ms: result.ms, teethPx: result.teethPx };
+        },
+        () => {
+          maskRunRef.current.inFlight = false;
+        },
+      );
+    }, 100);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+      segmenterRef.current?.dispose();
+      segmenterRef.current = null;
+    };
+  }, [videoRef, resultRef, maskRef]);
 
   useFrame(() => {
     const group = groupRef.current;
@@ -243,8 +423,10 @@ function TryOnPiece({
     const state = smooth.current;
     if (!state.started) {
       state.centreX = geometry.centreX;
+      state.centreY = geometry.centreY;
       state.biteY = geometry.biteY;
       state.widthPx = geometry.widthPx;
+      state.gapPx = geometry.gapPx;
       state.rollRad = geometry.rollRad;
       state.open01 = open01;
       state.r = r;
@@ -254,8 +436,10 @@ function TryOnPiece({
       state.started = true;
     } else {
       state.centreX = lerpTowards(state.centreX, geometry.centreX, TRYON_TUNING.alphaPosition);
+      state.centreY = lerpTowards(state.centreY, geometry.centreY, TRYON_TUNING.alphaPosition);
       state.biteY = lerpTowards(state.biteY, geometry.biteY, TRYON_TUNING.alphaPosition);
       state.widthPx = lerpTowards(state.widthPx, geometry.widthPx, TRYON_TUNING.alphaScale);
+      state.gapPx = lerpTowards(state.gapPx, geometry.gapPx, TRYON_TUNING.alphaOpen);
       state.rollRad = lerpTowards(state.rollRad, geometry.rollRad, TRYON_TUNING.alphaPosition);
       state.open01 = lerpTowards(state.open01, open01, TRYON_TUNING.alphaOpen);
       state.r = lerpTowards(state.r, r, TRYON_TUNING.alphaOpen);
@@ -286,9 +470,26 @@ function TryOnPiece({
     // yaw gate alongside. Fade the CANVAS element's CSS opacity — never the
     // shared materials — and only set group.visible = false once the
     // fade-out completes, so a hidden canvas costs no GPU.
+    // Teeth confirmation is deliberately NOT passed to the gate in the
+    // no-training build. The off-the-shelf model reads 0 teeth px on
+    // ~half the open-mouth frames of Haleem's real video (verified
+    // offline: 16 of 34 frames at 1 fps read 0, max 129; live WASM runs
+    // read 0–67) even while the mouth is wide open and smiling — so a
+    // teeth-gated show/hide hides the grillz while he is smiling, which
+    // is worse than the lip-ratio gate alone. The mask instead drives
+    // only the stencil below, where a miss is fail-open (no clipping)
+    // rather than a hidden try-on. When fine-tuned weights land, pass
+    // the teeth signal back in here — the gate machinery and its tests
+    // already support it (fit.test.ts).
     const nowMs = performance.now();
     const yawOk = Math.abs(state.yaw) <= TRYON_TUNING.maxYawRad;
-    gateRef.current = updateSmileGate(gateRef.current, { r: state.r, facePresent: true, yawOk, nowMs });
+    const presence = presenceRef.current;
+    gateRef.current = updateSmileGate(gateRef.current, {
+      r: state.r,
+      facePresent: true,
+      yawOk,
+      nowMs,
+    });
     const gate = gateRef.current;
     let opacity = 0;
     if (gate.state === 'visible') opacity = 1;
@@ -296,6 +497,28 @@ function TryOnPiece({
     else if (gate.state === 'fading-out') opacity = Math.max(0, 1 - (nowMs - gate.transitionAtMs) / TRYON_TUNING.fadeOutMs);
     gl.domElement.style.opacity = String(opacity);
     group.visible = gate.state !== 'hidden';
+    // Mouth-opening stencil (no-training build): clip cap fragments
+    // outside the mouth ellipse. The ellipse contains the piece's own
+    // measured bounding box, inflated — a correctly fitted piece is
+    // never clipped; only caps floating a crown or more outside the
+    // mouth get discarded. On only while the mask says teeth are
+    // present; off while the segmenter is unknown or the grillz are
+    // hidden, so the stencil can never blank a working try-on.
+    const stencilOn = presence.state === 'present' && gate.state !== 'hidden';
+    const pieceWidthVideoPx = pieceWidth ? (pieceWidth * scale) / mapped.scale : 0;
+    const pieceHeightVideoPx = front6HeightRef.current ? (front6HeightRef.current * scale) / mapped.scale : 0;
+    const ellipse = mouthEllipse(state.centreX, state.centreY, state.widthPx, state.gapPx, pieceWidthVideoPx, pieceHeightVideoPx);
+    stencilUniforms.uStencilEnabled.value = stencilOn ? 1 : 0;
+    stencilUniforms.uStencilEllipse.value.set(ellipse.cx, ellipse.cy, ellipse.rx, ellipse.ry);
+    stencilUniforms.uStencilRoll.value = state.rollRad;
+    stencilUniforms.uVideoSize.value.set(latest.videoWidth, latest.videoHeight);
+    stencilUniforms.uStageSize.value.set(size.width, size.height);
+    stencilUniforms.uCoverScale.value = mapped.scale;
+    stencilUniforms.uCoverOffset.value.set(
+      (size.width - latest.videoWidth * mapped.scale) / 2,
+      (size.height - latest.videoHeight * mapped.scale) / 2,
+    );
+    stencilUniforms.uDpr.value = gl.getPixelRatio();
     uiRef.current = {
       facePresent: true,
       // The hint follows the DEBOUNCED visibility, not the raw per-frame r.
@@ -311,6 +534,11 @@ function TryOnPiece({
       mouthSmileLeft: smile.left,
       mouthSmileRight: smile.right,
       gateState: gate.state,
+      segStatus: segmenterStatusRef.current,
+      segMs: segStatsRef.current.ms,
+      segTeethPx: segStatsRef.current.teethPx,
+      teethPresence: presence.state,
+      stencilOn,
     };
   });
 
@@ -335,6 +563,9 @@ export function TryOnCanvas({
   /** Landmark overlay on (FIX_PLAN §0): `?debug` or the open Test readout. */
   debug: boolean;
 }) {
+  // Latest teeth mask, shared by the piece (presence signal) and the debug
+  // overlay (mask drawing) — both read it from this ref, never state.
+  const maskRef = useRef<TeethMaskResult | null>(null);
   return (
     <>
       <Canvas
@@ -359,9 +590,9 @@ export function TryOnCanvas({
         }}
       >
         <CameraLookAt />
-        <TryOnPiece videoRef={videoRef} resultRef={resultRef} uiRef={uiRef} onPieceMeasured={onPieceMeasured} />
+        <TryOnPiece videoRef={videoRef} resultRef={resultRef} uiRef={uiRef} maskRef={maskRef} onPieceMeasured={onPieceMeasured} />
       </Canvas>
-      <TryOnDebugOverlay videoRef={videoRef} resultRef={resultRef} active={debug} />
+      <TryOnDebugOverlay videoRef={videoRef} resultRef={resultRef} maskRef={maskRef} active={debug} />
     </>
   );
 }

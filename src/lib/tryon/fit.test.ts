@@ -257,6 +257,44 @@ describe('updateSmileGate', () => {
     }
     expect(gate.state).toBe('fading-out');
   });
+
+  it('stays hidden on a smile when the mask says no teeth (teeth confirmation)', () => {
+    // Wide-open mouth, but the segmenter sees no teeth: the grillz must
+    // not appear — r is only a proxy for teeth, the mask is direct.
+    let gate = initialSmileGate;
+    for (let frame = 0; frame < 10; frame++) {
+      gate = updateSmileGate(gate, { ...smile(frame * 16), teeth: { known: true, present: false } });
+    }
+    expect(gate.state).toBe('hidden');
+  });
+
+  it('shows on a smile when the mask confirms teeth', () => {
+    let gate = initialSmileGate;
+    for (let frame = 0; frame < 3; frame++) {
+      gate = updateSmileGate(gate, { ...smile(frame * 16), teeth: { known: true, present: true } });
+    }
+    expect(gate.state).toBe('fading-in');
+  });
+
+  it('is fail-open while the segmenter is unknown (behaves exactly as before)', () => {
+    let gate = initialSmileGate;
+    for (let frame = 0; frame < 3; frame++) {
+      gate = updateSmileGate(gate, { ...smile(frame * 16), teeth: { known: false, present: false } });
+    }
+    expect(gate.state).toBe('fading-in');
+    // And omitting the field entirely is the same.
+    gate = initialSmileGate;
+    for (let frame = 0; frame < 3; frame++) gate = updateSmileGate(gate, smile(frame * 16));
+    expect(gate.state).toBe('fading-in');
+  });
+
+  it('hides when the mask empties while visible, even if the mouth stays open', () => {
+    let gate: SmileGate = { ...initialSmileGate, state: 'visible' as const };
+    for (let frame = 0; frame < 5; frame++) {
+      gate = updateSmileGate(gate, { ...smile(frame * 16), teeth: { known: true, present: false } });
+    }
+    expect(gate.state).toBe('fading-out');
+  });
 });
 
 describe('fitScale', () => {

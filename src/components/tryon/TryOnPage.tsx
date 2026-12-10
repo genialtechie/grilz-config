@@ -5,6 +5,7 @@ import { inlineTenant, loadTenant, type LoadedTenant } from '../../lib/tenant/lo
 import { VVSLAB_CONFIG } from '../../lib/tenant/vvslab';
 import { TRYON_DESIGN, TRYON_DESIGN_LABEL } from '../../lib/tryon/design';
 import { detectInAppBrowser, IN_APP_EXIT_PATH, TRYON_TUNING, type InAppBrowser } from '../../lib/tryon/fit';
+import { TEETH_PRESENT_MIN_PX } from '../../lib/tryon/teethFit';
 import { TryOnCanvas, type TryOnUiState } from './TryOnCanvas';
 import { TASKS_VISION_VERSION, useFaceTracker } from './useFaceTracker';
 import './TryOnPage.css';
@@ -37,6 +38,11 @@ const initialUiState: TryOnUiState = {
   mouthSmileLeft: null,
   mouthSmileRight: null,
   gateState: 'hidden',
+  segStatus: 'off',
+  segMs: null,
+  segTeethPx: null,
+  teethPresence: 'unknown',
+  stencilOn: false,
 };
 
 export default function TryOnPage() {
@@ -221,6 +227,10 @@ export default function TryOnPage() {
           <div><dt>yaw</dt><dd>{uiSnapshot.yawDeg.toFixed(1)}°</dd></div>
           <div><dt>grillz state</dt><dd>{uiSnapshot.gateState}</dd></div>
           <div><dt>grillz visible</dt><dd>{uiSnapshot.visible ? 'yes' : 'no'}</dd></div>
+          <div><dt>teeth segmenter</dt><dd>{uiSnapshot.segStatus}{uiSnapshot.segMs === null ? '' : ` · ${uiSnapshot.segMs.toFixed(0)} ms/run`}</dd></div>
+          <div><dt>teeth px (model)</dt><dd>{uiSnapshot.segTeethPx === null ? '—' : `${uiSnapshot.segTeethPx} (present ≥ ${TEETH_PRESENT_MIN_PX})`}</dd></div>
+          <div><dt>teeth present</dt><dd>{uiSnapshot.teethPresence}</dd></div>
+          <div><dt>stencil</dt><dd>{uiSnapshot.stencilOn ? 'on' : 'off'}</dd></div>
           <div><dt>piece front-6</dt><dd>{pieceWidth === null ? '—' : `${pieceWidth.toFixed(3)} scene units`}</dd></div>
           <div><dt>mouth width</dt><dd>{uiSnapshot.mouthWidthPx.toFixed(0)} video px</dd></div>
           <div><dt>browser</dt><dd>{typeof navigator === 'undefined' ? '—' : navigator.userAgent}</dd></div>

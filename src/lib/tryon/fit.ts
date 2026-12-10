@@ -291,11 +291,29 @@ export const initialSmileGate: SmileGate = { state: 'hidden', showCount: 0, hide
 
 export function updateSmileGate(
   gate: SmileGate,
-  input: { r: number; facePresent: boolean; yawOk: boolean; nowMs: number },
+  input: {
+    r: number;
+    facePresent: boolean;
+    yawOk: boolean;
+    nowMs: number;
+    /**
+     * Teeth confirmation from the segmenter (teethFit.ts). Optional and
+     * fail-open: while the segmenter is loading or unavailable
+     * (`known: false`), the gate behaves exactly as before — the mask
+     * can only confirm, never block on its own absence. Once known,
+     * grillz show only while teeth were recently seen, and hide when
+     * the mask empties even if the lip-gap ratio lags (the mask is a
+     * direct teeth signal; r is only a proxy for it).
+     */
+    teeth?: { known: boolean; present: boolean };
+  },
   tuning: Pick<typeof TRYON_TUNING, 'showSmileR' | 'hideSmileR' | 'showFrames' | 'hideFrames' | 'fadeInMs' | 'fadeOutMs'> = TRYON_TUNING,
 ): SmileGate {
-  const showCondition = input.facePresent && input.yawOk && input.r >= tuning.showSmileR;
-  const hideCondition = !input.facePresent || !input.yawOk || input.r <= tuning.hideSmileR;
+  const teethKnown = input.teeth?.known ?? false;
+  const teethPresent = input.teeth?.present ?? false;
+  const showCondition = input.facePresent && input.yawOk && input.r >= tuning.showSmileR && (!teethKnown || teethPresent);
+  const hideCondition =
+    !input.facePresent || !input.yawOk || input.r <= tuning.hideSmileR || (teethKnown && !teethPresent);
   switch (gate.state) {
     case 'hidden': {
       const showCount = showCondition ? gate.showCount + 1 : 0;

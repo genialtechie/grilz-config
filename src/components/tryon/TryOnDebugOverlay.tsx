@@ -1,5 +1,7 @@
 import { useEffect, useRef, type RefObject } from 'react';
 import { coverMap, INNER_LIP_CONTOUR, LM } from '../../lib/tryon/fit';
+import { maskToRgba, TEETH_MODEL } from '../../lib/tryon/teethFit';
+import type { TeethMaskResult } from '../../lib/tryon/teethSegmenter';
 import type { LatestResult } from './useFaceTracker';
 
 /**
@@ -9,6 +11,12 @@ import type { LatestResult } from './useFaceTracker';
  * REVIEW.md note 3 recorded as undocumented: if the contour does not hug
  * the lips, the landmark set is wrong and no fit constant will save it.
  *
+ * It also draws the teeth mask (green) + lips mask (magenta) from the
+ * segmenter when one exists — the check that the model sees teeth where
+ * the teeth are. The mask is in model coords (full frame squashed to
+ * 224x224), so it is drawn into the full-frame stage rect, which the
+ * cover crop then clips exactly like the video.
+ *
  * Off by default — on only behind `?debug` or the open Test readout —
  * never in the normal view. It draws from the same resultRef the 3D canvas
  * reads, so the overlay and the grillz can never disagree about the face.
@@ -16,13 +24,18 @@ import type { LatestResult } from './useFaceTracker';
 export function TryOnDebugOverlay({
   videoRef,
   resultRef,
+  maskRef,
   active,
 }: {
   videoRef: RefObject<HTMLVideoElement | null>;
   resultRef: RefObject<LatestResult | null>;
+  /** Latest teeth mask (written by the segmenter run loop). */
+  maskRef: RefObject<TeethMaskResult | null>;
   active: boolean;
 }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const maskCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const lastMaskAtMsRef = useRef(0);
 
   useEffect(() => {
     if (!active) return;
@@ -47,6 +60,32 @@ export function TryOnDebugOverlay({
       const latest = resultRef.current;
       const landmarks = latest?.result.faceLandmarks?.[0];
       if (!latest || !landmarks) return;
+      // Teeth + lips mask, when the segmenter has produced one. The mask
+      // is the full frame squashed to 224x224, so it draws into the
+      // full-frame stage rect (the cover crop clips it like the video).
+      const mask = maskRef.current;
+      if (mask && mask.atMs !== lastMaskAtMsRef.current) {
+        lastMaskAtMsRef.current = mask.atMs;
+        const maskCanvas = (maskCanvasRef.current ??= document.createElement('canvas'));
+        maskCanvas.width = TEETH_MODEL.inputSize;
+        maskCanvas.height = TEETH_MODEL.inputSize;
+        const maskCtx = maskCanvas.getContext('2d');
+        if (maskCtx) {
+          const rgba = maskToRgba(mask.teeth, mask.lips, TEETH_MODEL.inputSize);
+          maskCtx.putImageData(new ImageData(rgba, TEETH_MODEL.inputSize, TEETH_MODEL.inputSize), 0, 0);
+        }
+      }
+      if (mask && maskCanvasRef.current) {
+        const topLeft = coverMap(0, 0, latest.videoWidth, latest.videoHeight, cssWidth, cssHeight);
+        const bottomRight = coverMap(latest.videoWidth, latest.videoHeight, latest.videoWidth, latest.videoHeight, cssWidth, cssHeight);
+        ctx.drawImage(
+          maskCanvasRef.current,
+          topLeft.x,
+          topLeft.y,
+          bottomRight.x - topLeft.x,
+          bottomRight.y - topLeft.y,
+        );
+      }
       // Video px → stage px, same cover mapping the 3D fit uses.
       const map = (index: number) => {
         const lm = landmarks[index];
@@ -80,7 +119,7 @@ export function TryOnDebugOverlay({
     };
     raf = requestAnimationFrame(draw);
     return () => cancelAnimationFrame(raf);
-  }, [active, resultRef, videoRef]);
+  }, [active, resultRef, videoRef, maskRef]);
 
   if (!active) return null;
   return (
