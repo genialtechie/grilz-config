@@ -1,0 +1,156 @@
+/* Try-on spike page (SPIKE_PLAN §4.2). Plain layout, no design-system work:
+   the stage is a black box with the video and the transparent 3D canvas
+   stacked on top of each other. */
+
+.tryon {
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  background: #141210;
+  color: #f5f1ea;
+  font-family: inherit;
+}
+
+.tryon__header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 16px 8px;
+}
+
+.tryon__title {
+  margin: 0;
+  font-size: 20px;
+  line-height: 1.2;
+}
+
+.tryon__design {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: #b9b2a6;
+}
+
+.tryon__price {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.tryon__stage {
+  position: relative;
+  flex: 1;
+  min-height: 55dvh;
+  margin: 8px 16px;
+  overflow: hidden;
+  border-radius: 16px;
+  background: #000;
+}
+
+.tryon__video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.tryon__stage-empty {
+  position: absolute;
+  inset: 0;
+  background: #000;
+}
+
+.tryon__controls {
+  padding: 8px 16px 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  text-align: center;
+}
+
+.tryon__hint {
+  margin: 0;
+  font-size: 15px;
+}
+
+.tryon__note {
+  margin: 0 16px;
+  font-size: 13px;
+  line-height: 1.45;
+  color: #b9b2a6;
+  text-align: center;
+}
+
+.tryon__stop {
+  background: none;
+  border: 1px solid #6b655c;
+  color: #f5f1ea;
+  border-radius: 999px;
+  padding: 8px 18px;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.tryon__banner {
+  margin: 8px 16px 0;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: #3a2b22;
+  border: 1px solid #7a5a3c;
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.tryon__banner p {
+  margin: 0 0 6px;
+}
+
+.tryon__banner p:last-child {
+  margin-bottom: 0;
+}
+
+.tryon__banner-path {
+  font-weight: 650;
+}
+
+.tryon__banner-button {
+  margin-top: 4px;
+}
+
+.tryon__debug {
+  margin: 0 16px 16px;
+  padding: 10px 12px;
+  border: 1px solid #3a362f;
+  border-radius: 10px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: #b9b2a6;
+  word-break: break-word;
+}
+
+.tryon__debug summary {
+  cursor: pointer;
+  color: #f5f1ea;
+}
+
+.tryon__debug dl {
+  margin: 8px 0 0;
+}
+
+.tryon__debug dl div {
+  display: flex;
+  gap: 8px;
+}
+
+.tryon__debug dt {
+  flex: 0 0 130px;
+  color: #8d877c;
+}
+
+.tryon__debug dd {
+  margin: 0;
+  flex: 1;
+}

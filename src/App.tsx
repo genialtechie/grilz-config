@@ -12,6 +12,9 @@ import './App.css';
 // the repo because v1 shops still render it (ShopPage routes on builderVersion) — it is also the switch-back target.
 const CreatorApp = loadable(() => import('./components/creator/CreatorApp'));
 const ShopPage = loadable<{ slug?: string }>(() => import('./components/ShopPage'));
+// Try-on spike (Phase 0): one real route, unlinked from any production UI —
+// reachable only by direct URL until Haleem decides it ships.
+const TryOnPage = loadable(() => import('./components/tryon/TryOnPage'));
 const AdminApp = lazy(() => import('./admin/AdminApp'));
 const DashboardApp = lazy(() => import('./dashboard/DashboardApp'));
 const SignupPage = lazy(() => import('./components/signup/SignupPage'));
@@ -60,6 +63,10 @@ function App() {
       <Route
         path="/b/:slug/*"
         element={<ShopPage fallback={<CreatorShell />} />}
+      />
+      <Route
+        path="/b/:slug/try-on"
+        element={<TryOnPage fallback={<CreatorShell />} />}
       />
       {LabPage && <Route path="/lab" element={<Suspense fallback={null}><LabPage /></Suspense>} />}
       {AfterLab && <Route path="/lab/after" element={<Suspense fallback={null}><AfterLab /></Suspense>} />}
