@@ -14,6 +14,10 @@ import {
   eulerFromMatrix,
   fitScale,
   initialSmileGate,
+  innerLipPolygon,
+  innerLipWidth,
+  jawDropMm,
+  jawRotationForDrop,
   landmarkTurnSign,
   lerpTowards,
   mouthGeometry,
@@ -26,7 +30,6 @@ import {
 } from '../../lib/tryon/fit';
 import {
   initialTeethPresence,
-  mouthEllipse,
   updateTeethPresence,
   type TeethPresence,
   type TeethPresenceState,
@@ -48,11 +51,18 @@ import { TryOnDebugOverlay } from './TryOnDebugOverlay';
  * `buildPiece`, so the shared builder is unchanged. Bare (non-covered)
  * teeth show nothing: only dressed caps render.
  *
- * Fit (FIX_PLAN §1): the piece is anchored at the BITE LINE (upper lip +
- * BITE_FRACTION × gap), not the lip-opening centre, and scaled so its
- * front-6 width equals widthFraction of the lip-corner span. The jaw is
- * driven by the jawOpen blendshape, capped at 0.5 — never by the lip gap,
- * which is a smile, not a jaw drop.
+ * Fit (FABLE build, RESEARCH_FABLE §5c): the piece is anchored at the BITE
+ * LINE (upper lip + BITE_FRACTION × gap) and scaled so its front-6 width
+ * equals innerWidthFraction of the INNER-lip width — the teeth span, not
+ * the lip-corner span. The jaw is driven by the measured mouth state
+ * (gap in millimetres × jawGapFraction × (1 − mouthSmile) → hinge
+ * rotation), so a wide-open mouth drops the lower row ~8–10 mm instead
+ * of the old capped ~3.3 mm. The jawOpen blendshape is NOT the driver:
+ * it reads ~0 in the page's VIDEO mode while the mouth is wide open.
+ * The stencil is the inner-lip POLYGON itself (exact lip
+ * occlusion, no model needed): caps render only inside the actual mouth
+ * opening, and a closed mouth collapses the polygon to a line, so the
+ * grillz clip away even if the gate lags.
  *
  * Visibility (FIX_PLAN §2): Haleem's rule — the grillz stay hidden until
  * he smiles. A hysteresis gate on r = gap / width (show ≥ 0.12, hide ≤
@@ -94,6 +104,10 @@ export type TryOnUiState = {
   teethPresence: TeethPresenceState;
   /** Whether the mouth-opening stencil is currently clipping the caps. */
   stencilOn: boolean;
+  /** Lower-jaw drop in millimetres this frame (FABLE build: gap × (1 − mouthSmile)). */
+  jawDropMm: number;
+  /** Inner-lip width in video px this frame (FABLE build: the teeth span). */
+  innerWidthPx: number;
 };
 
 /**
@@ -137,20 +151,22 @@ function TryOnPiece({
   const look = useMemo(() => lookFor(gl), [gl]);
 
   /**
-   * Mouth-opening stencil uniforms (no-training build). ONE shared record:
+   * Inner-lip polygon stencil uniforms (FABLE build). ONE shared record:
    * every stencilled material reads the same uniform objects, updated once
    * per frame in useFrame. The stencil clips cap fragments outside the
-   * mouth ellipse (shape from the landmarks, on/off from the teeth mask —
-   * see teethFit.ts for why the mask itself is never the stencil shape:
-   * it covers 37% of the mouth width and would clip real caps).
+   * inner-lip polygon — the actual mouth opening, in video px. The polygon
+   * is the teeth boundary, so this is exact lip occlusion with no model
+   * involved: no gold on lips, and a closed mouth collapses the polygon
+   * to a line, so the grillz clip away even if the gate lags. The array
+   * holds 21 points: the 20 contour points plus the first point repeated,
+   * so the shader loop can read poly[i+1] without a modulo.
    * The uniforms are screen-space: gl_FragCoord -> stage px -> video px
    * through the same cover transform the fit uses.
    */
   const stencilUniforms = useMemo(
     () => ({
       uStencilEnabled: { value: 0 },
-      uStencilEllipse: { value: new THREE.Vector4(0, 0, 1, 1) },
-      uStencilRoll: { value: 0 },
+      uStencilPoly: { value: Array.from({ length: 21 }, () => new THREE.Vector2(0, 0)) },
       uVideoSize: { value: new THREE.Vector2(1, 1) },
       uStageSize: { value: new THREE.Vector2(1, 1) },
       uCoverScale: { value: 1 },
@@ -177,8 +193,7 @@ function TryOnPiece({
             '#include <common>',
             `#include <common>
 uniform float uStencilEnabled;
-uniform vec4 uStencilEllipse;
-uniform float uStencilRoll;
+uniform vec2 uStencilPoly[21];
 uniform vec2 uVideoSize;
 uniform vec2 uStageSize;
 uniform float uCoverScale;
@@ -191,12 +206,18 @@ uniform float uDpr;`,
 if (uStencilEnabled > 0.5) {
   vec2 stagePx = vec2(gl_FragCoord.x / uDpr, uStageSize.y - gl_FragCoord.y / uDpr);
   vec2 videoPx = (stagePx - uCoverOffset) / uCoverScale;
-  vec2 d = videoPx - uStencilEllipse.xy;
-  float c = cos(uStencilRoll);
-  float s = sin(uStencilRoll);
-  vec2 r = vec2(d.x * c + d.y * s, -d.x * s + d.y * c);
-  vec2 q = r / uStencilEllipse.zw;
-  if (dot(q, q) > 1.0) discard;
+  // Point-in-polygon (ray casting, even-odd) against the inner-lip
+  // polygon. poly[20] repeats poly[0], so the loop never wraps.
+  bool inside = false;
+  for (int i = 0; i < 20; i++) {
+    vec2 a = uStencilPoly[i];
+    vec2 b = uStencilPoly[i + 1];
+    if ((a.y > videoPx.y) != (b.y > videoPx.y)) {
+      float xinters = (b.x - a.x) * (videoPx.y - a.y) / (b.y - a.y) + a.x;
+      if (videoPx.x < xinters) inside = !inside;
+    }
+  }
+  if (!inside) discard;
 }`,
           );
       };
@@ -212,7 +233,7 @@ if (uStencilEnabled > 0.5) {
   // to ~12% between runs, and the fit scale derives from it. Measured here,
   // the width is in the piece's own frame (root scale included, wrapper
   // scale excluded) — exactly the frame the fit scale multiplies.
-  const { piece, front6Width, front6Height } = useMemo(() => {
+  const { piece, front6Width } = useMemo(() => {
     const built = buildPiece(look);
     const customizations = Array.from({ length: 32 }, (_, index) =>
       TRYON_TEETH.includes(index as (typeof TRYON_TEETH)[number])
@@ -283,16 +304,15 @@ if (uStencilEnabled > 0.5) {
         object.material = clone;
       });
     });
-    // Measure the front-6 width AND height once, from the built piece — no
-    // magic numbers. The height feeds the stencil ellipse (its vertical
-    // radius must contain the piece, inflated — see mouthEllipse).
+    // Measure the front-6 width once, from the built piece — no
+    // magic numbers. The fit scale derives from it.
     built.root.updateMatrixWorld(true);
     const box = new THREE.Box3();
     [5, 6, 7, 8, 9, 10].forEach((index) => {
       const slot = built.teeth[index];
       if (slot?.cap.visible) box.expandByObject(slot.cap);
     });
-    return { piece: built, front6Width: box.max.x - box.min.x, front6Height: box.max.y - box.min.y };
+    return { piece: built, front6Width: box.max.x - box.min.x };
   }, [look, stencilize]);
 
   // The studio lights whatever has no room of its own (as in GrillzModel).
@@ -305,14 +325,14 @@ if (uStencilEnabled > 0.5) {
   }, [scene, look]);
 
   const front6WidthRef = useRef<number | null>(null);
-  const front6HeightRef = useRef<number | null>(null);
   useEffect(() => {
     front6WidthRef.current = front6Width;
-    front6HeightRef.current = front6Height;
     onPieceMeasured(front6Width);
-  }, [front6Width, front6Height, onPieceMeasured]);
+  }, [front6Width, onPieceMeasured]);
 
   // Smoothed fit state (SPIKE_PLAN §5.4: raw landmarks jitter visibly).
+  // The polygon is smoothed per point, with the same alpha as position,
+  // so the stencil never jitters against the piece.
   const smooth = useRef({
     centreX: 0,
     centreY: 0,
@@ -322,15 +342,19 @@ if (uStencilEnabled > 0.5) {
     rollRad: 0,
     open01: 0,
     r: 0,
-    jaw01: 0,
+    smile01: 0,
     yaw: 0,
     pitch: 0,
+    poly: [] as { x: number; y: number }[],
     started: false,
   });
 
-  // Last good jawOpen blendshape — held when a frame has none, never
-  // falling back to the lip gap (FIX_PLAN §1.3 step 1).
-  const lastJawOpenRef = useRef(0);
+  // Last good mouthSmile blendshape (average of L/R) — held when a frame
+  // has none, never falling back to the lip gap (FIX_PLAN §1.3 step 1).
+  // jawOpen is read for the diagnostic readout only; it does NOT drive
+  // the jaw (it reads ~0 in VIDEO mode while the mouth is wide open —
+  // see jawDropMm in fit.ts).
+  const lastSmileRef = useRef(0);
   // The smile gate (FIX_PLAN §2.3): debounced, hysteresis, fading.
   const gateRef = useRef<SmileGate>(initialSmileGate);
 
@@ -414,12 +438,16 @@ if (uStencilEnabled > 0.5) {
     const euler = matrix ? eulerFromMatrix(matrix.data) : { yaw: 0, pitch: 0, roll: 0 };
     const jawOpen = blendshapeJawOpen(latest.result.faceBlendshapes?.[0]?.categories);
     const smile = blendshapeSmile(latest.result.faceBlendshapes?.[0]?.categories);
+    // The inner-lip polygon, video px — the teeth boundary (FABLE build).
+    const rawPoly = innerLipPolygon(landmarks, latest.videoWidth, latest.videoHeight);
     // open01 is the readout / legacy open signal only — the jaw and the
     // gate do NOT use it (FIX_PLAN §1.3 step 1, §2.3).
     const open01 = normaliseOpenScaled(geometry.gapPx, geometry.widthPx);
     const r = smileRatio(geometry.gapPx, geometry.widthPx);
-    if (jawOpen !== null) lastJawOpenRef.current = jawOpen;
-    const jawTarget = Math.min(1, Math.max(0, lastJawOpenRef.current));
+    const smileAvg =
+      smile.left !== null && smile.right !== null ? (smile.left + smile.right) / 2 : smile.left ?? smile.right;
+    if (smileAvg !== null && smileAvg !== undefined) lastSmileRef.current = smileAvg;
+    const smileTarget = Math.min(1, Math.max(0, lastSmileRef.current));
     const state = smooth.current;
     if (!state.started) {
       state.centreX = geometry.centreX;
@@ -430,9 +458,10 @@ if (uStencilEnabled > 0.5) {
       state.rollRad = geometry.rollRad;
       state.open01 = open01;
       state.r = r;
-      state.jaw01 = jawTarget;
+      state.smile01 = smileTarget;
       state.yaw = euler.yaw;
       state.pitch = euler.pitch;
+      state.poly = rawPoly;
       state.started = true;
     } else {
       state.centreX = lerpTowards(state.centreX, geometry.centreX, TRYON_TUNING.alphaPosition);
@@ -443,16 +472,23 @@ if (uStencilEnabled > 0.5) {
       state.rollRad = lerpTowards(state.rollRad, geometry.rollRad, TRYON_TUNING.alphaPosition);
       state.open01 = lerpTowards(state.open01, open01, TRYON_TUNING.alphaOpen);
       state.r = lerpTowards(state.r, r, TRYON_TUNING.alphaOpen);
-      state.jaw01 = lerpTowards(state.jaw01, jawTarget, TRYON_TUNING.alphaOpen);
+      state.smile01 = lerpTowards(state.smile01, smileTarget, TRYON_TUNING.alphaOpen);
       state.yaw = lerpTowards(state.yaw, euler.yaw, TRYON_TUNING.alphaPosition);
       state.pitch = lerpTowards(state.pitch, euler.pitch, TRYON_TUNING.alphaPosition);
+      state.poly = state.poly.map((point, index) => ({
+        x: lerpTowards(point.x, rawPoly[index]?.x ?? point.x, TRYON_TUNING.alphaPosition),
+        y: lerpTowards(point.y, rawPoly[index]?.y ?? point.y, TRYON_TUNING.alphaPosition),
+      }));
     }
     // Video px → stage px (the video is object-fit: cover over the stage).
-    // The piece origin is the bite line (FIX_PLAN §1.3 step 3).
+    // The piece origin is the bite line (FIX_PLAN §1.3 step 3). The arch
+    // width comes from the INNER-lip width (FABLE build) — the teeth span,
+    // not the lip-corner span.
     const mapped = coverMap(state.centreX, state.biteY, latest.videoWidth, latest.videoHeight, size.width, size.height);
-    const mouthWidthStagePx = state.widthPx * mapped.scale;
+    const innerWidthPx = innerLipWidth(state.poly);
+    const mouthWidthStagePx = innerWidthPx * mapped.scale;
     const pieceWidth = front6WidthRef.current;
-    const scale = pieceWidth ? fitScale(mouthWidthStagePx * TRYON_TUNING.widthFraction, pieceWidth) : 1;
+    const scale = pieceWidth ? fitScale(mouthWidthStagePx * TRYON_TUNING.innerWidthFraction, pieceWidth) : 1;
     group.position.set(mapped.x - size.width / 2, size.height / 2 - (mapped.y + FIT_Y_OFFSET_PX), 0);
     group.scale.setScalar(scale);
     // Roll comes from the lip line (screen space, y down → negate for
@@ -463,9 +499,18 @@ if (uStencilEnabled > 0.5) {
       Math.max(-0.6, Math.min(0.6, state.yaw)),
       -state.rollRad,
     );
-    // Jaw from the jawOpen blendshape only, capped — a smile's jaw drop is
-    // small (FIX_PLAN §1.3 step 1). setJaw max ≈ 0.06 rad at the cap.
-    setJaw(piece, Math.min(state.jaw01, TRYON_TUNING.jawCap));
+    // Jaw from the measured mouth state (FABLE build, RESEARCH_FABLE
+    // §4.3): the gap in millimetres × jawGapFraction × (1 − mouthSmile)
+    // gives the lower-incisor drop, and the hinge geometry turns that
+    // into a rotation. mouthSmile is the discriminator: a big smile
+    // parts the lips without dropping the jaw (30 s: gap 23 mm, smile
+    // 0.79 → ~2.7 mm), while a jaw-driven opening drops it (25 s: gap
+    // 17 mm, smile 0.14 → ~8 mm). The jawOpen blendshape is NOT used
+    // here — it reads ~0 in VIDEO mode while the mouth is wide open.
+    // setJaw's scale is 0.12 rad per 1.0 open (piece.ts), so the
+    // rotation is divided by 0.12 here.
+    const dropMm = jawDropMm(state.gapPx, state.widthPx, state.smile01);
+    setJaw(piece, jawRotationForDrop(dropMm) / 0.12);
     // Smile gate (FIX_PLAN §2.3): debounced hysteresis on the smoothed r,
     // yaw gate alongside. Fade the CANVAS element's CSS opacity — never the
     // shared materials — and only set group.visible = false once the
@@ -497,20 +542,23 @@ if (uStencilEnabled > 0.5) {
     else if (gate.state === 'fading-out') opacity = Math.max(0, 1 - (nowMs - gate.transitionAtMs) / TRYON_TUNING.fadeOutMs);
     gl.domElement.style.opacity = String(opacity);
     group.visible = gate.state !== 'hidden';
-    // Mouth-opening stencil (no-training build): clip cap fragments
-    // outside the mouth ellipse. The ellipse contains the piece's own
-    // measured bounding box, inflated — a correctly fitted piece is
-    // never clipped; only caps floating a crown or more outside the
-    // mouth get discarded. On only while the mask says teeth are
-    // present; off while the segmenter is unknown or the grillz are
-    // hidden, so the stencil can never blank a working try-on.
-    const stencilOn = presence.state === 'present' && gate.state !== 'hidden';
-    const pieceWidthVideoPx = pieceWidth ? (pieceWidth * scale) / mapped.scale : 0;
-    const pieceHeightVideoPx = front6HeightRef.current ? (front6HeightRef.current * scale) / mapped.scale : 0;
-    const ellipse = mouthEllipse(state.centreX, state.centreY, state.widthPx, state.gapPx, pieceWidthVideoPx, pieceHeightVideoPx);
+    // Inner-lip polygon stencil (FABLE build): clip cap fragments outside
+    // the actual mouth opening. The polygon IS the teeth boundary, so this
+    // is exact lip occlusion — no gold on lips, and a closed mouth
+    // collapses the polygon to a line, so the grillz clip away even if
+    // the gate lags. On whenever the grillz are not hidden; it no longer
+    // depends on the teeth mask (the off-the-shelf model reads 0 on half
+    // the live-video frames, so a mask-gated stencil would flicker).
+    // The segmenter still runs for the readout + debug overlay — it is
+    // diagnostics now, not part of the render path.
+    const stencilOn = gate.state !== 'hidden';
+    const poly = stencilUniforms.uStencilPoly.value as THREE.Vector2[];
+    for (let index = 0; index < 20; index++) {
+      const point = state.poly[index];
+      if (point) poly[index].set(point.x, point.y);
+    }
+    if (state.poly[0]) poly[20].set(state.poly[0].x, state.poly[0].y);
     stencilUniforms.uStencilEnabled.value = stencilOn ? 1 : 0;
-    stencilUniforms.uStencilEllipse.value.set(ellipse.cx, ellipse.cy, ellipse.rx, ellipse.ry);
-    stencilUniforms.uStencilRoll.value = state.rollRad;
     stencilUniforms.uVideoSize.value.set(latest.videoWidth, latest.videoHeight);
     stencilUniforms.uStageSize.value.set(size.width, size.height);
     stencilUniforms.uCoverScale.value = mapped.scale;
@@ -539,6 +587,8 @@ if (uStencilEnabled > 0.5) {
       segTeethPx: segStatsRef.current.teethPx,
       teethPresence: presence.state,
       stencilOn,
+      jawDropMm: dropMm,
+      innerWidthPx: innerWidthPx,
     };
   });
 

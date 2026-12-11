@@ -43,6 +43,8 @@ const initialUiState: TryOnUiState = {
   segTeethPx: null,
   teethPresence: 'unknown',
   stencilOn: false,
+  jawDropMm: 0,
+  innerWidthPx: 0,
 };
 
 export default function TryOnPage() {
@@ -233,6 +235,8 @@ export default function TryOnPage() {
           <div><dt>stencil</dt><dd>{uiSnapshot.stencilOn ? 'on' : 'off'}</dd></div>
           <div><dt>piece front-6</dt><dd>{pieceWidth === null ? '—' : `${pieceWidth.toFixed(3)} scene units`}</dd></div>
           <div><dt>mouth width</dt><dd>{uiSnapshot.mouthWidthPx.toFixed(0)} video px</dd></div>
+          <div><dt>inner width</dt><dd>{uiSnapshot.innerWidthPx.toFixed(0)} video px</dd></div>
+          <div><dt>jaw drop</dt><dd>{uiSnapshot.jawDropMm.toFixed(1)} mm</dd></div>
           <div><dt>browser</dt><dd>{typeof navigator === 'undefined' ? '—' : navigator.userAgent}</dd></div>
         </dl>
       </details>

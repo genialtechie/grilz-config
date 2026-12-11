@@ -8,11 +8,16 @@ import {
   fitScale,
   initialSmileGate,
   INNER_LIP_CONTOUR,
+  innerLipPolygon,
+  innerLipWidth,
+  jawDropMm,
+  jawRotationForDrop,
   landmarkTurnSign,
   lerpTowards,
   mouthGeometry,
   normaliseOpen,
   normaliseOpenScaled,
+  pointInPolygon,
   smileRatio,
   TRYON_TUNING,
   updateSmileGate,
@@ -327,5 +332,103 @@ describe('detectInAppBrowser', () => {
     expect(detectInAppBrowser('Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 musical_ly_1.0')).toBe('tiktok');
     expect(detectInAppBrowser('Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 [FBAN/FBIOS]')).toBe('facebook');
     expect(detectInAppBrowser('Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1')).toBeNull();
+  });
+});
+
+describe('innerLipPolygon', () => {
+  /** A smile on a 1000x500 frame: corners (0.4/0.6, 0.5), upper lip 0.45,
+   * lower lip 0.55, inner contour points spread between them. */
+  const smileLandmarks = () =>
+    landmarks({
+      61: { x: 0.4, y: 0.5 },
+      291: { x: 0.6, y: 0.5 },
+      13: { x: 0.5, y: 0.45 },
+      14: { x: 0.5, y: 0.55 },
+      78: { x: 0.42, y: 0.5 },
+      308: { x: 0.58, y: 0.5 },
+      80: { x: 0.45, y: 0.46 },
+      310: { x: 0.55, y: 0.46 },
+      88: { x: 0.45, y: 0.54 },
+      318: { x: 0.55, y: 0.54 },
+    });
+
+  it('returns the 20 contour points in video pixels, in loop order', () => {
+    const polygon = innerLipPolygon(smileLandmarks(), 1000, 500);
+    expect(polygon).toHaveLength(20);
+    // First point is 78 (left inner corner), 13 is the upper centre.
+    expect(polygon[0]).toEqual({ x: 420, y: 250 });
+    expect(polygon[5]).toEqual({ x: 500, y: 225 });
+    // Last point is 95 (default 0.5, 0.5 in the helper) — loop closes.
+    expect(polygon[19]).toEqual({ x: 500, y: 250 });
+  });
+
+  it('measures the inner width, narrower than the corner span', () => {
+    const polygon = innerLipPolygon(smileLandmarks(), 1000, 500);
+    // Inner corners 0.42–0.58 = 160 px; outer corners 0.4–0.6 = 200 px.
+    expect(innerLipWidth(polygon)).toBeCloseTo(160);
+    expect(innerLipWidth(polygon)).toBeLessThan(200);
+  });
+
+  it('collapses to ~zero height when the mouth is closed', () => {
+    const closed = landmarks({
+      61: { x: 0.4, y: 0.5 },
+      291: { x: 0.6, y: 0.5 },
+      13: { x: 0.5, y: 0.5 },
+      14: { x: 0.5, y: 0.5 },
+      78: { x: 0.42, y: 0.5 },
+      308: { x: 0.58, y: 0.5 },
+    });
+    const polygon = innerLipPolygon(closed, 1000, 500);
+    const ys = polygon.map((point) => point.y);
+    expect(Math.max(...ys) - Math.min(...ys)).toBe(0);
+  });
+});
+
+describe('pointInPolygon', () => {
+  const square = [
+    { x: 0, y: 0 },
+    { x: 10, y: 0 },
+    { x: 10, y: 10 },
+    { x: 0, y: 10 },
+  ];
+  it('is inside for interior points, outside for exterior ones', () => {
+    expect(pointInPolygon(5, 5, square)).toBe(true);
+    expect(pointInPolygon(15, 5, square)).toBe(false);
+    expect(pointInPolygon(5, -1, square)).toBe(false);
+  });
+  it('is outside (almost) everywhere for a degenerate closed-mouth polygon', () => {
+    const line = [
+      { x: 0, y: 0 },
+      { x: 5, y: 0 },
+      { x: 10, y: 0 },
+      { x: 5, y: 0 },
+    ];
+    expect(pointInPolygon(5, 1, line)).toBe(false);
+    expect(pointInPolygon(5, -1, line)).toBe(false);
+  });
+});
+
+describe('jawDropMm', () => {
+  it('is ~0 on a big smile (mouthSmile near 1) even with a wide gap', () => {
+    // Wide smile, lips stretched, jaw barely dropped: gap 46 px on a
+    // 200 px mouth (gap 11.5 mm), mouthSmile 0.79 (the 30 s frame).
+    expect(jawDropMm(46, 200, 0.79)).toBeCloseTo(1.33, 1);
+  });
+  it('is ~8 mm on wide-open talking with no smile (the 25 s frame)', () => {
+    // r = 0.34 → gap 17 mm; × jawGapFraction 0.55 × (1 − 0.14) → ~8 mm.
+    expect(jawDropMm(68, 200, 0.14)).toBeCloseTo(8.04, 1);
+  });
+  it('is 0 without a mouthSmile signal, and never negative', () => {
+    expect(jawDropMm(60, 200, null)).toBe(0);
+    expect(jawDropMm(60, 200, 1.5)).toBe(0);
+    expect(jawDropMm(0, 200, 0)).toBe(0);
+  });
+});
+
+describe('jawRotationForDrop', () => {
+  it('is drop / lever, capped at jawMaxRotRad', () => {
+    expect(jawRotationForDrop(11)).toBeCloseTo(0.2);
+    expect(jawRotationForDrop(0)).toBe(0);
+    expect(jawRotationForDrop(100)).toBeCloseTo(TRYON_TUNING.jawMaxRotRad);
   });
 });

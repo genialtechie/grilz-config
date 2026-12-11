@@ -158,6 +158,116 @@ export function eulerFromMatrix(data: ArrayLike<number>): { yaw: number; pitch: 
   return { yaw, pitch, roll };
 }
 
+/**
+ * The inner-lip contour as video-pixel points, in loop order (upper inner
+ * lip left→right, then lower inner lip right→left). This polygon IS the
+ * teeth boundary: the teeth live exactly inside it. The FABLE build fits
+ * the arch to it and stencils the caps to it — it is the only dense
+ * structure the open stack has for the mouth interior (MediaPipe's mesh
+ * has no mouth-interior surface, and neither does any open 3DMM).
+ */
+export function innerLipPolygon(
+  landmarks: readonly Landmark[],
+  videoWidth: number,
+  videoHeight: number,
+): { x: number; y: number }[] {
+  return INNER_LIP_CONTOUR.map((index) => ({
+    x: landmarks[index].x * videoWidth,
+    y: landmarks[index].y * videoHeight,
+  }));
+}
+
+/** Width of the inner-lip polygon (max x − min x), video px — the teeth
+ * span. The lip corners (61/291) sit lateral to the canines, so the corner
+ * span overstates the teeth; the inner width is measured where the teeth
+ * actually are. */
+export function innerLipWidth(polygon: readonly { x: number; y: number }[]): number {
+  if (!polygon.length) return 0;
+  let min = Infinity;
+  let max = -Infinity;
+  for (const point of polygon) {
+    if (point.x < min) min = point.x;
+    if (point.x > max) max = point.x;
+  }
+  return max - min;
+}
+
+/** Point-in-polygon (ray casting, even–odd). Used by the tests for the
+ * shader stencil and by the debug overlay; the shader runs its own copy
+ * of this test per fragment. A degenerate (closed-mouth) polygon has ~zero
+ * area, so almost every point tests outside — which is the correct
+ * occlusion behaviour when the mouth is closed. */
+export function pointInPolygon(x: number, y: number, polygon: readonly { x: number; y: number }[]): boolean {
+  let inside = false;
+  for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
+    const xi = polygon[i].x;
+    const yi = polygon[i].y;
+    const xj = polygon[j].x;
+    const yj = polygon[j].y;
+    if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+
+/**
+ * Lower-jaw drop in millimetres, from the measured mouth state. The gap
+ * alone cannot drive the jaw (a smile parts the lips without dropping the
+ * jaw — the FIX_PLAN §1.3 lesson), and the jawOpen blendshape cannot
+ * either: on Haleem's talking-head clip it reads 0.00–0.06 on most frames
+ * in the page's VIDEO/640 px mode while the mouth is wide open, and its
+ * full-res IMAGE-mode values disagree with the page's (0.34 at 15 s vs
+ * 0.00 on the page; 0.04 at 30 s vs 0.40 on the page) — it is noise on
+ * this input, not a signal. The chin and nose-to-chin distances were
+ * measured offline the same day (test_chin.py, 34 frames) and also fail:
+ * they track mouth opening about as well as the gap does (the upper lip
+ * rises and the chin soft tissue moves with the lip muscles, so neither
+ * distance isolates the mandible), and nose-to-chin even says the jaw
+ * dropped MORE at 15 s/20 s (where 1.4 mm looks right) than at 25 s
+ * (where the row detaches) — the opposite of what the frames need.
+ *
+ * What DOES separate the cases on the page is mouthSmile: at 25 s the
+ * mouth is wide open with mouthSmile 0.14 (jaw-driven opening — the
+ * lower teeth have dropped, the row must follow); at 30 s the gap is
+ * even wider but mouthSmile is 0.79 (smile-driven — the lips stretched,
+ * the jaw barely moved, the row must stay). So the drop is the gap, in
+ * millimetres, scaled by the fraction of the opening that is NOT smile:
+ * D = gapMm × jawGapFraction × (1 − mouthSmile). Closed-jaw smile →
+ * mouthSmile ≈ 1 → ~0 drop. Wide-open talking, no smile → gap ~17 mm
+ * × 0.55 → ~8 mm. A real wide-open mouth drops the lower incisors
+ * ~10–20 mm; the old capped blendshape mapping topped out at ~3.3 mm
+ * and the gap × jawOpen mapping at ~5.2 mm, which is why the lower row
+ * hung mid-mouth (RESEARCH_FABLE §4.3).
+ *
+ * The coefficient is the one number this build tunes from the smoke
+ * frames: 0.55 puts 25 s at ~8 mm (the visible float there is ~7–8 mm)
+ * and 30 s at ~2.7 mm (the drop that already looks right there). If the
+ * 15 s frame (no smile, moderate gap → ~7 mm) reads worse than the
+ * 1.4 mm version, lower the coefficient — do not reintroduce jawOpen.
+ */
+export function jawDropMm(
+  gapPx: number,
+  widthPx: number,
+  mouthSmile: number | null,
+  mouthWidthMm = TRYON_TUNING.mouthWidthMm,
+): number {
+  if (widthPx <= 0 || mouthSmile === null) return 0;
+  const gapMm = (gapPx / widthPx) * mouthWidthMm;
+  const smile = Math.min(1, Math.max(0, mouthSmile));
+  return Math.max(0, gapMm * TRYON_TUNING.jawGapFraction * (1 - smile));
+}
+
+/**
+ * Jaw-hinge rotation (radians) for a lower-incisor drop. The piece's jaw
+ * pivots ~55 mm behind the front teeth, so rotation ≈ drop / lever. Capped:
+ * beyond ~0.30 rad the lower row would swing visibly back and out of the
+ * mouth, and no real jaw drops the incisors more than ~16 mm in this
+ * try-on's range.
+ */
+export function jawRotationForDrop(dropMm: number, leverMm = TRYON_TUNING.jawLeverMm): number {
+  if (leverMm <= 0) return 0;
+  return Math.min(TRYON_TUNING.jawMaxRotRad, Math.max(0, dropMm / leverMm));
+}
+
 /** Head-turn direction from landmarks alone, as a cross-check on the matrix
  * yaw: +1 when the nose has shifted toward screen-right relative to the
  * face centre (face turned toward screen-right), -1 the other way, 0 when
@@ -200,27 +310,35 @@ export const TRYON_TUNING = {
   alphaScale: 0.5,
   alphaOpen: 0.5,
   /**
-   * Jaw cap (FIX_PLAN §1.3 step 1): the jaw is driven by the jawOpen
-   * blendshape, capped at 0.5, so setJaw never exceeds ≈0.06 rad — a
-   * smile's jaw drop is small, and the cap stops the lower row ever
-   * floating a full crown below the teeth again.
-   */
-  jawCap: 0.5,
-  /**
-   * Width fraction (FIX_PLAN §1.3 step 2): the piece's front-6 width is
-   * scaled to this fraction of the 61–291 lip-corner span. The lip corners
-   * sit lateral to the canines, so the full span overstates the 6-tooth
-   * design; 0.85 is the starting value, calibrated in the session (step
-   * 0.05 per screenshot) so the gold span lands on the TEETH span — the
-   * outer edges of the visible front teeth, not the lip corners.
-   */
-  widthFraction: 0.85,
-  /**
    * Bite fraction (FIX_PLAN §1.3 step 3): biteY = upper.y +
    * biteFraction × gapPx. 0.55 is the starting value (upper crowns taller
    * than lower crowns), tuned in the session.
    */
   biteFraction: 0.55,
+  /**
+   * Jaw mapping (FABLE build, RESEARCH_FABLE §4.3): the lower jaw is
+   * driven by the measured mouth state, not a capped blendshape.
+   * mouthWidthMm — typical lip-corner span, used to turn the gap ratio
+   * into millimetres. jawLeverMm — pivot-to-incisor distance in the
+   * piece's hinge geometry (~55 mm). jawMaxRotRad — rotation cap (~0.30
+   * rad ≈ 16 mm drop); beyond it the lower row swings visibly back.
+   * jawGapFraction — the fraction of the (non-smile) gap that becomes
+   * jaw drop (0.55: 25 s wide-open no-smile → ~8 mm; 30 s big smile →
+   * ~2.7 mm). setJaw's own scale is 0.12 rad per 1.0 open, so the
+   * canvas divides the rotation by 0.12 when it calls setJaw.
+   */
+  mouthWidthMm: 50,
+  jawLeverMm: 55,
+  jawMaxRotRad: 0.3,
+  jawGapFraction: 0.55,
+  /**
+   * Arch width (FABLE build): the piece's front-6 width is scaled to this
+   * fraction of the INNER-lip width at the mouth — the teeth span, not the
+   * lip-corner span (corners sit lateral to the canines). Starting value
+   * 0.95; calibrate from the smoke frames (piece width vs visible teeth
+   * span).
+   */
+  innerWidthFraction: 0.95,
   /** Starting normalisation for the 13–14 gap (video px at 720p, scaled by
    * mouth width at runtime — see normaliseOpenScaled). Measured on the test
    * face; these are placeholders until the clips are measured. */

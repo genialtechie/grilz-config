@@ -168,31 +168,6 @@ export function argmaxMasks(
 }
 
 /**
- * The mouth-opening ellipse the stencil uses, in VIDEO pixels. Centre is
- * the lip-opening centre; the radii contain the fitted piece's own
- * measured bounding box (pieceWidthPx / pieceHeightPx are the front-6
- * caps' width/height in video px), inflated — so a correctly fitted piece
- * is never clipped, and only caps floating a crown or more outside the
- * mouth get discarded. The ellipse is NOT the teeth mask: the mask covers
- * 37% of the width and would clip real caps.
- */
-export function mouthEllipse(
-  centreX: number,
-  centreY: number,
-  widthPx: number,
-  gapPx: number,
-  pieceWidthPx: number,
-  pieceHeightPx: number,
-): { cx: number; cy: number; rx: number; ry: number } {
-  return {
-    cx: centreX,
-    cy: centreY,
-    rx: (Math.max(widthPx, pieceWidthPx) / 2) * 1.15,
-    ry: (Math.max(gapPx, pieceHeightPx) / 2) * 1.2,
-  };
-}
-
-/**
  * Build an RGBA image of the teeth (green) + lips (magenta) masks for the
  * debug overlay. Masks are in model coords (size x size); the caller
  * scales the image onto the stage. Teeth win where both fire.

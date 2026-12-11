@@ -2,16 +2,14 @@
  * Tests for the teeth-segmenter pure math (teethFit.ts). These are the
  * parts the reviewer can check without a browser: the preprocessing
  * (channel order is the classic bug — RGB/BGR swap silently ruins the
- * model), the argmax, the presence state machine, and the stencil
- * ellipse. The live segmenter itself (ONNX session) is verified in the
- * headless browser run, not here.
+ * model), the argmax, and the presence state machine. The live segmenter
+ * itself (ONNX session) is verified in the headless browser run, not here.
  */
 import { describe, expect, it } from 'vitest';
 import {
   argmaxMasks,
   initialTeethPresence,
   maskToRgba,
-  mouthEllipse,
   preprocessRgba,
   TEETH_PRESENT_MIN_PX,
   updateTeethPresence,
@@ -96,23 +94,6 @@ describe('updateTeethPresence', () => {
     expect(state.state).toBe('absent');
     state = updateTeethPresence(state, TEETH_PRESENT_MIN_PX);
     expect(state.state).toBe('present');
-  });
-});
-
-describe('mouthEllipse', () => {
-  it('contains the piece bounding box, inflated, centred on the mouth', () => {
-    const ellipse = mouthEllipse(100, 200, 100, 20, 90, 30);
-    expect(ellipse.cx).toBe(100);
-    expect(ellipse.cy).toBe(200);
-    // rx from the wider of mouth / piece: max(100, 90)/2 * 1.15 = 57.5.
-    expect(ellipse.rx).toBeCloseTo(57.5, 5);
-    // ry from the taller of gap / piece: max(20, 30)/2 * 1.2 = 18.
-    expect(ellipse.ry).toBeCloseTo(18, 5);
-  });
-
-  it('grows with a wide-open mouth', () => {
-    const ellipse = mouthEllipse(100, 200, 100, 60, 90, 20);
-    expect(ellipse.ry).toBeCloseTo(36, 5);
   });
 });
 
