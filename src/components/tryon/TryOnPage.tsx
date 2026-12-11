@@ -8,6 +8,7 @@ import { detectInAppBrowser, IN_APP_EXIT_PATH, TRYON_TUNING, type InAppBrowser }
 import { TEETH_PRESENT_MIN_PX } from '../../lib/tryon/teethFit';
 import { TryOnCanvas, type TryOnUiState } from './TryOnCanvas';
 import { TASKS_VISION_VERSION, useFaceTracker } from './useFaceTracker';
+import { crashTelemetry, readLastSession, type TryOnHeartbeat } from '../../lib/tryon/crashTelemetry';
 import './TryOnPage.css';
 
 /**
@@ -40,6 +41,7 @@ const initialUiState: TryOnUiState = {
   gateState: 'hidden',
   segStatus: 'off',
   segMs: null,
+  segRuns: 0,
   segTeethPx: null,
   teethPresence: 'unknown',
   stencilOn: false,
@@ -63,6 +65,12 @@ export default function TryOnPage() {
   const [debugOpen, setDebugOpen] = useState(false);
   const debug = debugParam || debugOpen;
   const tracker = useFaceTracker(videoRef);
+  // CRASH_FIX telemetry: the previous session's last heartbeat, read
+  // once on mount — before this session overwrites it. When it is
+  // recent, the previous session ended abruptly (most plausibly the
+  // Dec 11 iOS tab crash) and the readout below shows what it was
+  // doing when it died: backend, run count, uptime, errors.
+  const [lastSession] = useState<TryOnHeartbeat | null>(() => readLastSession());
   const inApp: InAppBrowser | null = useMemo(
     () => (typeof navigator === 'undefined' ? null : detectInAppBrowser(navigator.userAgent)),
     [],
@@ -101,6 +109,24 @@ export default function TryOnPage() {
     if (tracker.status.state !== 'live') return;
     const timer = window.setInterval(() => setUiSnapshot({ ...uiRef.current }), 500);
     return () => window.clearInterval(timer);
+  }, [tracker.status.state]);
+
+  // CRASH_FIX heartbeat: while the camera is live, write the telemetry
+  // record to localStorage every second so a tab death leaves a trace
+  // (backend, run count, uptime, errors). Flushed once more on pagehide
+  // so a clean exit also records its final state.
+  useEffect(() => {
+    if (tracker.status.state !== 'live') return;
+    crashTelemetry.start();
+    const timer = window.setInterval(() => crashTelemetry.flush(), 1000);
+    const onPageHide = () => crashTelemetry.flush();
+    window.addEventListener('pagehide', onPageHide);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('pagehide', onPageHide);
+      crashTelemetry.flush();
+      crashTelemetry.stop();
+    };
   }, [tracker.status.state]);
 
   const price = useMemo(() => {
@@ -230,6 +256,7 @@ export default function TryOnPage() {
           <div><dt>grillz state</dt><dd>{uiSnapshot.gateState}</dd></div>
           <div><dt>grillz visible</dt><dd>{uiSnapshot.visible ? 'yes' : 'no'}</dd></div>
           <div><dt>teeth segmenter</dt><dd>{uiSnapshot.segStatus}{uiSnapshot.segMs === null ? '' : ` · ${uiSnapshot.segMs.toFixed(0)} ms/run`}</dd></div>
+          <div><dt>segmenter runs</dt><dd>{uiSnapshot.segRuns}</dd></div>
           <div><dt>teeth px (model)</dt><dd>{uiSnapshot.segTeethPx === null ? '—' : `${uiSnapshot.segTeethPx} (present ≥ ${TEETH_PRESENT_MIN_PX})`}</dd></div>
           <div><dt>teeth present</dt><dd>{uiSnapshot.teethPresence}</dd></div>
           <div><dt>stencil</dt><dd>{uiSnapshot.stencilOn ? 'on' : 'off'}</dd></div>
@@ -238,6 +265,16 @@ export default function TryOnPage() {
           <div><dt>inner width</dt><dd>{uiSnapshot.innerWidthPx.toFixed(0)} video px</dd></div>
           <div><dt>jaw drop</dt><dd>{uiSnapshot.jawDropMm.toFixed(1)} mm</dd></div>
           <div><dt>browser</dt><dd>{typeof navigator === 'undefined' ? '—' : navigator.userAgent}</dd></div>
+          {lastSession ? (
+            <>
+              <div><dt>last session</dt><dd>ended {Math.max(0, Math.round((Date.now() - lastSession.ts) / 1000))}s ago · uptime {(lastSession.uptimeMs / 1000).toFixed(0)}s · {lastSession.segRuns} seg runs ({lastSession.segBackend}) · gate {lastSession.gateState} · ctx lost {lastSession.contextLost}</dd></div>
+              {lastSession.errors.length > 0 && (
+                <div><dt>last errors</dt><dd>{lastSession.errors.join(' | ')}</dd></div>
+              )}
+            </>
+          ) : (
+            <div><dt>last session</dt><dd>none recent</dd></div>
+          )}
         </dl>
       </details>
     </main>

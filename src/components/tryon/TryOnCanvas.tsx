@@ -34,7 +34,8 @@ import {
   type TeethPresence,
   type TeethPresenceState,
 } from '../../lib/tryon/teethFit';
-import { loadTeethSegmenter, type TeethMaskResult, type TeethSegmenter } from '../../lib/tryon/teethSegmenter';
+import { loadTeethSegmenter, releaseTeethSegmenter, type TeethMaskResult, type TeethSegmenter } from '../../lib/tryon/teethSegmenter';
+import { crashTelemetry } from '../../lib/tryon/crashTelemetry';
 import type { LatestResult } from './useFaceTracker';
 import { TryOnDebugOverlay } from './TryOnDebugOverlay';
 
@@ -98,6 +99,8 @@ export type TryOnUiState = {
   segStatus: 'off' | 'loading' | 'webgpu' | 'wasm' | 'unavailable';
   /** Last segmenter run, ms (null = no run yet). */
   segMs: number | null;
+  /** Segmenter runs completed this session (CRASH_FIX telemetry). */
+  segRuns: number;
   /** Teeth pixels in model coords from the last run (null = no run yet). */
   segTeethPx: number | null;
   /** Teeth-presence signal (unknown = segmenter not reporting yet). */
@@ -373,6 +376,7 @@ if (uStencilEnabled > 0.5) {
   useEffect(() => {
     let cancelled = false;
     segmenterStatusRef.current = 'loading';
+    crashTelemetry.noteSegLoading();
     void loadTeethSegmenter().then(
       (segmenter) => {
         if (cancelled) {
@@ -383,9 +387,17 @@ if (uStencilEnabled > 0.5) {
         segmenterStatusRef.current = segmenter.backend;
       },
       () => {
-        if (!cancelled) segmenterStatusRef.current = 'unavailable';
+        if (!cancelled) {
+          segmenterStatusRef.current = 'unavailable';
+          crashTelemetry.noteSegUnavailable();
+        }
       },
     );
+    // CRASH_FIX: the run loop is diagnostics-only now (the stencil no
+    // longer depends on the mask), so it runs at most every 500 ms
+    // instead of 100 ms — one fifth the inference load and one fifth
+    // the allocation rate. A run that throws 3 times in a row disables
+    // the segmenter (fail-open) instead of thrashing a broken session.
     const timer = window.setInterval(() => {
       const segmenter = segmenterRef.current;
       const video = videoRef.current;
@@ -396,7 +408,13 @@ if (uStencilEnabled > 0.5) {
       // run still costs 25–90 ms).
       if (!resultRef.current?.result.faceLandmarks?.[0]) return;
       if (maskRunRef.current.inFlight) return;
-      if (now - maskRunRef.current.lastRunMs < 100) return;
+      if (now - maskRunRef.current.lastRunMs < 500) return;
+      if (segmenter.failures >= 3) {
+        window.clearInterval(timer);
+        segmenterStatusRef.current = 'unavailable';
+        crashTelemetry.noteSegUnavailable();
+        return;
+      }
       maskRunRef.current.inFlight = true;
       maskRunRef.current.lastRunMs = now;
       void segmenter.run(video).then(
@@ -406,17 +424,22 @@ if (uStencilEnabled > 0.5) {
           maskRef.current = result;
           presenceRef.current = updateTeethPresence(presenceRef.current, result.teethPx);
           segStatsRef.current = { ms: result.ms, teethPx: result.teethPx };
+          crashTelemetry.noteSegRun(segmenter.backend, result.ms);
         },
         () => {
           maskRunRef.current.inFlight = false;
         },
       );
-    }, 100);
+    }, 500);
     return () => {
       cancelled = true;
       window.clearInterval(timer);
       segmenterRef.current?.dispose();
       segmenterRef.current = null;
+      // CRASH_FIX: reset the loader memo so a later remount (stop /
+      // start camera) creates a FRESH session — the old memo kept the
+      // disposed one and the segmenter silently never ran again.
+      releaseTeethSegmenter();
     };
   }, [videoRef, resultRef, maskRef]);
 
@@ -584,12 +607,14 @@ if (uStencilEnabled > 0.5) {
       gateState: gate.state,
       segStatus: segmenterStatusRef.current,
       segMs: segStatsRef.current.ms,
+      segRuns: segmenterRef.current?.runs ?? 0,
       segTeethPx: segStatsRef.current.teethPx,
       teethPresence: presence.state,
       stencilOn,
       jawDropMm: dropMm,
       innerWidthPx: innerWidthPx,
     };
+    crashTelemetry.noteGateState(gate.state);
   });
 
   return (
@@ -620,7 +645,12 @@ export function TryOnCanvas({
     <>
       <Canvas
         orthographic
-        dpr={[1, 2]}
+        // CRASH_FIX: dpr capped at 1.5, not 2. The stage is ~700 CSS px
+        // wide, so 1.5 still supersamples; 2.0 cost ~25 MB more GPU
+        // (MSAA colour + depth + resolve at 1400x1700) for no visible
+        // difference on gold caps. The stencil is computed in video px,
+        // so correctness is unaffected.
+        dpr={[1, 1.5]}
         gl={{ antialias: true, alpha: true, preserveDrawingBuffer: false }}
         // The camera sits far back on purpose: the wrapper scales the piece
         // ~30x to match the mouth, so the arch's depth (a few scene units)
@@ -637,6 +667,20 @@ export function TryOnCanvas({
           // bright highlights the metal lives in. Affects the WebGL canvas
           // only, not the <video> element behind it.
           gl.toneMappingExposure = TRYON_EXPOSURE;
+          // CRASH_FIX telemetry: a lost GL context is the other way this
+          // page can die on a phone (GPU-process kill). Record it so the
+          // next crash's heartbeat says whether the context died first.
+          // preventDefault lets the browser attempt a restore.
+          gl.domElement.addEventListener('webglcontextlost', (event) => {
+            event.preventDefault();
+            crashTelemetry.noteContextLost();
+            crashTelemetry.noteError('webglcontextlost');
+            crashTelemetry.flush();
+          });
+          gl.domElement.addEventListener('webglcontextrestored', () => {
+            crashTelemetry.noteError('webglcontextrestored');
+            crashTelemetry.flush();
+          });
         }}
       >
         <CameraLookAt />
