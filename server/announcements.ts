@@ -10,7 +10,8 @@ import { marketingReplyTo, ownerEmail, sendMarketingEmail, type MarketingEnv, ty
 // /api/cron/marketing run. An announcement is an entry below, so every send
 // is reviewed in a pull request:
 //   1. Add it with audience 'test' and a sendAt: only ANNOUNCE_TEST_TO gets it.
-//   2. Check it in a real inbox. Then change audience to 'all' (a new id is
+//   2. Check it in a real inbox. Then change audience to 'list' and set `to`:
+//      only those addresses get it (MAG-245), or to 'all' for every shop owner (a new id is
 //      not needed: each address gets each announcement once).
 // It goes to every shop owner (not offboarded) who hasn't opted out of news,
 // paced for Resend's rate limit; a big list finishes over the next runs,
@@ -20,7 +21,10 @@ export type Announcement = {
   id: string;
   /** ISO time; sent on the first daily run after it, for 7 days. */
   sendAt: string;
-  audience: 'test' | 'all';
+  /** 'test': ANNOUNCE_TEST_TO only. 'list': exactly the addresses in `to`. 'all': every shop owner. */
+  audience: 'test' | 'list' | 'all';
+  /** The named addresses for audience 'list'. Never used as a fallback: an empty list sends to nobody. */
+  to?: string[];
   subject: string;
   preheader: string;
   /** Who it comes from. 'karat' (default): product news from the mascot.
@@ -63,6 +67,56 @@ export const ANNOUNCEMENTS: Announcement[] = [
       'Not taking card deposits yet? Connect Stripe from the Shop tab in your dashboard. It takes about two minutes.',
     ],
     cta: { label: 'Open my dashboard', path: '/dashboard' },
+  },
+  {
+    // MAG-245: the self-signup check-in, a personal note from the founder to the six jewelers who signed up on their
+    // own Dec 4–11. Test first: only ANNOUNCE_TEST_TO gets it. Then switch to 'list' (Haleem approves the copy).
+    // Haleem's own family address is deliberately not on the list.
+    id: '2026-12-self-signup-checkin',
+    sendAt: '2026-12-14T00:00:00Z',
+    audience: 'test',
+    from: 'founder',
+    to: [
+      'mohamedgabr8228@gmail.com',
+      'geforcenowisa3@gmail.com',
+      'baltimoregoldfronts@yahoo.com',
+      'stlew23@gmail.com',
+      'jordan.bilindi04@gmail.com',
+      'lampho2001@gmail.com',
+    ],
+    subject: 'your vvs lab shop',
+    preheader: 'two quick things so it brings you orders before your trial ends',
+    paragraphs: [
+      'hey,',
+      'haleem here, i built vvs lab. saw you set up your shop, appreciate you.',
+      'two quick things so it actually brings you orders before your trial ends:',
+      '1. put your shop link in your ig bio. customers design their set there and you get the design, the price and their contact.',
+      '2. double check your prices per tooth in your dashboard. if anything looks off, reply with your price list and ill set it for you.',
+    ],
+    cta: { label: 'Open my dashboard', path: '/dashboard' },
+    after: ['whats the best number to reach you? id like 5 minutes to make sure its set up the way you want. just hit reply.'],
+  },
+  {
+    // MAG-245: the holiday offer to Monty, whose trial ended Dec 13. Test first. Before 'list': HOLIDAY299 has to
+    // work at checkout (Stripe promo code: 3 months for $299, then founding $149/mo).
+    id: '2026-12-holiday-winback-monty',
+    sendAt: '2026-12-14T00:00:00Z',
+    audience: 'test',
+    from: 'founder',
+    to: ['lilmonty2008@icloud.com'],
+    subject: 'early access, for you + one friend',
+    preheader: '3 months of VVS Lab for $299, and the code works for one jeweler friend too.',
+    paragraphs: [
+      'hey,',
+      'your trial ended yesterday so your builder is paused. this gets it back on.',
+      'haleem here, the guy behind vvs lab.',
+      'i dont usually do this, but im giving our regulars early access to the holidays. 3 months of vvs lab prepaid for **$299**. at $149 a month thats $447, so youre saving **$148**.',
+      'your code is **HOLIDAY299**. it works right now, before the holiday rush.',
+      'now the favor. we all know that one jeweler still taking orders in the dms. forward this to them. the code works for them too.',
+    ],
+    cta: { label: 'Claim 3 months for $299', path: '/' },
+    after: ['not sure if its right for your shop? hit reply and tell me how youre taking orders right now. i read these myself.'],
+    ps: 'p.s. this is early access, so HOLIDAY299 works right now, before the holiday rush. and yes, your jeweler friend can use it too.',
   },
   {
     // MAG-203: the holiday prepaid bundle, founder-personal (StrapsCo play).
@@ -166,9 +220,12 @@ export async function runAnnouncements(
     return owners;
   };
 
+  // The named list for an announcement: lower-cased, each address once.
+  const listed = (item: Announcement) => [...new Set((item.to ?? []).map((address) => address.trim().toLowerCase()).filter(Boolean))];
+
   let sends = 0;
   for (const item of due) {
-    const recipients = item.audience === 'test' ? testers : await everyone();
+    const recipients = item.audience === 'test' ? testers : item.audience === 'list' ? listed(item) : await everyone();
     run.recipients += recipients.length;
     if (dryRun) continue;
     for (const to of recipients) {
