@@ -4,7 +4,7 @@ import type { TenantConfig } from './schema.js';
 export const VVSLAB_CONFIG: TenantConfig = {
   schemaVersion: 1,
   // Keeps the builder's existing look: Magpollo red accent, Inter throughout.
-  brand: { name: 'VVS Lab', logo: '/assets/vvs/logo-mark.png', accent: '#CE4257', fontPair: 'modern-sans', instagram: 'vvslab.ai', poweredBy: false },
+  brand: { name: 'VVS Lab', logo: '/assets/vvs/logo-mark.png', accent: '#CE4257', fontPair: 'modern-sans', instagram: 'vvslab.io', poweredBy: false },
   catalog: {
     metals: ['yellow', 'white', 'rose', 'silver', 'platinum'],
     karats: ['10k', '14k', '18k'],

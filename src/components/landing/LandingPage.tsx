@@ -21,8 +21,8 @@ const HeroPiece = lazy(() => import('./HeroPiece'));
 const BUILDER = '/configurator';
 const SIGN_UP = '/signup';
 const SIGN_IN = '/dashboard';
-const INSTAGRAM_DM = 'https://ig.me/m/vvslab.ai';
-const INSTAGRAM_PROFILE = 'https://www.instagram.com/vvslab.ai/';
+const INSTAGRAM_DM = 'https://ig.me/m/vvslab.io';
+const INSTAGRAM_PROFILE = 'https://www.instagram.com/vvslab.io/';
 /** How long each build stays on the piece (the prototype's pace). */
 const SHOW_MS = 3800;
 const PAGE_BG = '#f8f7f4';
@@ -345,7 +345,7 @@ export default function LandingPage() {
         <div className="vl-in">
           <span>VVS Lab</span>
           <a href={INSTAGRAM_PROFILE} target="_blank" rel="noreferrer" onClick={dm('footer_profile')}>
-            @vvslab.ai
+            @vvslab.io
           </a>
           <span className="vl-fnote">Prices in the builder are the demo shop’s example prices.</span>
         </div>

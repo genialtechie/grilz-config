@@ -186,4 +186,4 @@ export const studioPhotoArgs = (design: { preview: string; masks?: { kind: strin
 export const cleanHandle = (value: string) => value.trim().slice(0, 40);
 
 /** The shop's Instagram for the Follow row: VVS Lab's on its own site. */
-export const followHandle = (ownSite: boolean, brandInstagram: string | undefined) => (ownSite ? 'vvslab.ai' : brandInstagram || null);
+export const followHandle = (ownSite: boolean, brandInstagram: string | undefined) => (ownSite ? 'vvslab.io' : brandInstagram || null);

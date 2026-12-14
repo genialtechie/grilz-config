@@ -85,7 +85,7 @@ describe('who the shopper is talking to', () => {
     expect(pickFitting(['own'], undefined)).toBe('own');
   });
   it('follows VVS Lab on its site and the shop’s own handle elsewhere', () => {
-    expect(followHandle(true, 'goldlab')).toBe('vvslab.ai');
+    expect(followHandle(true, 'goldlab')).toBe('vvslab.io');
     expect(followHandle(false, 'goldlab')).toBe('goldlab');
     expect(followHandle(false, undefined)).toBeNull();
   });
