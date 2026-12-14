@@ -89,7 +89,7 @@ describe('the MAG-245 entries', () => {
 
   it('the self-signup check-in goes to the six jewelers, not to Haleem’s family', () => {
     const item = entry('2026-12-self-signup-checkin');
-    expect(item?.audience).toBe('test');
+    expect(item?.audience).toBe('list');
     expect(item?.from).toBe('founder');
     expect(item?.to).toHaveLength(6);
     expect(item?.to).not.toContain('bellomonisola77@gmail.com');

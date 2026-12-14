@@ -74,7 +74,7 @@ export const ANNOUNCEMENTS: Announcement[] = [
     // Haleem's own family address is deliberately not on the list.
     id: '2026-12-self-signup-checkin',
     sendAt: '2026-12-14T00:00:00Z',
-    audience: 'test',
+    audience: 'list',
     from: 'founder',
     to: [
       'mohamedgabr8228@gmail.com',
