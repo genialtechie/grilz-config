@@ -382,6 +382,9 @@ ships to the browser.
 | `RESEND_API_KEY` | yes | All email | Emails skipped (logged as `email_skipped`); `/api/health` reports 503 |
 | `PLATFORM_LEADS_EMAIL` | yes | Demo/test leads, allowance warnings | Those emails have no recipient |
 | `PUBLIC_ORIGIN` | recommended | Links in emails and Stripe return URLs | Defaults to `https://vvslab.io` |
+| `POSTHOG_PROJECT_TOKEN` | for server analytics | Lead, signup, deposit and subscription events from the server (MAG-244). Same value as `VITE_POSTHOG_PROJECT_TOKEN` | No server events |
+| `POSTHOG_HOST` | optional | PostHog capture host. Use the same region as `VITE_POSTHOG_HOST` | Defaults to `https://us.i.posthog.com` |
+| `MIXPANEL_PROJECT_TOKEN` | for server analytics | Same server events to Mixpanel (same value as `VITE_MIXPANEL_PROJECT_TOKEN`) | No Mixpanel events |
 | `EMAIL_FROM_DOMAIN` | optional | Sender domain (`leads@…`) | Defaults to `vvslab.magpollo.com` |
 | `EMAIL_MARKETING_FROM_DOMAIN` | for marketing | Marketing sender (`hello@news.vvslab.magpollo.com`) | Marketing mail isn't sent (`not_configured`) |
 | `ANNOUNCE_TEST_TO` | for announcements | Comma-separated addresses that get `audience: 'test'` announcements | Test announcements go nowhere |

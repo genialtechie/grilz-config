@@ -1,4 +1,5 @@
 import { checkoutTrialEnd } from '../src/lib/trial.js';
+import { analyticsContextFrom, trackServerEvent, type AnalyticsEnv } from './analytics.js';
 import { createDb, hasDb, type Db } from './db.js';
 import { checkLeadToken } from './leadTokens.js';
 import { verifyLeadToken, type LeadEnv } from './leads.js';
@@ -222,12 +223,12 @@ export async function handleDeposit(payload: unknown, env: BillingEnv): Promise<
 type StripeEvent = { id: string; type: string; account?: string; data: { object: Record<string, unknown> } };
 const statusFrom = (status: string): string => (['trialing', 'active', 'past_due', 'canceled'].includes(status) ? status : status === 'unpaid' ? 'past_due' : status === 'incomplete_expired' ? 'canceled' : 'none');
 
-async function applySubscription(db: Db, subscription: Record<string, unknown>) {
+async function applySubscription(db: Db, subscription: Record<string, unknown>, env: AnalyticsEnv) {
   const customer = String(subscription.customer ?? '');
   const tenantId = (subscription.metadata as Record<string, string> | undefined)?.tenant_id;
   const filter: Record<string, string> = tenantId ? { id: `eq.${tenantId}` } : { stripe_customer_id: `eq.${customer}` };
   const status = statusFrom(String(subscription.status ?? ''));
-  const items = (subscription.items as { data?: { current_period_end?: number }[] } | undefined)?.data ?? [];
+  const items = (subscription.items as { data?: { current_period_end?: number; price?: { id?: string } }[] } | undefined)?.data ?? [];
   const periodEnd = Number(items[0]?.current_period_end ?? subscription.current_period_end ?? 0);
   const [tenant] = await db.select<Tenant & { past_due_since: string | null }>('tenants', { ...filter, select: `${TENANT},past_due_since` });
   if (!tenant) return;
@@ -244,6 +245,10 @@ async function applySubscription(db: Db, subscription: Record<string, unknown>) 
     await db.update('tenants', { id: `eq.${tenant.id}`, status: 'eq.paused' }, { status: 'live' });
   }
   if (status === 'canceled') await db.update('tenants', { id: `eq.${tenant.id}`, status: 'eq.live' }, { status: 'paused' });
+  // A shop starts paying (not a renewal): the subscription event, server side (MAG-244).
+  if (status === 'active' && tenant.billing_status !== 'active') {
+    await trackServerEvent(env, 'subscription_started', { tenant: tenant.slug, plan: items[0]?.price?.id ?? null }, undefined, `tenant:${tenant.id}`);
+  }
   // Billing decides whether the public page is on (status, and the trial gate), so
   // the page must not wait for its cache to expire.
   await forgetTenant(tenant.slug);
@@ -252,10 +257,10 @@ async function applySubscription(db: Db, subscription: Record<string, unknown>) 
 async function applyDeposit(db: Db, session: Record<string, unknown>, account: string | undefined, env: BillingEnv) {
   const metadata = (session.metadata as Record<string, string> | undefined) ?? {};
   if (metadata.purpose !== 'deposit' || session.payment_status !== 'paid' || !metadata.lead_id) return;
-  const [lead] = await db.select<{ id: string; tenant_id: string; status: string; deposit_paid_at: string | null }>('leads', { id: `eq.${metadata.lead_id}`, select: 'id,tenant_id,status,deposit_paid_at' });
+  const [lead] = await db.select<{ id: string; tenant_id: string; status: string; deposit_paid_at: string | null; event: { distinct_id?: string } | null }>('leads', { id: `eq.${metadata.lead_id}`, select: 'id,tenant_id,status,deposit_paid_at,event' });
   if (!lead || lead.deposit_paid_at) return;
   // The event must come from the account that belongs to the lead's shop.
-  const [tenant] = await db.select<{ stripe_account_id: string | null }>('tenants', { id: `eq.${lead.tenant_id}`, select: 'stripe_account_id' });
+  const [tenant] = await db.select<{ stripe_account_id: string | null; slug: string }>('tenants', { id: `eq.${lead.tenant_id}`, select: 'stripe_account_id,slug' });
   if (!tenant?.stripe_account_id || tenant.stripe_account_id !== account) return;
   const now = new Date().toISOString();
   // Claimed atomically, so two events for one payment record (and email) it once.
@@ -263,6 +268,8 @@ async function applyDeposit(db: Db, session: Record<string, unknown>, account: s
   if (!claimed) return;
   const amount = Number(session.amount_total ?? 0) / 100;
   await db.insert('lead_events', { lead_id: lead.id, tenant_id: lead.tenant_id, type: 'deposit_paid', data: { amount, checkout: session.id } });
+  // The deposit, server side (MAG-244), joined to the visitor who built the design when the lead kept their id.
+  await trackServerEvent(env, 'deposit_paid', { tenant: tenant.slug, amount, lead_id: lead.id }, analyticsContextFrom({ distinct_id: lead.event?.distinct_id }), `lead:${lead.id}`);
   // The shop hears about it right away. A failed email never fails the webhook
   // (Stripe would retry and the deposit is already recorded).
   await notifyDepositPaid(lead.id, amount, env).catch((error) => console.error('deposit email failed', lead.id, error));
@@ -283,7 +290,7 @@ export async function handleStripeWebhook(rawBody: string, signature: string | n
     case 'customer.subscription.created':
     case 'customer.subscription.updated':
     case 'customer.subscription.deleted':
-      if (!connect) await applySubscription(db, object);
+      if (!connect) await applySubscription(db, object, env);
       break;
     case 'checkout.session.completed':
     case 'checkout.session.async_payment_succeeded':
