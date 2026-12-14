@@ -95,10 +95,12 @@ describe('the MAG-245 entries', () => {
     expect(item?.to).not.toContain('bellomonisola77@gmail.com');
   });
 
-  it('the Monty win-back goes to Monty alone', () => {
-    const item = entry('2026-12-holiday-winback-monty');
+  it('the Monty win-back goes to Monty alone, to his dashboard, with the revised wording', () => {
+    const item = entry('2026-12-holiday-winback-monty-v2');
     expect(item?.audience).toBe('test');
     expect(item?.to).toEqual(['lilmonty2008@icloud.com']);
-    expect(item?.paragraphs[1]).toBe('your trial ended yesterday so your builder is paused. this gets it back on.');
+    expect(item?.cta.path).toBe('/dashboard');
+    expect(item?.paragraphs[0]).toContain('your trial ended yesterday so your builder is paused');
+    expect(item?.paragraphs.join(' ')).not.toMatch(/early access|friend|forward/i);
   });
 });

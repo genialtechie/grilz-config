@@ -97,26 +97,20 @@ export const ANNOUNCEMENTS: Announcement[] = [
     after: ['whats the best number to reach you? id like 5 minutes to make sure its set up the way you want. just hit reply.'],
   },
   {
-    // MAG-245: the holiday offer to Monty, whose trial ended Dec 13. Test first. Before 'list': HOLIDAY299 has to
-    // work at checkout (Stripe promo code: 3 months for $299, then founding $149/mo).
-    id: '2026-12-holiday-winback-monty',
+    // MAG-245: Monty's paused builder, after his trial ended Dec 13. Revised after Haleem's review (new id, so the
+    // test inbox gets the revised copy). Test first. Before 'list': HOLIDAY299 is confirmed at checkout.
+    id: '2026-12-holiday-winback-monty-v2',
     sendAt: '2026-12-14T00:00:00Z',
     audience: 'test',
     from: 'founder',
     to: ['lilmonty2008@icloud.com'],
-    subject: 'early access, for you + one friend',
-    preheader: '3 months of VVS Lab for $299, and the code works for one jeweler friend too.',
+    subject: 'your builder’s paused, heres 3 months for $299',
+    preheader: 'your builder is paused. 3 months for $299 brings it back.',
     paragraphs: [
-      'hey,',
-      'your trial ended yesterday so your builder is paused. this gets it back on.',
-      'haleem here, the guy behind vvs lab.',
-      'i dont usually do this, but im giving our regulars early access to the holidays. 3 months of vvs lab prepaid for **$299**. at $149 a month thats $447, so youre saving **$148**.',
-      'your code is **HOLIDAY299**. it works right now, before the holiday rush.',
-      'now the favor. we all know that one jeweler still taking orders in the dms. forward this to them. the code works for them too.',
+      'hey, haleem here. your trial ended yesterday so your builder is paused. if you want it back, use code **HOLIDAY299** at checkout: 3 months for $299, then $149/mo. thats $148 off.',
     ],
-    cta: { label: 'Claim 3 months for $299', path: '/' },
-    after: ['not sure if its right for your shop? hit reply and tell me how youre taking orders right now. i read these myself.'],
-    ps: 'p.s. this is early access, so HOLIDAY299 works right now, before the holiday rush. and yes, your jeweler friend can use it too.',
+    cta: { label: 'Get my builder back', path: '/dashboard' },
+    after: ['not sure its right for you? hit reply and tell me how youre taking orders right now.'],
   },
   {
     // MAG-203: the holiday prepaid bundle, founder-personal (StrapsCo play).

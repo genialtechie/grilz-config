@@ -67,7 +67,7 @@ export function vvsBrand(origin: string): Brand {
     fonts: { display: SANS, sans: SANS, webFontCss: GEIST },
     company: MAGPOLLO,
     links: vvsLinks(origin),
-    socials: [{ label: 'Instagram', href: 'https://instagram.com/vvslab.ai', icon: at(origin, '/assets/email/instagram-tile.png') }],
+    socials: [{ label: 'Instagram', href: 'https://instagram.com/vvslab.io', icon: at(origin, '/assets/email/instagram-tile.png') }],
   };
 }
 
