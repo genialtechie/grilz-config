@@ -97,7 +97,7 @@ describe('the MAG-245 entries', () => {
 
   it('the Monty win-back goes to Monty alone, to his dashboard, with the revised wording', () => {
     const item = entry('2026-12-holiday-winback-monty-v2');
-    expect(item?.audience).toBe('test');
+    expect(item?.audience).toBe('list');
     expect(item?.to).toEqual(['lilmonty2008@icloud.com']);
     expect(item?.cta.path).toBe('/dashboard');
     expect(item?.paragraphs[0]).toContain('your trial ended yesterday so your builder is paused');

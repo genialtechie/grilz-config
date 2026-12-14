@@ -101,7 +101,7 @@ export const ANNOUNCEMENTS: Announcement[] = [
     // test inbox gets the revised copy). Test first. Before 'list': HOLIDAY299 is confirmed at checkout.
     id: '2026-12-holiday-winback-monty-v2',
     sendAt: '2026-12-14T00:00:00Z',
-    audience: 'test',
+    audience: 'list',
     from: 'founder',
     to: ['lilmonty2008@icloud.com'],
     subject: 'your builder’s paused, heres 3 months for $299',
