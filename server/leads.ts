@@ -1,3 +1,4 @@
+import { analyticsContextFrom, trackServerEvent, type AnalyticsEnv } from './analytics.js';
 import { randomUUID } from 'node:crypto';
 import sharp from 'sharp';
 import { withMarketQuote } from '../src/lib/metalMarket.js';
@@ -19,7 +20,7 @@ import { configForSession, getPublishedTenant, tenantIdFor } from './tenants.js'
 // its 3D capture, and makes sure the shop is emailed: right after the studio
 // photo finishes, or after FALLBACK_MS without it, whichever comes first.
 
-export type LeadEnv = NotifyEnv & SpamEnv & PhoneEnv & { LEAD_TOKEN_SECRET?: string; FLUX_API_KEY?: string };
+export type LeadEnv = NotifyEnv & SpamEnv & PhoneEnv & AnalyticsEnv & { LEAD_TOKEN_SECRET?: string; FLUX_API_KEY?: string };
 export type LeadResult = { status: number; body: Record<string, unknown> };
 /** Keeps background work (the fallback email) alive after the response is sent. */
 export type Defer = (work: Promise<unknown>) => void;
@@ -98,6 +99,7 @@ export async function leadContact(
 export async function handleLead(payload: unknown, ip: string, env: LeadEnv, defer: Defer, verifier?: TokenVerifier): Promise<LeadResult> {
   if (!payload || typeof payload !== 'object') return fail(400, 'Invalid request.');
   const body = payload as Record<string, unknown>;
+  const analytics = analyticsContextFrom(body.analytics);
 
   const lookup = await getPublishedTenant(typeof body.tenant === 'string' ? body.tenant.toLowerCase() : '', env);
   if (!lookup.ok) return lookup.reason === 'unavailable' ? fail(503, 'Something went wrong. Please try again.', 'unavailable') : fail(404, 'Shop not found.', 'not_found');
@@ -187,7 +189,7 @@ export async function handleLead(payload: unknown, ip: string, env: LeadEnv, def
         ip_hash: ipHash,
         render_status: wantsPhoto ? 'rendering' : 'none',
         phone_verified: contact.verified,
-        event: { contact_kind: contact.kind, ...(contact.verified ? { phone_verified: true } : {}), ...(contact.instagram ? { instagram: contact.instagram } : {}) },
+        event: { contact_kind: contact.kind, ...(contact.verified ? { phone_verified: true } : {}), ...(contact.instagram ? { instagram: contact.instagram } : {}), ...(analytics.distinctId ? { distinct_id: analytics.distinctId } : {}) },
       },
     });
     if (created !== 'ok') {
@@ -221,6 +223,10 @@ export async function handleLead(payload: unknown, ip: string, env: LeadEnv, def
       })().catch((error) => console.error('lead notify failed', leadId, error instanceof Error ? error.message : error)),
     );
 
+    // The lead event, server side (MAG-244). Off the request path: a slow analytics call never delays the customer.
+    defer(
+      trackServerEvent(env, 'lead_submitted', { tenant: tenant.slug, total: price.total, lead_id: leadId, verified_phone: contact.verified, path: (readSource(body.source) as { path?: string }).path ?? null }, analytics, `lead:${leadId}`),
+    );
     return { status: 200, body: { ok: true, leadId, token: leadToken(leadId, tenantId, env), total: price.total, deposit } };
   } catch (error) {
     await release();

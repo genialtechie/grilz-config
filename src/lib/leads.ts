@@ -1,3 +1,4 @@
+import { analyticsContext } from './analytics';
 import type { Promo } from './promo';
 import type { RenderSpec } from './renderSpec';
 
@@ -54,7 +55,7 @@ export async function submitLead(submission: LeadSubmission): Promise<LeadOutcom
     const response = await fetch('/api/leads', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ...submission, source: leadSource() }),
+      body: JSON.stringify({ ...submission, source: leadSource(), analytics: analyticsContext() }),
     });
     const body = (await response.json().catch(() => ({}))) as { leadId?: string; token?: string; error?: string; code?: string };
     if (!response.ok || !body.leadId) {

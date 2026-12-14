@@ -3,6 +3,7 @@ import { TRIAL_DAYS } from '../src/lib/trial.js';
 import { randomBytes } from 'node:crypto';
 import { signInLink } from './authLinks.js';
 import { emailSignIn, endSessions, signInOnDevice } from './emailConfirm.js';
+import { analyticsContextFrom, trackServerEvent, type AnalyticsEnv } from './analytics.js';
 import { createDb, hasDb } from './db.js';
 import { sendEmail, type EmailEnv } from './email.js';
 import { welcomeEmail } from './emailTemplates.js';
@@ -23,7 +24,7 @@ import { isValidSlug, type TenantEnv } from './tenants.js';
 // daily limits, reserved slugs, and accounts created only here (public sign-up
 // stays off). Every outcome after validation gets the same answer.
 
-export type SignupEnv = TenantEnv & EmailEnv & SpamEnv & { PUBLIC_ORIGIN?: string; LEAD_TOKEN_SECRET?: string };
+export type SignupEnv = TenantEnv & EmailEnv & SpamEnv & AnalyticsEnv & { PUBLIC_ORIGIN?: string; LEAD_TOKEN_SECRET?: string };
 
 export { TRIAL_DAYS };
 export const TRIAL_GENERATIONS = 30;
@@ -160,6 +161,7 @@ export async function handleSignup(payload: unknown, ip: string, env: SignupEnv)
   await db.rpc('publish_config_service', { config_id: draft.id, final_config: config, actor: access.userId });
   await db.insert('member_invites', { tenant_id: tenantId, email, role: 'owner', invited_by: access.userId });
   await log('created');
+  await trackServerEvent(env, 'shop_signup_completed', { tenant: slug, created_via: 'signup' }, analyticsContextFrom(body.analytics), `tenant:${tenantId}`);
 
   // A new account is signed in on this device; one that was already there signs in by email (never from a form).
   const session = signIn.ok && !signIn.existing ? await signInOnDevice(db, signIn.url).catch(() => null) : null;

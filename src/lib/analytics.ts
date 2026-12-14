@@ -104,6 +104,39 @@ export const isInternalTraffic = applyInternalTrafficControl();
 const campaignAttribution = captureCampaignAttribution();
 
 /**
+ * What the server needs to join its own events (lead, signup, deposit) to this visitor (MAG-244): the PostHog
+ * distinct id, whether this browser is internal traffic (never sent), and the campaign UTM values, when there are any.
+ */
+export const analyticsContext = (): {
+  distinct_id?: string;
+  internal: boolean;
+  utm: Record<string, string>;
+} => {
+  let distinctId: string | undefined;
+  try {
+    distinctId = posthog.get_distinct_id() || undefined;
+  } catch {
+    // PostHog not ready: the server event goes out under its own id.
+  }
+  const utm: Record<string, string> = {};
+  const pairs: [string, string][] = [
+    ['utm_source', campaignAttribution.campaign_source],
+    ['utm_medium', campaignAttribution.campaign_medium],
+    ['utm_campaign', campaignAttribution.campaign_name],
+    ['utm_content', campaignAttribution.campaign_content],
+    ['utm_term', campaignAttribution.campaign_term],
+  ];
+  for (const [key, value] of pairs) {
+    if (value && !['none', 'direct', 'unknown'].includes(value)) utm[key] = value;
+  }
+  return {
+    ...(distinctId ? { distinct_id: distinctId } : {}),
+    internal: isInternalTraffic,
+    utm,
+  };
+};
+
+/**
  * The properties every analytics event carries, shared by PostHog and
  * Mixpanel: UTM attribution, version/traffic/offer tags, and scrubbed URL
  * fields so a sign-in token never reaches either destination.

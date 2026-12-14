@@ -3,6 +3,7 @@ import { Loader2 } from 'lucide-react';
 import { Turnstile } from '../Turnstile';
 import { AuthPage } from '../auth/AuthPage';
 import { openShop } from '../../lib/openShop';
+import { analyticsContext } from '../../lib/analytics';
 
 // /signup: a jeweler starts a free trial on their own (MAG-91: three fields).
 // We create the shop, live on the starting prices, with its link from their
@@ -34,7 +35,7 @@ export default function SignupPage() {
       const response = await fetch('/api/signup', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name, email, instagram, turnstile, website, elapsedMs: Date.now() - opened.current }),
+        body: JSON.stringify({ name, email, instagram, turnstile, website, elapsedMs: Date.now() - opened.current, analytics: analyticsContext() }),
       });
       const body = (await response.json().catch(() => ({}))) as { message?: string; field?: string; slug?: string; session?: Session };
       if (!response.ok) {
