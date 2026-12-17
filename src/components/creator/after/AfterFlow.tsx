@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Turnstile } from '../../Turnstile';
+import { trackAnalyticsEvent } from '../../../lib/analytics';
 import { addToLead, checkPromo, submitLead, type LeadReceipt } from '../../../lib/leads';
 import { confirmPhoneCode, forgetPhone, freshPhoneToken, rememberedPhone, startPhoneCode } from '../../../lib/phoneAuth';
 import { depositFor, priceBreakdown } from '../../../lib/pricing';
@@ -192,6 +193,7 @@ export function AfterFlow({ design, onKeepEditing, onStartOver }: AfterFlowProps
     });
     setBusy(null);
     if (!outcome.ok) {
+      trackAnalyticsEvent('creator_lead_failed', { reason: outcome.code });
       if (outcome.code === 'promo') {
         setPromo(null);
         setPromoMessage('');
@@ -209,6 +211,7 @@ export function AfterFlow({ design, onKeepEditing, onStartOver }: AfterFlowProps
       if (screen === 'code') setCode('');
       return;
     }
+    trackAnalyticsEvent('creator_lead_sent', { lead_id: outcome.receipt.leadId, with_promo: Boolean(promo?.code), photo });
     rememberName(name);
     saveSent({ tenant: tenant.slug, receipt: outcome.receipt, name: name.trim(), phone: to, at: Date.now() });
     setReceipt(outcome.receipt);
@@ -247,6 +250,7 @@ export function AfterFlow({ design, onKeepEditing, onStartOver }: AfterFlowProps
       }
       return;
     }
+    trackAnalyticsEvent('creator_code_sent', { again });
     setCode('');
     setCodeError('');
     setResent(again);
@@ -283,6 +287,7 @@ export function AfterFlow({ design, onKeepEditing, onStartOver }: AfterFlowProps
       window.setTimeout(() => codeRef.current?.focus(), 0);
       return;
     }
+    trackAnalyticsEvent('creator_phone_verified', { where: 'send' });
     setRemembered({ phone: result.phone, token: result.token });
     setChanging(false);
     if (nextScreen('code', { type: 'confirmed' }) === 'sent') await deliver(result.phone, result.token);
