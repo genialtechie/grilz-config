@@ -31,7 +31,6 @@ const initialUiState: TryOnUiState = {
   open01: 0,
   jawOpenBlendshape: null,
   yawDeg: 0,
-  pieceFront6Width: null,
   mouthWidthPx: 0,
   turnSign: 0,
   r: 0,
@@ -44,9 +43,9 @@ const initialUiState: TryOnUiState = {
   segRuns: 0,
   segTeethPx: null,
   teethPresence: 'unknown',
-  stencilOn: false,
-  jawDropMm: 0,
   innerWidthPx: 0,
+  priorAgeMs: null,
+  colour: null,
 };
 
 export default function TryOnPage() {
@@ -56,12 +55,14 @@ export default function TryOnPage() {
   const uiRef = useRef<TryOnUiState>(initialUiState);
   const [loaded, setLoaded] = useState<LoadedTenant | null>(() => inlineTenant(lowerSlug));
   const [tenantFailed, setTenantFailed] = useState(false);
-  const [pieceWidth, setPieceWidth] = useState<number | null>(null);
   const [uiSnapshot, setUiSnapshot] = useState<TryOnUiState>(initialUiState);
   const [copied, setCopied] = useState(false);
   // Landmark overlay (FIX_PLAN §0): on behind `?debug` or the open Test
   // readout — never in the normal view.
   const [debugParam] = useState(() => typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('debug'));
+  // `?mask`: draw the teeth mask as flat green instead of gold — the same
+  // look as the Snapchat reference, for judging the mask on its own.
+  const [maskView] = useState(() => typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('mask'));
   const [debugOpen, setDebugOpen] = useState(false);
   const debug = debugParam || debugOpen;
   const tracker = useFaceTracker(videoRef);
@@ -100,8 +101,6 @@ export default function TryOnPage() {
       abort.abort();
     };
   }, [lowerSlug]);
-
-  const onPieceMeasured = useCallback((width: number) => setPieceWidth(width), []);
 
   // Poll the fit state for hints + the debug readout (the canvas writes it
   // every frame; the page never re-renders per frame).
@@ -211,7 +210,7 @@ export default function TryOnPage() {
       <div className="tryon__stage">
         <video ref={videoRef} className="tryon__video" playsInline muted autoPlay aria-label="Camera preview" />
         {tracker.status.state === 'live' && (
-          <TryOnCanvas videoRef={videoRef} resultRef={tracker.resultRef} uiRef={uiRef} onPieceMeasured={onPieceMeasured} debug={debug} />
+          <TryOnCanvas videoRef={videoRef} resultRef={tracker.resultRef} uiRef={uiRef} debug={debug} maskView={maskView} />
         )}
         {tracker.status.state !== 'live' && <div className="tryon__stage-empty" aria-hidden="true" />}
       </div>
@@ -259,11 +258,10 @@ export default function TryOnPage() {
           <div><dt>segmenter runs</dt><dd>{uiSnapshot.segRuns}</dd></div>
           <div><dt>teeth px (model)</dt><dd>{uiSnapshot.segTeethPx === null ? '—' : `${uiSnapshot.segTeethPx} (present ≥ ${TEETH_PRESENT_MIN_PX})`}</dd></div>
           <div><dt>teeth present</dt><dd>{uiSnapshot.teethPresence}</dd></div>
-          <div><dt>stencil</dt><dd>{uiSnapshot.stencilOn ? 'on' : 'off'}</dd></div>
-          <div><dt>piece front-6</dt><dd>{pieceWidth === null ? '—' : `${pieceWidth.toFixed(3)} scene units`}</dd></div>
+          <div><dt>teeth prior age</dt><dd>{uiSnapshot.priorAgeMs === null ? '—' : `${uiSnapshot.priorAgeMs.toFixed(0)} ms`}</dd></div>
+          <div><dt>teeth colour</dt><dd>{uiSnapshot.colour === null ? '—' : `white ${uiSnapshot.colour.lRef.toFixed(2)} · pink cut ${uiSnapshot.colour.pinkT.toFixed(3)} · trust ${uiSnapshot.colour.chromaOn.toFixed(2)} · ${uiSnapshot.colour.samples} px`}</dd></div>
           <div><dt>mouth width</dt><dd>{uiSnapshot.mouthWidthPx.toFixed(0)} video px</dd></div>
           <div><dt>inner width</dt><dd>{uiSnapshot.innerWidthPx.toFixed(0)} video px</dd></div>
-          <div><dt>jaw drop</dt><dd>{uiSnapshot.jawDropMm.toFixed(1)} mm</dd></div>
           <div><dt>browser</dt><dd>{typeof navigator === 'undefined' ? '—' : navigator.userAgent}</dd></div>
           {lastSession ? (
             <>

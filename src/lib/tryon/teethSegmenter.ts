@@ -20,6 +20,7 @@
  */
 
 import { argmaxMasks, preprocessRgba, TEETH_MODEL } from './teethFit';
+import { calibrateTeethColour, teethLipsProb, type TeethColour } from './teethGold';
 
 /** Where ORT fetches its .wasm runtime files from. Pinned to the exact
  *  installed version — the files live on the jsDelivr CDN (same CDN the
@@ -34,6 +35,12 @@ export type TeethMaskResult = {
   lips: Uint8Array;
   /** Teeth pixels in model coords (the presence signal's input). */
   teethPx: number;
+  /** Soft [teeth, lips] probabilities, interleaved bytes, same grid —
+   *  the gold shader's prior texture (SNAP_REF build). */
+  prior: Uint8Array;
+  /** Colour calibration from this run's own labels (null = not enough
+   *  labelled teeth / lips to calibrate). */
+  colour: TeethColour | null;
   /** Inference wall time, ms (excludes the video draw). */
   ms: number;
   /** performance.now() when the run finished. */
@@ -172,9 +179,15 @@ async function createSegmenter(): Promise<TeethSegmenter> {
           const output = outputs[Object.keys(outputs)[0]];
           const logits = output.data as Float32Array;
           const { teeth, lips, teethPx } = argmaxMasks(logits, 8, size);
+          // SNAP_REF build: the soft prior + the colour calibration are
+          // computed here, from the logits and the model-input pixels,
+          // BEFORE the finally below disposes the tensors. Both are fresh
+          // arrays / plain numbers — nothing returned views a tensor.
+          const prior = teethLipsProb(logits, 8, size);
+          const colour = calibrateTeethColour(image.data, teeth, lips, size);
           runs++;
           failures = 0;
-          return { teeth, lips, teethPx, ms: performance.now() - t0, atMs: performance.now() };
+          return { teeth, lips, teethPx, prior, colour, ms: performance.now() - t0, atMs: performance.now() };
         } catch (error) {
           failures++;
           throw error;
