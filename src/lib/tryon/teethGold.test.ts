@@ -105,6 +105,32 @@ describe('calibrateTeethColour', () => {
     const colour = calibrateTeethColour(rgba, teeth, lips, size)!;
     expect(colour.pinkT).toBeLessThan(pinkness(200 / 255, 120 / 255, 125 / 255));
   });
+  it('reports the room-light tint from the median tooth colour, clamped', () => {
+    const { size, teeth, lips } = grid12();
+    // Warm dim teeth (Haleem's Dec 17 room) against dark lips.
+    const warm = calibrateTeethColour(
+      image(size, (x, y) => (x >= 4 && x < 8 && y >= 4 && y < 8 ? [217, 178, 140] : [90, 60, 55])),
+      teeth,
+      lips,
+      size,
+    )!;
+    expect(warm.tint[0]).toBeGreaterThan(1.05); // warm: red above neutral
+    expect(warm.tint[2]).toBeLessThan(0.9); // and blue below it
+    for (const channel of warm.tint) {
+      expect(channel).toBeGreaterThanOrEqual(0.7);
+      expect(channel).toBeLessThanOrEqual(1.25);
+    }
+    // Neutral teeth give a neutral tint.
+    const neutral = calibrateTeethColour(
+      image(size, (x, y) => (x >= 4 && x < 8 && y >= 4 && y < 8 ? [200, 200, 200] : [90, 60, 55])),
+      teeth,
+      lips,
+      size,
+    )!;
+    expect(neutral.tint[0]).toBeCloseTo(1, 2);
+    expect(neutral.tint[1]).toBeCloseTo(1, 2);
+    expect(neutral.tint[2]).toBeCloseTo(1, 2);
+  });
   it('returns null without enough labelled teeth or lips', () => {
     const { size, lips } = grid12();
     const rgba = image(size, () => [128, 128, 128]);
@@ -115,8 +141,8 @@ describe('calibrateTeethColour', () => {
 });
 
 describe('blendTeethColour', () => {
-  const a = { lRef: 0.6, pinkT: 0.05, chromaOn: 1, samples: 100 };
-  const b = { lRef: 0.8, pinkT: 0.07, chromaOn: 0, samples: 40 };
+  const a = { lRef: 0.6, pinkT: 0.05, chromaOn: 1, samples: 100, tint: [1.2, 1, 0.8] as [number, number, number] };
+  const b = { lRef: 0.8, pinkT: 0.07, chromaOn: 0, samples: 40, tint: [1, 1, 1] as [number, number, number] };
   it('takes the first calibration as-is and keeps the old one through a null run', () => {
     expect(blendTeethColour(null, a)).toEqual(a);
     expect(blendTeethColour(a, null)).toEqual(a);
@@ -128,6 +154,8 @@ describe('blendTeethColour', () => {
     expect(mixed.pinkT).toBeCloseTo(0.058, 6);
     expect(mixed.chromaOn).toBeCloseTo(0.6, 6);
     expect(mixed.samples).toBe(40);
+    expect(mixed.tint[0]).toBeCloseTo(1.12, 6);
+    expect(mixed.tint[2]).toBeCloseTo(0.88, 6);
   });
 });
 

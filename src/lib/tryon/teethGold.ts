@@ -76,6 +76,14 @@ export type TeethColour = {
   chromaOn: number;
   /** Labelled teeth pixels the calibration was taken from. */
   samples: number;
+  /**
+   * The room light's colour, from the median labelled-tooth RGB divided
+   * by its luma (so a neutral room gives [1, 1, 1]), clamped per channel.
+   * ROUND 2 (Dec 17 phone test): the gold glowed orange in dim warm light
+   * partly because it was lit by an imaginary neutral studio. The shader
+   * tints the gold by this, so it sits in the same light as the teeth.
+   */
+  tint: [number, number, number];
 };
 
 /** Fewest labelled teeth / lips pixels a calibration is taken from. */
@@ -111,6 +119,7 @@ export function calibrateTeethColour(
   const collect = (mask: Uint8Array, interiorOnly: boolean) => {
     const lumas: number[] = [];
     const pinks: number[] = [];
+    const channels: [number[], number[], number[]] = [[], [], []];
     for (let y = 0; y < size; y++) {
       for (let x = 0; x < size; x++) {
         const i = y * size + x;
@@ -124,9 +133,12 @@ export function calibrateTeethColour(
         const b = rgba[i * 4 + 2] / 255;
         lumas.push(luma(r, g, b));
         pinks.push(pinkness(r, g, b));
+        channels[0].push(r);
+        channels[1].push(g);
+        channels[2].push(b);
       }
     }
-    return { lumas, pinks };
+    return { lumas, pinks, channels };
   };
   let teethStats = collect(teeth, true);
   if (teethStats.lumas.length < CALIBRATION_MIN_TEETH) teethStats = collect(teeth, false);
@@ -140,11 +152,25 @@ export function calibrateTeethColour(
   const teethPink = percentile(teethStats.pinks, 0.5);
   const lipPink = percentile(lipStats.pinks, 0.2);
   const separation = lipPink - teethPink;
+  // Room-light tint from the median tooth colour. Teeth are yellowish on
+  // their own, so the clamp keeps this a nudge, not a colour cast: in
+  // Haleem's dim warm room it should land near [1.15, 1.0, 0.8].
+  const median = teethStats.channels.map((channel) => {
+    channel.sort(ascending);
+    return percentile(channel, 0.5);
+  });
+  const medianLuma = Math.max(0.05, luma(median[0], median[1], median[2]));
+  const clampTint = (value: number) => Math.min(1.25, Math.max(0.7, value));
   return {
     lRef: percentile(teethStats.lumas, 0.9),
     pinkT: teethPink + 0.62 * separation,
     chromaOn: Math.min(1, Math.max(0, (separation - 0.008) / 0.008)),
     samples: teethStats.lumas.length,
+    tint: [
+      clampTint(median[0] / medianLuma),
+      clampTint(median[1] / medianLuma),
+      clampTint(median[2] / medianLuma),
+    ],
   };
 }
 
@@ -163,6 +189,11 @@ export function blendTeethColour(previous: TeethColour | null, next: TeethColour
     pinkT: mix(previous.pinkT, next.pinkT),
     chromaOn: mix(previous.chromaOn, next.chromaOn),
     samples: next.samples,
+    tint: [
+      mix(previous.tint[0], next.tint[0]),
+      mix(previous.tint[1], next.tint[1]),
+      mix(previous.tint[2], next.tint[2]),
+    ],
   };
 }
 

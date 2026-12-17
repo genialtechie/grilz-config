@@ -178,6 +178,7 @@ function TeethGold({
           uLRef: { value: 0 },
           uPinkT: { value: 0 },
           uChromaOn: { value: 0 },
+          uTint: { value: new THREE.Vector3(1, 1, 1) },
           uPriorOn: { value: 0 },
           uP13: { value: new THREE.Vector2(0, 0) },
           uP14: { value: new THREE.Vector2(0, 1) },
@@ -431,6 +432,7 @@ function TeethGold({
       uniforms.uLRef.value = colour.lRef;
       uniforms.uPinkT.value = colour.pinkT;
       uniforms.uChromaOn.value = colour.chromaOn;
+      (uniforms.uTint.value as THREE.Vector3).set(colour.tint[0], colour.tint[1], colour.tint[2]);
       uniforms.uPriorOn.value = strength;
       // Raw (unsmoothed) lip centres now vs. at the prior's frame.
       const p13x = landmarks[LM.upperLip].x * latest.videoWidth;
