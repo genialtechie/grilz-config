@@ -72,3 +72,33 @@ describe('trackServerEvent', () => {
     await expect(trackServerEvent(both, 'subscription_started', { tenant: 'icebox' }, undefined, 'tenant:1')).resolves.toBeUndefined();
   });
 });
+
+describe('first touch and person updates (funnel attribution)', () => {
+  it('keeps only the known first-touch keys', async () => {
+    const { analyticsContextFrom } = await import('../analytics');
+    const ctx = analyticsContextFrom({ distinct_id: 'shopper_x', utm: {}, first_touch: { first_utm_source: 'tiktok', first_utm_content: 'ep01', phone: '+1404' } });
+    expect(ctx.firstTouch).toEqual({ first_utm_source: 'tiktok', first_utm_content: 'ep01' });
+    expect(analyticsContextFrom({}).firstTouch).toBeUndefined();
+  });
+  it('sends $set and $set_once to PostHog only for a known visitor', async () => {
+    const { trackServerEvent } = await import('../analytics');
+    const calls: { body: string }[] = [];
+    const original = globalThis.fetch;
+    globalThis.fetch = (async (_url: string, init: { body: string }) => {
+      calls.push({ body: init.body });
+      return new Response('{}');
+    }) as unknown as typeof fetch;
+    try {
+      const env = { POSTHOG_PROJECT_TOKEN: 'phc_test' };
+      await trackServerEvent(env, 'lead_submitted', { total: 500 }, { distinctId: 'shopper_x', internal: false, utm: { utm_source: 'instagram' }, firstTouch: { first_utm_source: 'tiktok' } }, 'lead:1', { set: { last_lead_total: 500 }, setOnce: { first_lead_at: 'now' } });
+      const sent = JSON.parse(calls[0].body);
+      expect(sent.distinct_id).toBe('shopper_x');
+      expect(sent.properties).toMatchObject({ utm_source: 'instagram', first_utm_source: 'tiktok', $set: { last_lead_total: 500 }, $set_once: { first_lead_at: 'now' } });
+      calls.length = 0;
+      await trackServerEvent(env, 'lead_submitted', {}, { internal: false, utm: {} }, 'lead:2', { set: { a: 1 } });
+      expect(JSON.parse(calls[0].body).properties.$set).toBeUndefined();
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+});
