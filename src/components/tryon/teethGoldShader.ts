@@ -41,11 +41,17 @@
  *    spread). The prior now also reaches DOWNWARD in the lower part
  *    of the mouth — the mirror of the gumline reach — but the lower
  *    lip's highlights pass the colour test, so the downward reach
- *    carries three extra guards the upward one does not need: a
- *    stricter lips veto in the lower mouth, a smaller polygon
- *    dilation there, and a hard fade as the pixel approaches the
- *    lower-lip centre line (landmark 14), where lip highlights live
- *    and lower teeth do not.
+ *    carries extra guards the upward one does not need. NOTE: the
+ *    lips veto in the lower mouth is RELAXED, not stricter — the
+ *    model labels the lower teeth as lips, so a strict veto deletes
+ *    the row (see priorSoft). What actually guards the reach: an
+ *    openness gate (only really-open mouths; FIX ROUND after Opus
+ *    review of c789a0a raised it so talking poses get zero reach),
+ *    an along fade (reach only at along ≳ 0.85, the lower-teeth
+ *    band — tongue-zone pixels cannot paint from the reach), a
+ *    cavity-above structure test, a smaller polygon dilation, and
+ *    a hard fade below the lower-lip centre line (landmark 14),
+ *    where lip highlights live and lower teeth do not.
  * 4. PATCHY EDGES / WHITE TOOTH TOPS. In dim warm light his tooth
  *    tops are pinker than the pink cut (measured pinkness 0.09–0.10
  *    vs cut 0.085; gum 0.13–0.17 and darker), so the mask stopped
@@ -149,11 +155,13 @@ float priorSoft(vec2 p) {
   // part also counts teeth it saw further ABOVE it, each out to ~16%
   // of the mouth width, each only as far as the colour test is
   // trusted. The downward reach is the dangerous one — the lower
-  // lip's highlights pass the colour test — so it is paired in main()
-  // with a stricter lips veto, a smaller polygon dilation, and a fade
-  // near the lower-lip centre line. The veto here is that stricter
-  // one in the lower mouth; the model's lips label is what separates
-  // "lower teeth the model missed" from "lower lip".
+  // lip's highlights pass the colour test. The lips veto here does
+  // NOT separate "lower teeth the model missed" from "lower lip":
+  // it RELAXES in the lower mouth (vetoLo 0.55 -> 0.93 below),
+  // because the model labels the lower teeth as lips. The guards
+  // are the openness gate + along fade below, the cavity-above
+  // structure test and smaller polygon dilation in main(), and the
+  // fade near the lower-lip centre line.
   float along = alongMouth(p);
   vec2 lipAxis = uP14 - uP13;
   vec2 dn = lipAxis / max(length(lipAxis), 1.0);
@@ -174,8 +182,19 @@ float priorSoft(vec2 p) {
   // lower row only paints when the mouth is really open — which is
   // where he reported it missing. gap/width on his frames: smile
   // 0.28, talking 0.52, wide open 0.61.
-  float openGate = smoothstep(0.50, 0.60, gap / max(2.0 * uHalf, 1.0));
-  float lower = smoothstep(0.45, 0.70, along) * uChromaOn * openGate;
+  // FIX ROUND (Opus review of c789a0a): the gate was
+  // smoothstep(0.50, 0.60, ...), i.e. 10-20% OPEN at talking
+  // openness 0.52 — scaling the reach, the veto relaxation and (via
+  // prior) the pinker tier in exactly the pose it protects. Raised
+  // to smoothstep(0.56, 0.64, ...): talking gets zero reach, wide
+  // open (0.61) keeps ~72%. And the reach now also requires the
+  // pixel to sit in the lower-teeth band, along ≳ 0.85 (fade in
+  // 0.85-1.0; lower teeth sit at along ~0.9 talking, ~1.2 wide
+  // open, tongue surface mostly < 0.85), so tongue-zone pixels
+  // cannot paint from the reach regardless of gate. Fail-closed:
+  // no gold on tongue/lip in talking, lower row white there.
+  float openGate = smoothstep(0.56, 0.64, gap / max(2.0 * uHalf, 1.0));
+  float lower = smoothstep(0.85, 1.00, along) * uChromaOn * openGate;
   if (lower > 0.0) {
     // The labelled upper arch is most of a mouth-gap above the lower
     // teeth when the mouth is wide open — farther than the gumline
@@ -229,8 +248,14 @@ float teethColourRelaxed(vec3 c, float prior, vec2 rawPrior, float along, float 
   // the model itself, or a strict-tier tooth right next to the pixel.
   // Lower mouth: the model never labels the lower teeth, so there the
   // prior's downward reach is the guard, with the lips veto inside it.
+  // FIX ROUND: that guard was the reach vouching for itself
+  // (smoothstep(0.30, 0.60, prior) alone). It now also requires the
+  // lower-teeth band, along ≳ 0.85, matching priorSoft — a bright
+  // tongue/lip highlight in the tongue zone cannot use the pinker
+  // tier even if base prior taps put it over 0.30.
   float modelSure = smoothstep(0.25, 0.50, rawPrior.r) * (1.0 - smoothstep(0.35, 0.60, rawPrior.g));
-  float guard = mix(max(modelSure, strictNear), smoothstep(0.30, 0.60, prior), lowerBlend);
+  float guard = mix(max(modelSure, strictNear),
+    smoothstep(0.30, 0.60, prior) * smoothstep(0.85, 1.00, along), lowerBlend);
   return pinkOk * bright * guard * uChromaOn;
 }
 
