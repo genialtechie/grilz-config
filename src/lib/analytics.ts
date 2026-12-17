@@ -295,8 +295,9 @@ export const filterAndEnrichAnalyticsEvent = (
     ...event,
     properties: {
       ...properties,
-      $set_once: { ...person.$set_once, ...((properties.$set_once as Record<string, unknown>) ?? {}) },
-      $set: { ...person.$set, ...((properties.$set as Record<string, unknown>) ?? {}) },
+      // $identify carries its own $set/$set_once at the top of the event: keep those on top of ours.
+      $set_once: { ...person.$set_once, ...(event.$set_once ?? {}), ...((properties.$set_once as Record<string, unknown>) ?? {}) },
+      $set: { ...person.$set, ...(event.$set ?? {}), ...((properties.$set as Record<string, unknown>) ?? {}) },
     },
   };
 };
