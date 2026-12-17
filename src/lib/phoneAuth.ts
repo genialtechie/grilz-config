@@ -6,6 +6,7 @@
 // Without VITE_FIREBASE_* (local dev), any 6 digits pass and the token is "dev:<phone>", which the server
 // accepts only when ALLOW_DEV_PHONE=1. The exported signatures are the contract between tracks.
 
+import { identifyShopper } from './analytics';
 import { normaliseContact } from './contact';
 
 /** `code` is the Firebase error code (or a local one), so the caller can tell a bad number from a service problem. */
@@ -125,6 +126,7 @@ export async function confirmPhoneCode(phone: string, code: string): Promise<Pho
   } catch {
     /* private mode */
   }
+  identifyShopper(token);
   return { ok: true, token, phone };
 }
 
