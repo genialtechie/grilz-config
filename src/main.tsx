@@ -16,6 +16,8 @@ const postHogOptions = {
   api_host: import.meta.env.VITE_POSTHOG_HOST,
   defaults: '2026-05-30',
   capture_pageview: 'history_change',
+  // Every visitor gets a person profile (first source, visit count, repeat visits), not only identified ones.
+  person_profiles: 'always',
   before_send: filterAndEnrichAnalyticsEvent,
   disable_session_recording: isInternalTraffic,
 } as const;
