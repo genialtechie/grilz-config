@@ -62,7 +62,15 @@ export default function TryOnPage() {
   const [debugParam] = useState(() => typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('debug'));
   // `?mask`: draw the teeth mask as flat green instead of gold — the same
   // look as the Snapchat reference, for judging the mask on its own.
-  const [maskView] = useState(() => typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('mask'));
+  // `?mask=parts` shows the mask's three parts (prior / colour / polygon),
+  // `?mask=prior` the raw model output.
+  const [maskView] = useState<0 | 1 | 2 | 3>(() => {
+    if (typeof window === 'undefined') return 0;
+    const params = new URLSearchParams(window.location.search);
+    if (!params.has('mask')) return 0;
+    const view = params.get('mask');
+    return view === 'parts' ? 2 : view === 'prior' ? 3 : 1;
+  });
   const [debugOpen, setDebugOpen] = useState(false);
   const debug = debugParam || debugOpen;
   const tracker = useFaceTracker(videoRef);

@@ -27,7 +27,7 @@ import {
   type TeethPresence,
   type TeethPresenceState,
 } from '../../lib/tryon/teethFit';
-import { blendTeethColour, mouthBox, priorStrength, type TeethColour } from '../../lib/tryon/teethGold';
+import { blendTeethColour, goldFadeIn, mouthBox, priorStrength, type TeethColour } from '../../lib/tryon/teethGold';
 import { loadTeethSegmenter, releaseTeethSegmenter, type TeethMaskResult, type TeethSegmenter } from '../../lib/tryon/teethSegmenter';
 import { crashTelemetry } from '../../lib/tryon/crashTelemetry';
 import type { LatestResult } from './useFaceTracker';
@@ -138,8 +138,8 @@ function TeethGold({
   uiRef: MutableRefObject<TryOnUiState>;
   /** Latest segmenter result (also read by the debug overlay). */
   maskRef: MutableRefObject<TeethMaskResult | null>;
-  /** Draw the mask as flat green instead of gold (`?mask`). */
-  maskView: boolean;
+  /** 0 = gold; 1 = the mask as flat green (`?mask`); 2 = the mask's parts (`?mask=parts`); 3 = raw model output (`?mask=prior`). */
+  maskView: 0 | 1 | 2 | 3;
 }) {
   const gl = useThree((state) => state.gl);
   const size = useThree((state) => state.size);
@@ -188,6 +188,7 @@ function TeethGold({
           uHalf: { value: 1 },
           uYaw: { value: 0 },
           uDebugMask: { value: 0 },
+          uFade: { value: 0 },
         },
       }),
     [priorTexture],
@@ -220,7 +221,7 @@ function TeethGold({
   );
 
   useEffect(() => {
-    material.uniforms.uDebugMask.value = maskView ? 1 : 0;
+    material.uniforms.uDebugMask.value = maskView;
   }, [material, maskView]);
 
   // Smoothed state. The gate signals keep their old alphas; the polygon
@@ -247,6 +248,9 @@ function TeethGold({
   const segStatsRef = useRef({ ms: null as number | null, teethPx: null as number | null });
   const colourRef = useRef<TeethColour | null>(null);
   const anchorRef = useRef<PriorAnchor | null>(null);
+  // When gold last became drawable (gate open, fresh prior that shows
+  // teeth) — the start of the fade-in. Null while it is not drawable.
+  const goldSinceRef = useRef<number | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -339,6 +343,7 @@ function TeethGold({
       mesh.visible = false;
       gl.domElement.style.opacity = '0';
       gateRef.current = initialSmileGate;
+      goldSinceRef.current = null;
       uiRef.current = { ...uiRef.current, facePresent: false, visible: false, gateState: 'hidden', r: 0 };
       return;
     }
@@ -389,6 +394,14 @@ function TeethGold({
     const strength = prior && anchor && colour && priorAgeMs !== null ? priorStrength(priorAgeMs) : 0;
     const drawing = gate.state !== 'hidden' && strength > 0;
     mesh.visible = drawing;
+    // FIX ROUND: gold used to pop the moment the first prior with teeth
+    // landed. It now ramps in over GOLD_FADE_IN_MS from that moment. The
+    // ramp restarts whenever gold stops being drawable, and anything
+    // odd gives 0 — hidden.
+    const goldReady = drawing && prior !== null && prior.teethPx > 0;
+    if (!goldReady) goldSinceRef.current = null;
+    else if (goldSinceRef.current === null) goldSinceRef.current = nowMs;
+    uniforms.uFade.value = goldFadeIn(goldSinceRef.current, nowMs);
 
     // Padded 20% of the mouth width: the shader's patch feathers out to 16%.
     const box = mouthBox(state.poly, 0.2);
@@ -485,8 +498,8 @@ export function TryOnCanvas({
   uiRef: MutableRefObject<TryOnUiState>;
   /** Landmark overlay on (FIX_PLAN §0): `?debug` or the open Test readout. */
   debug: boolean;
-  /** `?mask`: draw the teeth mask as flat green instead of gold. */
-  maskView: boolean;
+  /** `?mask`: the teeth mask as flat green (1); `?mask=parts`: its parts (2); `?mask=prior`: raw model output (3); else gold (0). */
+  maskView: 0 | 1 | 2 | 3;
 }) {
   // Latest segmenter result, shared by the gold layer (prior + presence)
   // and the debug overlay (mask drawing) — both read it from this ref.

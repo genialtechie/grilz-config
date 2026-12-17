@@ -5,7 +5,8 @@
  *
  *   mask = inside the inner-lip polygon (soft edge, dilated 7%)
  *        x the segmenter prior (blurred teeth probability, lips veto,
- *          motion-compensated to where the lips are now)
+ *          motion-compensated to where the lips are now; in the upper
+ *          part of the mouth it also reaches up to the gumline)
  *        x colour (not pink — lip / gum / tongue — and not dark cavity),
  *          against the calibration the segmenter's own labels gave
  *        x the front-teeth window (the design is 6 top + 6 bottom)
@@ -13,10 +14,14 @@
  * and shades the masked pixels as gold FROM THE TOOTH'S OWN LUMINANCE:
  * the real tooth is the height field. Bright = the crown's bulge, dark =
  * the gap between teeth, so the gold inherits his actual tooth shapes
- * and the cuts between them. A pseudo-normal from the luminance gradient
- * (plus the arch's curve across the mouth) looks up a small procedural
+ * and the cuts between them. A pseudo-normal looks up a small procedural
  * studio — sky-to-floor gradient, a strip light, a key — which is what
- * makes it read as polished metal and not as yellow paint.
+ * makes it read as polished metal and not as yellow paint. Since the
+ * fix round the normal comes from smooth sources only (each tooth's
+ * place in its row, a wide-blurred luminance gradient at low gain, the
+ * arch and the yaw), and the cuts between teeth from a test that only
+ * answers to dark lines running across the mouth: the first build's
+ * raw two-pixel gradient printed video noise into the gold as bumps.
  *
  * All positions are in VIDEO pixels. Colour arithmetic is in display
  * (sRGB) space on the raw video texture, and the output is written
@@ -58,8 +63,12 @@ uniform vec2 uCentre;
 uniform vec2 uAxis;
 uniform float uHalf;
 uniform float uYaw;
-// Debug: 1 = show the mask as flat green (the reference's own look).
+// Debug: 1 = show the mask as flat green (the reference's own look);
+// 2 = show the mask's parts (R prior, G colour, B polygon edge);
+// 3 = the raw model output (R teeth probability, G lips probability).
 uniform float uDebugMask;
+// Fade-in of the gold after the first prior with teeth arrives (0-1).
+uniform float uFade;
 
 vec3 vid(vec2 p) {
   return texture2D(uVideo, vec2(p.x / uVideoSize.x, 1.0 - p.y / uVideoSize.y)).rgb;
@@ -93,6 +102,26 @@ float priorSoft(vec2 p) {
   float far = priorAt(p + vec2(2.0 * r, 0.0)).r + priorAt(p - vec2(2.0 * r, 0.0)).r
     + priorAt(p + vec2(0.0, 2.0 * r)).r + priorAt(p - vec2(0.0, 2.0 * r)).r;
   float t = c.r * 0.30 + 0.10 * near + 0.075 * far;
+  // FIX ROUND — reach to the gumline. Measured on the held-smile frame
+  // (\`?mask=parts\`, \`?mask=prior\`): the model's teeth label covers only
+  // the lower part of the front teeth, and over their tops it says
+  // neither teeth nor lips. The colour test and the polygon both said
+  // "tooth" there; this prior alone said no, and that was the white
+  // strip above the gold. So a pixel in the UPPER part of the mouth
+  // (nearer the upper lip's centre than the lower's) also counts teeth
+  // the model saw further BELOW it, towards the bite, out to ~16% of the
+  // mouth width. Upward only, and only as far as the colour test is
+  // trusted: below the teeth the same reach would hand the lower lip's
+  // highlights to the colour test alone (they pass it — seen in the same
+  // debug frame), and with no colour trust the prior stays tight. The
+  // lips veto is NOT relaxed: anything the model calls lip stays out.
+  vec2 lipAxis = uP14 - uP13;
+  float along = clamp(dot(p - uP13, lipAxis) / max(dot(lipAxis, lipAxis), 1.0), 0.0, 1.0);
+  vec2 dn = lipAxis / max(length(lipAxis), 1.0);
+  float upper = (1.0 - smoothstep(0.35, 0.60, along)) * uChromaOn;
+  if (upper > 0.0) {
+    t += 0.12 * upper * (priorAt(p + dn * 3.0 * r).r + priorAt(p + dn * 4.5 * r).r);
+  }
   return smoothstep(0.05, 0.25, t) * (1.0 - smoothstep(0.55, 0.90, c.g));
 }
 
@@ -127,12 +156,19 @@ void main() {
   vec2 stagePx = vec2(gl_FragCoord.x / uDpr, uStageSize.y - gl_FragCoord.y / uDpr);
   vec2 p = (stagePx - uCoverOffset) / uCoverScale;
   float pw = uHalf * 2.0;
+  // Mouth frame: along the lip corners, and across them (towards the chin).
+  vec2 ax = uAxis;
+  vec2 dn = vec2(-uAxis.y, uAxis.x);
 
-  // Lip edge: the polygon, dilated 7% of the mouth width so the colour
-  // test — not the 20-point contour — draws the real tooth / lip and
-  // tooth / gum line (the contour cuts below the gumline on a big smile).
+  // Lip edge: the polygon, dilated so the colour test — not the 20-point
+  // contour — draws the real tooth / lip and tooth / gum line. FIX ROUND:
+  // the dilation grows from 7% to 12% of the mouth width as the colour
+  // test earns trust (the contour cuts well below the gumline on a big
+  // smile, which left a white strip of tooth above the gold); with no
+  // colour trust it stays at the old 7%.
   float sd = polySigned(p);
-  float edge = smoothstep(-0.07 * pw - 1.0, -0.07 * pw + 1.0, sd);
+  float grow = mix(0.07, 0.12, uChromaOn) * pw;
+  float edge = smoothstep(-grow - 1.0, -grow + 1.0, sd);
   // The PATCH: the mouth opening plus a feathered margin. Inside it this
   // shader draws the video pixel itself under the gold, so the gold and
   // the teeth it sits on are always the SAME video frame. Without it the
@@ -144,22 +180,31 @@ void main() {
   float prior = priorSoft(p);
 
   // Front-teeth window along the mouth axis (6 top + 6 bottom).
-  float xs = dot(p - uCentre, uAxis) / max(uHalf, 1.0);
+  float xs = dot(p - uCentre, ax) / max(uHalf, 1.0);
   float window = 1.0 - smoothstep(0.80, 0.94, abs(xs));
 
-  // Near taps: the pixel and its cross neighbours.
-  float s1 = max(0.8, pw / 110.0);
-  float d1 = 2.0 * s1;
   vec3 c0 = vid(p);
-  vec3 cxp = vid(p + vec2(d1, 0.0));
-  vec3 cxm = vid(p - vec2(d1, 0.0));
-  vec3 cyp = vid(p + vec2(0.0, d1));
-  vec3 cym = vid(p - vec2(0.0, d1));
   // Lightly denoised colour for the classification.
   vec3 cs = c0 * 0.5 + 0.125 * (vid(p + vec2(0.75, 0.0)) + vid(p - vec2(0.75, 0.0))
     + vid(p + vec2(0.0, 0.75)) + vid(p - vec2(0.0, 0.75)));
 
-  float mask = edge * prior * teethColour(cs) * window * uPriorOn;
+  float colourOk = teethColour(cs);
+  float mask = edge * prior * colourOk * window * uPriorOn;
+  // FIX ROUND: a floor. Faint mask values are stray pixels (the spill
+  // below the canine), not teeth — drop them instead of tinting. The
+  // fade-in multiplies after the floor, so it stays a plain ramp.
+  mask = smoothstep(0.10, 0.45, mask) * mask * uFade;
+  if (uDebugMask > 2.5) {
+    // The raw model output: R = teeth probability, G = lips probability.
+    vec2 raw = priorAt(p);
+    gl_FragColor = vec4(mix(c0, vec3(raw.r, raw.g, 0.0), 0.85) * inPatch, inPatch);
+    return;
+  }
+  if (uDebugMask > 1.5) {
+    // Mask parts, for tuning: R = prior, G = colour, B = polygon edge.
+    gl_FragColor = vec4(mix(c0, vec3(prior, colourOk, edge), 0.8) * inPatch, inPatch);
+    return;
+  }
   if (mask <= 0.003) {
     gl_FragColor = vec4(c0 * inPatch, inPatch);
     return;
@@ -171,53 +216,89 @@ void main() {
     return;
   }
 
-  // The tooth's own luminance, normalised by this light's "white".
+  // ── Shading (FIX ROUND) ────────────────────────────────────────────
+  // The first build took its normals from the raw luminance gradient two
+  // pixels apart. On compressed phone video that turns noise into bumps:
+  // the gold read melted. Now the form comes from three smooth sources:
+  //   1. the tooth's place in its row, gum to biting edge (measured from
+  //      the colour test above and below the pixel) — one clean bulge
+  //      per row, which is what carries the highlight band;
+  //   2. a wide-blurred luminance gradient, at low gain — the tooth's
+  //      own broad roundness, without the pixel noise;
+  //   3. the arch and the head's yaw, as before.
   float inv = 1.0 / uLRef;
+  float b = max(1.2, pw / 60.0);  // blur radius
+  float g = max(2.5, pw / 30.0);  // gradient / neighbour step
+  vec3 cxp = vid(p + ax * g);
+  vec3 cxm = vid(p - ax * g);
+  vec3 cyp = vid(p + dn * g);
+  vec3 cym = vid(p - dn * g);
   float l0 = min(luma(c0) * inv, 1.3);
-  float lxp = min(luma(cxp) * inv, 1.3);
-  float lxm = min(luma(cxm) * inv, 1.3);
-  float lyp = min(luma(cyp) * inv, 1.3);
-  float lym = min(luma(cym) * inv, 1.3);
-  float lf = l0 * 0.4 + 0.15 * (lxp + lxm + lyp + lym);
-  // Wide ring: the neighbourhood the pixel is darker or brighter than.
-  float s2 = max(2.0, pw / 22.0);
-  float lw = 0.0;
-  for (int i = 0; i < 8; i++) {
-    float a = 0.7853982 * float(i);
-    lw += min(luma(vid(p + vec2(cos(a), sin(a)) * s2 * 1.3)) * inv, 1.3);
+  float lxp = min((luma(cxp) * 0.5 + 0.25 * (luma(vid(p + ax * g + dn * b)) + luma(vid(p + ax * g - dn * b)))) * inv, 1.3);
+  float lxm = min((luma(cxm) * 0.5 + 0.25 * (luma(vid(p - ax * g + dn * b)) + luma(vid(p - ax * g - dn * b)))) * inv, 1.3);
+  float lyp = min((luma(cyp) * 0.5 + 0.25 * (luma(vid(p + dn * g + ax * b)) + luma(vid(p + dn * g - ax * b)))) * inv, 1.3);
+  float lym = min((luma(cym) * 0.5 + 0.25 * (luma(vid(p - dn * g + ax * b)) + luma(vid(p - dn * g - ax * b)))) * inv, 1.3);
+  // Blurred luminance at the pixel (9 taps over radius b).
+  float lf = l0 * 0.2
+    + 0.125 * (luma(vid(p + ax * b)) + luma(vid(p - ax * b)) + luma(vid(p + dn * b)) + luma(vid(p - dn * b))) * inv
+    + 0.075 * (luma(vid(p + (ax + dn) * b)) + luma(vid(p - (ax + dn) * b)) + luma(vid(p + (ax - dn) * b)) + luma(vid(p - (ax - dn) * b))) * inv;
+  lf = min(lf, 1.3);
+
+  // Cuts between teeth: a gap is a dark line running ACROSS the mouth
+  // axis, so compare the pixel's column (3 taps along dn) with the
+  // columns either side of it along the axis. Direction-selective, so
+  // horizontal noise and the tooth's own shading do not register.
+  float k = max(1.6, pw / 48.0);
+  float colC = (l0 + min(luma(vid(p + dn * k)) * inv, 1.3) + min(luma(vid(p - dn * k)) * inv, 1.3)) / 3.0;
+  float colL = (luma(vid(p - ax * k)) + luma(vid(p - ax * k + dn * k)) + luma(vid(p - ax * k - dn * k))) * inv / 3.0;
+  float colR = (luma(vid(p + ax * k)) + luma(vid(p + ax * k + dn * k)) + luma(vid(p + ax * k - dn * k))) * inv / 3.0;
+  float cut = clamp((min(colL, colR) - colC) * 7.0 - 0.10, 0.0, 1.0);
+
+  // Row profile: how much tooth is above and below this pixel (colour
+  // test, stopping at the first miss). +1 at the gum side of an upper
+  // tooth's face, -1 at its biting edge.
+  float st = pw * 0.028;
+  float above = 0.0;
+  float below = 0.0;
+  float accA = 1.0;
+  float accB = 1.0;
+  for (int i = 1; i <= 4; i++) {
+    accA *= teethColour(vid(p - dn * st * float(i)));
+    accB *= teethColour(vid(p + dn * st * float(i)));
+    above += accA;
+    below += accB;
   }
-  lw = lw * 0.125 * 0.7 + lf * 0.3;
-  // Cuts: darker than the neighbourhood = the gap between two teeth.
-  float cut = clamp((lw - lf) * 4.8, 0.0, 1.0);
+  float row = (below - above) / (above + below + 0.75);
 
   // Mask at the neighbours (prior x colour, no polygon): for the cap's
   // rounded edge and the contact shadow where gold meets lip and gum.
-  float mxp = priorLite(p + vec2(d1, 0.0)) * teethColour(cxp);
-  float mxm = priorLite(p - vec2(d1, 0.0)) * teethColour(cxm);
-  float myp = priorLite(p + vec2(0.0, d1)) * teethColour(cyp);
-  float mym = priorLite(p - vec2(0.0, d1)) * teethColour(cym);
-  float mb = (mask / max(window * uPriorOn, 0.001) + mxp + mxm + myp + mym) * 0.2;
+  float mxp = priorLite(p + ax * g) * teethColour(cxp);
+  float mxm = priorLite(p - ax * g) * teethColour(cxm);
+  float myp = priorLite(p + dn * g) * teethColour(cyp);
+  float mym = priorLite(p - dn * g) * teethColour(cym);
+  float mb = (min(1.0, prior * colourOk) + mxp + mxm + myp + mym) * 0.2;
 
-  // Pseudo-normal: the luminance (+ mask) gradient is the tooth's slope;
-  // the arch turns the side teeth outward; a head turn slides the lights.
-  float gx = ((lxp - lxm) + 0.3 * (mxp - mxm)) * 0.25;
-  float gy = ((lyp - lym) + 0.3 * (myp - mym)) * 0.25;
-  vec3 n = normalize(vec3(-gx * 2.6 + xs * 0.45 + uYaw * 0.5, -gy * 2.6, 1.0));
+  float gx = (lxp - lxm) * 0.5 + 0.12 * (mxp - mxm);
+  float gy = (lyp - lym) * 0.5;
+  vec3 n = normalize(vec3(-gx * 0.55 + xs * 0.45 + uYaw * 0.5, -gy * 0.3 - row * 0.36, 1.0));
   float rx = 2.0 * n.z * n.x;
   float up = -2.0 * n.z * n.y;
 
   // A small studio: sky over floor, one strip light, a key and a kicker.
   float env = 0.55 + 0.45 * smoothstep(-0.6, 0.6, up);
-  float strip = exp(-pow((up - 0.30) / 0.14, 2.0));
-  float key = exp(-(pow((rx + 0.28) / 0.16, 2.0) + pow((up - 0.05) / 0.30, 2.0)))
-    + 0.6 * exp(-(pow((rx - 0.42) / 0.10, 2.0) + pow((up + 0.05) / 0.35, 2.0)));
+  float strip = exp(-pow((up - 0.30) / 0.16, 2.0));
+  float key = exp(-(pow((rx + 0.28) / 0.18, 2.0) + pow((up - 0.05) / 0.30, 2.0)))
+    + 0.6 * exp(-(pow((rx - 0.42) / 0.12, 2.0) + pow((up + 0.05) / 0.35, 2.0)));
 
-  float body = smoothstep(0.22, 0.95, l0);
+  // The tooth's own (blurred) brightness still sets the level, but over
+  // a narrower range: stains and compression blocks no longer print
+  // through as dents.
+  float body = mix(0.58, 1.0, smoothstep(0.30, 0.95, lf));
   vec3 f0 = vec3(1.00, 0.73, 0.28);   // gold reflectance
   vec3 hot = vec3(1.00, 0.94, 0.74);  // light source seen in gold
   vec3 deep = vec3(0.42, 0.23, 0.05); // gold in shadow
-  vec3 base = mix(deep, f0, body) * (0.30 + 0.70 * body) * env * (1.0 - 0.75 * cut);
-  float spec = (strip * 0.38 + key * 0.30) * body * (1.0 - cut);
+  vec3 base = mix(deep, f0, body) * (0.30 + 0.70 * body) * env * (1.0 - 0.80 * cut);
+  float spec = (strip * 0.40 + key * 0.30) * body * (1.0 - cut);
   vec3 col = base * 1.08 + hot * spec;
   // Contact shadow at the cap's edge, and the room's own light level:
   // gold in a dim room is dim.

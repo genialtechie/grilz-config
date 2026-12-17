@@ -206,3 +206,23 @@ export function mouthBox(
   const pad = Math.max(4, (maxX - minX) * padFraction);
   return { minX: minX - pad, minY: minY - pad, maxX: maxX + pad, maxY: maxY + pad };
 }
+
+/** Gold fade-in, ms (FIX ROUND): when the first prior that shows teeth
+ *  arrives after the mouth opens, the gold ramps in over this long
+ *  instead of popping. Short on purpose — it softens the pop, it must
+ *  not add to the wait. */
+export const GOLD_FADE_IN_MS = 180;
+
+/**
+ * Fade-in factor 0–1. `sinceMs` is when gold last STARTED being drawable
+ * (gate open, fresh prior, prior shows teeth) — null while it is not.
+ * Anything that is not a clean, non-negative elapsed time gives 0: the
+ * failure direction is "hidden".
+ */
+export function goldFadeIn(sinceMs: number | null, nowMs: number, fadeMs = GOLD_FADE_IN_MS): number {
+  if (sinceMs === null) return 0;
+  const elapsed = nowMs - sinceMs;
+  if (!(elapsed >= 0)) return 0;
+  if (!(fadeMs > 0)) return 1;
+  return Math.min(1, elapsed / fadeMs);
+}

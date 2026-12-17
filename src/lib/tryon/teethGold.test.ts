@@ -3,6 +3,8 @@ import { TEETH_MODEL } from './teethFit';
 import {
   blendTeethColour,
   calibrateTeethColour,
+  GOLD_FADE_IN_MS,
+  goldFadeIn,
   luma,
   mouthBox,
   pinkness,
@@ -160,5 +162,22 @@ describe('mouthBox', () => {
   it('pads at least 4 px and returns null for no points', () => {
     expect(mouthBox([{ x: 10, y: 10 }])).toEqual({ minX: 6, minY: 6, maxX: 14, maxY: 14 });
     expect(mouthBox([])).toBeNull();
+  });
+});
+
+describe('goldFadeIn', () => {
+  it('is 0 while gold is not drawable', () => {
+    expect(goldFadeIn(null, 1000)).toBe(0);
+  });
+  it('ramps linearly to 1 over the fade time and stays there', () => {
+    expect(goldFadeIn(1000, 1000)).toBe(0);
+    expect(goldFadeIn(1000, 1000 + GOLD_FADE_IN_MS / 2)).toBeCloseTo(0.5, 5);
+    expect(goldFadeIn(1000, 1000 + GOLD_FADE_IN_MS)).toBe(1);
+    expect(goldFadeIn(1000, 9000)).toBe(1);
+  });
+  it('fails hidden on a bad clock or NaN', () => {
+    expect(goldFadeIn(2000, 1000)).toBe(0);
+    expect(goldFadeIn(Number.NaN, 1000)).toBe(0);
+    expect(goldFadeIn(1000, Number.NaN)).toBe(0);
   });
 });
