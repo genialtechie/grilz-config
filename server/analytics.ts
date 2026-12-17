@@ -8,9 +8,10 @@ import { randomUUID } from 'node:crypto';
 export type AnalyticsEnv = { POSTHOG_PROJECT_TOKEN?: string; POSTHOG_HOST?: string; MIXPANEL_PROJECT_TOKEN?: string };
 
 /** What the browser sends along with a lead or a signup. */
-export type AnalyticsContext = { distinctId?: string; internal: boolean; utm: Record<string, string> };
+export type AnalyticsContext = { distinctId?: string; internal: boolean; utm: Record<string, string>; firstTouch?: Record<string, string> };
 
 const UTM_KEYS = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term'] as const;
+const FIRST_TOUCH_KEYS = ['first_utm_source', 'first_utm_medium', 'first_utm_campaign', 'first_utm_content'] as const;
 const text = (value: unknown, max: number) => (typeof value === 'string' ? value.trim().slice(0, max) : '');
 
 /** Reads the browser's analytics block. Anything unexpected is dropped: nothing here is trusted as-is. */
@@ -23,11 +24,25 @@ export function analyticsContextFrom(value: unknown): AnalyticsContext {
     const v = text(source[key], 120);
     if (v) utm[key] = v;
   }
-  return { ...(distinctId ? { distinctId } : {}), internal: block.internal === true, utm };
+  const firstTouch: Record<string, string> = {};
+  const firstSource = block.first_touch && typeof block.first_touch === 'object' ? (block.first_touch as Record<string, unknown>) : {};
+  for (const key of FIRST_TOUCH_KEYS) {
+    const v = text(firstSource[key], 120);
+    if (v) firstTouch[key] = v;
+  }
+  return {
+    ...(distinctId ? { distinctId } : {}),
+    internal: block.internal === true,
+    utm,
+    ...(Object.keys(firstTouch).length ? { firstTouch } : {}),
+  };
 }
 
 /** The PostHog distinct id for a server event: the visitor's when the browser sent one, else a stable id for the record. */
 const distinctFor = (context: AnalyticsContext | undefined, fallback: string) => context?.distinctId || fallback;
+
+/** Person properties a server event updates in PostHog: `set` always, `setOnce` only the first time. */
+export type PersonUpdate = { set?: Record<string, unknown>; setOnce?: Record<string, unknown> };
 
 /**
  * Sends one event to PostHog and to Mixpanel, whichever tokens are set. Never throws, never waits longer than a few
@@ -39,11 +54,14 @@ export async function trackServerEvent(
   properties: Record<string, unknown>,
   context: AnalyticsContext | undefined,
   fallbackId: string,
+  person?: PersonUpdate,
 ): Promise<void> {
   if (context?.internal) return;
   const distinctId = distinctFor(context, fallbackId);
   const utm = context?.utm ?? {};
-  const props = { ...properties, ...utm, analytics_version: 'server_v1', offer: 'jeweler_builder', traffic_type: 'external' };
+  const props = { ...properties, ...utm, ...(context?.firstTouch ?? {}), analytics_version: 'server_v1', offer: 'jeweler_builder', traffic_type: 'external' };
+  // Person updates only make sense on the visitor's own profile, not on a record's fallback id.
+  const personProps = context?.distinctId && person ? { ...(person.set ? { $set: person.set } : {}), ...(person.setOnce ? { $set_once: person.setOnce } : {}) } : {};
   const work: Promise<unknown>[] = [];
   if (env.POSTHOG_PROJECT_TOKEN) {
     const host = (env.POSTHOG_HOST || 'https://us.i.posthog.com').replace(/\/$/, '');
@@ -51,7 +69,7 @@ export async function trackServerEvent(
       fetch(`${host}/i/v0/e/`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ api_key: env.POSTHOG_PROJECT_TOKEN, event, distinct_id: distinctId, properties: { ...props, $lib: 'vvs-server' }, timestamp: new Date().toISOString() }),
+        body: JSON.stringify({ api_key: env.POSTHOG_PROJECT_TOKEN, event, distinct_id: distinctId, properties: { ...props, ...personProps, $lib: 'vvs-server' }, timestamp: new Date().toISOString() }),
         signal: AbortSignal.timeout(4000),
       }).catch(() => undefined),
     );

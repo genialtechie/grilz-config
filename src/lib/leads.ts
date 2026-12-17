@@ -37,6 +37,11 @@ export function leadSource(): Record<string, string> {
     const value = params.get(key);
     if (value) source[key] = value.slice(0, 120);
   }
+  // The builder is often reached a page or two after the tagged link: fall back to this visit's attribution,
+  // and keep where the shopper first came from (an earlier visit) alongside it.
+  const context = analyticsContext();
+  for (const [key, value] of Object.entries(context.utm)) if (!source[key]) source[key] = value.slice(0, 120);
+  for (const [key, value] of Object.entries(context.first_touch)) source[key] = value.slice(0, 120);
   // Embedded on the shop's own website: embed.js passes the site's hostname.
   const embed = params.get('embed');
   if (embed && /^[a-z0-9.-]{1,253}$/i.test(embed)) source.embed = embed.toLowerCase();

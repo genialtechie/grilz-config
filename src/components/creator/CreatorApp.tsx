@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { trackAnalyticsEvent } from '../../lib/analytics';
+import { identifyShopper, trackAnalyticsEvent } from '../../lib/analytics';
 import type { RootState } from '@react-three/fiber';
 import { useTenant } from '../../lib/tenant/useTenant';
 import { fontPairClass, themeStyle } from '../../lib/tenant/theme';
@@ -281,7 +281,9 @@ export default function CreatorApp() {
   }, []);
 
   useEffect(() => {
-    trackAnalyticsEvent('creator_opened', { restored: start?.source ?? 'none' });
+    // A shopper who verified their phone on an earlier visit joins their profile before the first event.
+    identifyShopper(rememberedPhone()?.token);
+    trackAnalyticsEvent('creator_opened', { restored: start?.source ?? 'none', known_shopper: Boolean(rememberedPhone()) });
     // A shared link: take the design out of the address once it is read, so edits aren't confused with it.
     if (typeof window !== 'undefined' && hasDesignHash(window.location.hash)) {
       try {
@@ -908,6 +910,7 @@ export default function CreatorApp() {
       return;
     }
     const v = { phone: r.phone, token: r.token };
+    trackAnalyticsEvent('creator_phone_verified', { where: 'ai' });
     setVerified(v);
     setLeft(readLeft(r.phone));
     rememberName(contact.name);

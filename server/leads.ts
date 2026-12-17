@@ -64,7 +64,7 @@ export const readSource = (value: unknown) => {
   if (!value || typeof value !== 'object') return {};
   const raw = value as Record<string, unknown>;
   const source: Record<string, string> = {};
-  for (const key of ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term', 'ref', 'path']) {
+  for (const key of ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term', 'first_utm_source', 'first_utm_medium', 'first_utm_campaign', 'first_utm_content', 'ref', 'path']) {
     const item = text(raw[key], 120);
     if (item) source[key] = item;
   }
@@ -225,7 +225,14 @@ export async function handleLead(payload: unknown, ip: string, env: LeadEnv, def
 
     // The lead event, server side (MAG-244). Off the request path: a slow analytics call never delays the customer.
     defer(
-      trackServerEvent(env, 'lead_submitted', { tenant: tenant.slug, total: price.total, lead_id: leadId, verified_phone: contact.verified, path: (readSource(body.source) as { path?: string }).path ?? null }, analytics, `lead:${leadId}`),
+      trackServerEvent(
+        env,
+        'lead_submitted',
+        { tenant: tenant.slug, total: price.total, lead_id: leadId, verified_phone: contact.verified, path: (readSource(body.source) as { path?: string }).path ?? null },
+        analytics,
+        `lead:${leadId}`,
+        { set: { last_lead_at: new Date().toISOString(), last_lead_total: price.total, last_lead_tenant: tenant.slug }, setOnce: { first_lead_at: new Date().toISOString() } },
+      ),
     );
     return { status: 200, body: { ok: true, leadId, token: leadToken(leadId, tenantId, env), total: price.total, deposit } };
   } catch (error) {

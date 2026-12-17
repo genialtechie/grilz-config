@@ -1,30 +1,24 @@
 import mixpanel from 'mixpanel-browser';
 import posthog from 'posthog-js';
 import type { CaptureResult } from 'posthog-js';
+import {
+  emptyAttribution,
+  inferAttribution,
+  nextVisits,
+  shopperIdFromToken,
+  type CampaignAttribution,
+  type Visits,
+} from './attribution';
 import { scrubToken } from './emailSignIn';
+
+export { inferAttribution, nextVisits, shopperIdFromToken } from './attribution';
 
 const INTERNAL_TRAFFIC_KEY = 'magpollo_internal_traffic';
 const CAMPAIGN_ATTRIBUTION_KEY = 'magpollo_campaign_attribution';
+const FIRST_TOUCH_KEY = 'magpollo_first_touch';
+const VISITS_KEY = 'magpollo_visits';
 
 export const ANALYTICS_VERSION = 'commerce_v2';
-
-type CampaignAttribution = {
-  campaign_source: string;
-  campaign_medium: string;
-  campaign_name: string;
-  campaign_content: string;
-  campaign_term: string;
-  landing_path: string;
-};
-
-const emptyAttribution = (landingPath: string): CampaignAttribution => ({
-  campaign_source: 'direct',
-  campaign_medium: 'none',
-  campaign_name: 'none',
-  campaign_content: 'none',
-  campaign_term: 'none',
-  landing_path: landingPath,
-});
 
 const readStoredAttribution = (): CampaignAttribution | null => {
   try {
@@ -46,7 +40,16 @@ const captureCampaignAttribution = (): CampaignAttribution => {
   ].some((parameter) => url.searchParams.has(parameter));
 
   if (!hasCampaignParameters) {
-    return readStoredAttribution() ?? emptyAttribution(url.pathname);
+    const stored = readStoredAttribution();
+    if (stored) return stored;
+    const inferred = inferAttribution(url, document.referrer, window.location.hostname);
+    if (!inferred) return emptyAttribution(url.pathname);
+    try {
+      window.sessionStorage.setItem(CAMPAIGN_ATTRIBUTION_KEY, JSON.stringify(inferred));
+    } catch {
+      // The current page still gets it.
+    }
+    return inferred;
   }
 
   const attribution: CampaignAttribution = {
@@ -56,6 +59,7 @@ const captureCampaignAttribution = (): CampaignAttribution => {
     campaign_content: url.searchParams.get('utm_content') || 'none',
     campaign_term: url.searchParams.get('utm_term') || 'none',
     landing_path: url.pathname,
+    attribution_type: 'utm',
   };
 
   try {
@@ -103,6 +107,91 @@ const applyInternalTrafficControl = (): boolean => {
 export const isInternalTraffic = applyInternalTrafficControl();
 const campaignAttribution = captureCampaignAttribution();
 
+// ---- First touch and repeat visits ----
+
+type FirstTouch = {
+  first_source: string;
+  first_medium: string;
+  first_campaign: string;
+  first_content: string;
+  first_term: string;
+  first_landing_path: string;
+  first_seen_at: string;
+};
+
+/** The first source this browser ever came from. Kept for good, so a returning visitor keeps their origin. */
+const readFirstTouch = (): FirstTouch => {
+  try {
+    const stored = window.localStorage.getItem(FIRST_TOUCH_KEY);
+    if (stored) return JSON.parse(stored) as FirstTouch;
+  } catch {
+    // Fall through: this visit becomes the first touch.
+  }
+  const first: FirstTouch = {
+    first_source: campaignAttribution.campaign_source,
+    first_medium: campaignAttribution.campaign_medium,
+    first_campaign: campaignAttribution.campaign_name,
+    first_content: campaignAttribution.campaign_content,
+    first_term: campaignAttribution.campaign_term,
+    first_landing_path: campaignAttribution.landing_path,
+    first_seen_at: new Date().toISOString(),
+  };
+  try {
+    window.localStorage.setItem(FIRST_TOUCH_KEY, JSON.stringify(first));
+  } catch {
+    // Private mode: first touch lasts this page only.
+  }
+  return first;
+};
+
+const firstTouch = readFirstTouch();
+
+let visits: Visits = { count: 1, first_at: Date.now(), last_at: Date.now() };
+const touchVisit = (): Visits => {
+  let stored: Visits | null = null;
+  try {
+    const raw = window.localStorage.getItem(VISITS_KEY);
+    stored = raw ? (JSON.parse(raw) as Visits) : null;
+  } catch {
+    stored = visits;
+  }
+  visits = nextVisits(stored ?? (visits.count > 1 ? visits : null), Date.now());
+  try {
+    window.localStorage.setItem(VISITS_KEY, JSON.stringify(visits));
+  } catch {
+    // Counted for this page only.
+  }
+  return visits;
+};
+touchVisit();
+
+const visitProperties = (v: Visits) => ({
+  visit_number: v.count,
+  returning_visitor: v.count > 1,
+  days_since_first_visit: Math.floor((v.last_at - v.first_at) / 86_400_000),
+});
+
+/** Person properties: where they first came from never changes; the latest source and visit count do. */
+const personProperties = () => ({
+  $set_once: {
+    first_utm_source: firstTouch.first_source,
+    first_utm_medium: firstTouch.first_medium,
+    first_utm_campaign: firstTouch.first_campaign,
+    first_utm_content: firstTouch.first_content,
+    first_utm_term: firstTouch.first_term,
+    first_landing_path: firstTouch.first_landing_path,
+    first_seen_at: firstTouch.first_seen_at,
+  },
+  $set: {
+    last_utm_source: campaignAttribution.campaign_source,
+    last_utm_medium: campaignAttribution.campaign_medium,
+    last_utm_campaign: campaignAttribution.campaign_name,
+    last_utm_content: campaignAttribution.campaign_content,
+    visit_count: visits.count,
+    last_seen_at: new Date(visits.last_at).toISOString(),
+  },
+});
+
 /**
  * What the server needs to join its own events (lead, signup, deposit) to this visitor (MAG-244): the PostHog
  * distinct id, whether this browser is internal traffic (never sent), and the campaign UTM values, when there are any.
@@ -111,6 +200,7 @@ export const analyticsContext = (): {
   distinct_id?: string;
   internal: boolean;
   utm: Record<string, string>;
+  first_touch: Record<string, string>;
 } => {
   let distinctId: string | undefined;
   try {
@@ -129,10 +219,21 @@ export const analyticsContext = (): {
   for (const [key, value] of pairs) {
     if (value && !['none', 'direct', 'unknown'].includes(value)) utm[key] = value;
   }
+  const first: Record<string, string> = {};
+  const firstPairs: [string, string][] = [
+    ['first_utm_source', firstTouch.first_source],
+    ['first_utm_medium', firstTouch.first_medium],
+    ['first_utm_campaign', firstTouch.first_campaign],
+    ['first_utm_content', firstTouch.first_content],
+  ];
+  for (const [key, value] of firstPairs) {
+    if (value && !['none', 'unknown'].includes(value)) first[key] = value;
+  }
   return {
     ...(distinctId ? { distinct_id: distinctId } : {}),
     internal: isInternalTraffic,
     utm,
+    first_touch: first,
   };
 };
 
@@ -173,6 +274,8 @@ export const enrichAnalyticsProperties = (
   return {
     ...props,
     ...campaignAttribution,
+    ...firstTouch,
+    ...visitProperties(visits),
     analytics_version: ANALYTICS_VERSION,
     traffic_type: 'external',
     // Separates this offer's events from other Magpollo projects in PostHog.
@@ -184,10 +287,18 @@ export const filterAndEnrichAnalyticsEvent = (
   event: CaptureResult | null,
 ): CaptureResult | null => {
   if (!event || isInternalTraffic) return null;
-
+  touchVisit();
+  const properties = enrichAnalyticsProperties(event.properties ?? {});
+  // Every PostHog event keeps the person's profile current: first touch once, latest source and visits always.
+  const person = personProperties();
   return {
     ...event,
-    properties: enrichAnalyticsProperties(event.properties ?? {}),
+    properties: {
+      ...properties,
+      // $identify carries its own $set/$set_once at the top of the event: keep those on top of ours.
+      $set_once: { ...person.$set_once, ...(event.$set_once ?? {}), ...((properties.$set_once as Record<string, unknown>) ?? {}) },
+      $set: { ...person.$set, ...(event.$set ?? {}), ...((properties.$set as Record<string, unknown>) ?? {}) },
+    },
   };
 };
 
@@ -212,6 +323,11 @@ export const initMixpanel = (): void => {
   try {
     mixpanel.init(token, {});
     mixpanelReady = true;
+    if (!isInternalTraffic) {
+      const person = personProperties();
+      mixpanel.people.set_once(person.$set_once);
+      mixpanel.people.set(person.$set);
+    }
   } catch {
     // Analytics must never break the app.
     mixpanelReady = false;
@@ -228,6 +344,7 @@ export const trackAnalyticsEvent = (
   properties?: Record<string, unknown>,
 ): void => {
   if (isInternalTraffic) return;
+  touchVisit();
   const enriched = enrichAnalyticsProperties(properties ?? {});
   try {
     posthog.capture(event, enriched);
@@ -239,6 +356,34 @@ export const trackAnalyticsEvent = (
       mixpanel.track(event, enriched);
     } catch {
       // Mixpanel failing must not break the app.
+    }
+  }
+};
+
+// ---- Shoppers: one profile per verified phone ----
+
+/**
+ * Ties this browser to the shopper once their phone is verified, so their earlier anonymous visits, later
+ * visits and other devices all join one profile in PostHog and Mixpanel. Safe to call again: same id, no-op.
+ */
+export const identifyShopper = (token: string | undefined | null, properties: Record<string, unknown> = {}): void => {
+  if (isInternalTraffic) return;
+  const id = shopperIdFromToken(token);
+  if (!id) return;
+  const set = { shopper: true, phone_verified: true, ...properties };
+  try {
+    if (posthog.get_distinct_id() !== id) posthog.identify(id, set, { first_verified_at: new Date().toISOString() });
+    else posthog.setPersonProperties(set);
+  } catch {
+    // Analytics must never break the app.
+  }
+  if (mixpanelReady) {
+    try {
+      mixpanel.identify(id);
+      mixpanel.people.set(set);
+      mixpanel.people.set_once({ first_verified_at: new Date().toISOString() });
+    } catch {
+      // Analytics must never break the app.
     }
   }
 };
