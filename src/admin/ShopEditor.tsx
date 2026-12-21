@@ -4,7 +4,7 @@ import { Archive, ArrowLeft, Eye, EyeOff, Pause, Play, Rocket, Save, Trash2, Upl
 import { CHARMS, CUTS, DIAMOND_GRADES, GRILLZ_TYPES, INSCRIPTION_STYLES, KARATS, MAX_ADD_ONS, METALS, MOLDS, SETTINGS, STONES, STYLES, TOOTH_EXTRAS, type CutId, type ExtraId, type GradeId } from '../lib/renderSpec';
 import { describeChanges } from '../lib/tenant/diff';
 import { CUT_UNITS, FONT_PAIRS, PRICE_DISPLAYS, parseTenantConfig, type ICED_KEYS, type TenantConfig, type TenantPricing } from '../lib/tenant/schema';
-import { cutPrice, feeLabel, icedOpalPrice, icedOpenFacePrice, metalPerTooth, patchIcedOpenFace, type CutPrice } from '../lib/pricing';
+import { cutPrice, feeLabel, icedOpalPrice, icedOpenFacePrice, metalPerTooth, patchIcedOpal, patchIcedOpenFace, type CutPrice } from '../lib/pricing';
 import { contrast, usableAccent } from '../lib/tenant/theme';
 import { getTenant, offboardShop, publish, publishAsMember, saveDraft, setStatus, STATUS_LABEL, uploadLogo, extendTrial, latestTrialExtension, latestBuilderFlip, type BuilderFlip, type ConfigRow, type TenantRow, type TrialExtension } from './data';
 import { BUILDER_VERSION_LABEL, builderVersionOf, switchBackDeadline, type BuilderVersion } from '../lib/tenant/builderVersion';
@@ -842,7 +842,7 @@ export function ShopEditor({ mode = 'admin', slug: slugProp, role = 'admin' }: E
             <Issue issues={issues} path="catalog" />
           </Section>
 
-          <Section title="Prices" hint={mode === 'shop' ? 'Per tooth unless noted. The builder and every lead use exactly these numbers. Promo codes for your customers are on the Share tab.' : 'Per tooth unless noted. The builder and every lead use exactly these numbers.'}>
+          <Section title="Prices" hint={mode === 'shop' ? 'Per tooth unless noted. Promo codes are on the Share tab.' : 'Per tooth unless noted.'}>
             <div className="admin-radios">
               {PRICE_DISPLAYS.map((mode) => (
                 <label key={mode} className="admin-check"><input type="radio" name="display" checked={pricing.display === mode} onChange={() => update((next) => { next.pricing.display = mode; })} /> {DISPLAY_LABEL[mode]}</label>
@@ -886,7 +886,7 @@ export function ShopEditor({ mode = 'admin', slug: slugProp, role = 'admin' }: E
               </>
             )}
             <h3>Colour surcharge</h3>
-            <p className="admin-muted admin-section__hint">A flat amount per tooth on a metal, whatever the karat — white and rose gold usually cost extra. Added on top of the metal price, and on top of a set price too.</p>
+            <p className="admin-muted admin-section__hint">Extra per tooth for this metal, any karat.</p>
             <div className="admin-grid admin-grid--prices">
               {pick(METALS, catalog.metals).map((metal) => (
                 <Money
@@ -903,7 +903,7 @@ export function ShopEditor({ mode = 'admin', slug: slugProp, role = 'admin' }: E
               ))}
             </div>
             <h3>Finish</h3>
-            <p className="admin-muted admin-section__hint">A finish can cost less than Solid: enter a negative price (e.g. −$60 for open-face, the windows style) and the builder shows it openly as a saving on the style card and in the total.</p>
+            <p className="admin-muted admin-section__hint">Negative = cheaper than Solid (e.g. −$60 open-face), shown as a saving.</p>
             <div className="admin-grid admin-grid--prices">
               {pick(STYLES, catalog.styles).map((style) => (
                 <Money key={style.id} label={style.label} min={-100_000} value={pricing.stylePerTooth[style.id]} onChange={(value) => update((next) => { next.pricing.stylePerTooth[style.id] = value; })} />
@@ -933,7 +933,7 @@ export function ShopEditor({ mode = 'admin', slug: slugProp, role = 'admin' }: E
                 {(catalog.grades?.length ?? 0) > 0 && (
                   <>
                     <h3>Diamond grades</h3>
-                    <p className="admin-muted admin-section__hint">The quality of the stones on an iced tooth, per tooth on top of the stone price. Only the tiers for a tooth's stone are offered: Grown VVS goes with lab diamonds, the Natural tiers with natural diamonds.</p>
+                    <p className="admin-muted admin-section__hint">Per tooth, on top of the stone price.</p>
                     <div className="admin-grid admin-grid--prices">
                       {pick(DIAMOND_GRADES, catalog.grades ?? []).map((grade) => (
                         <Money key={grade.id} label={grade.label} value={pricing.gradePerTooth?.[grade.id] ?? 0} onChange={(value) => update((next) => { next.pricing.gradePerTooth = { ...next.pricing.gradePerTooth, [grade.id]: value }; })} />
@@ -942,7 +942,7 @@ export function ShopEditor({ mode = 'admin', slug: slugProp, role = 'admin' }: E
                   </>
                 )}
                 <h3>Iced, all-in per tooth</h3>
-                <p className="admin-muted admin-section__hint">For shops whose iced price changes with the karat: one price per tooth that covers metal and stones. The setting price, open-face share, and diamond grades still apply on top. Leave a cell blank if you don't offer that combination; customers won't see it.</p>
+                <p className="admin-muted admin-section__hint">Metal + stones in one price, by karat. Setting/grades still add. Blank = not offered.</p>
                 <label className="admin-check">
                   <input type="checkbox" checked={Boolean(pricing.icedPerTooth)} onChange={(event) => update((next) => { if (event.target.checked) next.pricing.icedPerTooth = startingIcedTable(next.pricing, next.catalog); else delete next.pricing.icedPerTooth; })} />
                   <span>Price iced teeth all-in by metal and karat</span>
@@ -951,7 +951,7 @@ export function ShopEditor({ mode = 'admin', slug: slugProp, role = 'admin' }: E
                 {catalog.styles.includes('open-face') && (
                   <>
                     <h3>Iced open face</h3>
-                    <p className="admin-muted admin-section__hint">An open face holds fewer stones than a full face. Charge a share of the stone and setting prices. Iced open-face teeth use your open-face price (never below $0) unless you set a separate price below.</p>
+                    <p className="admin-muted admin-section__hint">Fewer stones than a full face — share of stone + setting price.</p>
                     <div className="admin-grid admin-grid--prices">
                       <Money label="Share of stone price" step={5} suffix="%" value={pricing.icedOpenFace?.stoneShare ?? 100} onChange={(value) => update((next) => { next.pricing.icedOpenFace = patchIcedOpenFace(next.pricing.icedOpenFace, { stoneShare: Math.min(100, value) }); })} />
                       <Money label="Iced open-face price" min={-100_000} disabled={!icedOpenFacePrice(pricing).custom} value={icedOpenFacePrice(pricing).perTooth} onChange={(value) => update((next) => { next.pricing.icedOpenFace = patchIcedOpenFace(next.pricing.icedOpenFace, { perTooth: value }); })} />
@@ -966,23 +966,34 @@ export function ShopEditor({ mode = 'admin', slug: slugProp, role = 'admin' }: E
                       })} />
                       <span>Set a separate price for iced open-face teeth</span>
                     </label>
-                    <p className="admin-muted admin-section__hint">Off: the price above is greyed out and ignored, and iced open-face teeth cost your open-face price. On: the price above applies to every iced open-face tooth. It can be a charge or a discount (below $0).</p>
+                    <p className="admin-muted admin-section__hint">Off: uses your open-face price (min $0). On: uses the price above, even below $0.</p>
                   </>
                 )}
                 {catalog.styles.includes('opals') && (
                   <>
                     <h3>Iced opal</h3>
-                    <p className="admin-muted admin-section__hint">An opal centre with a border of stones round it. Charge a share of the stone and setting prices, plus the opal. Until you set them, these follow your open-face share and your Opals price.</p>
+                    <p className="admin-muted admin-section__hint">Opal centre, stones round it — share of stone + setting price.</p>
                     <div className="admin-grid admin-grid--prices">
-                      <Money label="Share of stone price" step={5} suffix="%" value={icedOpalPrice(pricing).stoneShare} onChange={(value) => update((next) => { next.pricing.icedOpal = { ...next.pricing.icedOpal, stoneShare: Math.min(100, value) }; })} />
-                      <Money label="Opal and labour" min={-100_000} value={icedOpalPrice(pricing).perTooth} onChange={(value) => update((next) => { next.pricing.icedOpal = { ...next.pricing.icedOpal, perTooth: value }; })} />
+                      <Money label="Share of stone price" step={5} suffix="%" value={icedOpalPrice(pricing).stoneShare} onChange={(value) => update((next) => { next.pricing.icedOpal = patchIcedOpal(next.pricing.icedOpal, { stoneShare: Math.min(100, value) }); })} />
+                      <Money label="Opal and labour" min={-100_000} disabled={!icedOpalPrice(pricing).custom} value={icedOpalPrice(pricing).perTooth} onChange={(value) => update((next) => { next.pricing.icedOpal = patchIcedOpal(next.pricing.icedOpal, { perTooth: value }); })} />
                     </div>
+                    <label className="admin-check">
+                      <input type="checkbox" checked={icedOpalPrice(pricing).custom} onChange={(event) => update((next) => {
+                        const on = event.target.checked;
+                        // Turning it on starts from what iced teeth cost now, so nothing jumps.
+                        next.pricing.icedOpal = patchIcedOpal(next.pricing.icedOpal, on
+                          ? { custom: true, perTooth: next.pricing.icedOpal?.perTooth ?? icedOpalPrice(next.pricing).perTooth }
+                          : { custom: false });
+                      })} />
+                      <span>Set a separate price for iced opal teeth</span>
+                    </label>
+                    <p className="admin-muted admin-section__hint">Off: uses your Opals price (min $0). On: uses the price above, even below $0.</p>
                   </>
                 )}
               </>
             )}
             <h3>Set-size discounts</h3>
-            <p className="admin-muted admin-section__hint">Take a percentage off the per-tooth prices once a set reaches a size, e.g. 5% off from 8 teeth. The biggest one the set reaches applies.</p>
+            <p className="admin-muted admin-section__hint">E.g. 5% off from 8 teeth. Biggest reached applies.</p>
             {(pricing.volume ?? []).map((tier, index) => (
               <div key={index} className="admin-grid admin-grid--prices admin-tier">
                 <Money label="From (teeth)" step={1} suffix="teeth" value={tier.minTeeth} onChange={(value) => update((next) => { next.pricing.volume![index].minTeeth = Math.round(value); })} />
@@ -996,7 +1007,7 @@ export function ShopEditor({ mode = 'admin', slug: slugProp, role = 'admin' }: E
               </button>
             )}
             <h3>Set prices</h3>
-            <p className="admin-muted admin-section__hint">What a whole set costs in each metal: a 6/6 is 12 teeth, an 8/8 is 16, and so on. A set of that size or bigger uses the biggest size it reaches, so the price never jumps backwards. A set price wins over the percentage discount above for the metals that have one; the percentage still applies to the rest. Set prices don&apos;t apply to metal priced from the live market — those teeth use the day&apos;s quote instead, so a fixed set price can&apos;t turn the gold price&apos;s daily movement into a phantom saving.</p>
+            <p className="admin-muted admin-section__hint">Whole-set price by metal. Biggest size reached. % discount still applies to other metals. Not for live-market metal.</p>
             <label className="admin-check">
               <input type="checkbox" checked={Boolean(pricing.setPrices)} onChange={(event) => update((next) => { if (event.target.checked) next.pricing.setPrices = [12, 16, 20, 24].map((size) => ({ size, prices: {} })); else delete next.pricing.setPrices; })} />
               <span>Price whole sets by metal and karat</span>
@@ -1012,7 +1023,7 @@ export function ShopEditor({ mode = 'admin', slug: slugProp, role = 'admin' }: E
               </>
             )}
             <h3>Back teeth</h3>
-            <p className="admin-muted admin-section__hint">Premolars and molars are bigger than front teeth. Price them as a share of a front tooth's price: 100% is the same, 125% is a quarter more. Covers metal, finish, stones and setting.</p>
+            <p className="admin-muted admin-section__hint">Share of a front tooth: 100% = same, 125% = a quarter more.</p>
             <div className="admin-grid admin-grid--prices">
               {(['premolar', 'molar'] as const).map((position) => (
                 <Money key={position} label={position === 'premolar' ? 'Premolars' : 'Molars'} step={5} suffix="%" value={pricing.positions?.[position] ?? 100} onChange={(value) => update((next) => { next.pricing.positions = { premolar: 100, molar: 100, ...next.pricing.positions, [position]: value }; })} />
@@ -1052,7 +1063,7 @@ export function ShopEditor({ mode = 'admin', slug: slugProp, role = 'admin' }: E
             {catalog.charms?.enabled && (
               <>
                 <h3>Charms</h3>
-                <p className="admin-muted admin-section__hint">One price for each charm, or leave it to quote: customers see &quot;Quoted by {config.brand.name}&quot; and the charm stays out of the estimate.</p>
+                <p className="admin-muted admin-section__hint">Or quote each charm — left out of the estimate.</p>
                 <div className="admin-grid admin-grid--prices">
                   <label className="admin-check">
                     <input type="checkbox" checked={pricing.charms?.each === undefined} onChange={(event) => update((next) => {
@@ -1070,7 +1081,7 @@ export function ShopEditor({ mode = 'admin', slug: slugProp, role = 'admin' }: E
             <Issue issues={issues} path="pricing" />
           </Section>
 
-          <Section title="Add-ons" hint="Your own extras, offered on the builder's Extras step: rush order, carrier case, cleaning kit… Customers tick the ones they want and the price is added to the estimate.">
+          <Section title="Add-ons" hint="Extras customers can tick on the builder (rush order, case, kit…).">
             {(catalog.addOns ?? []).map((addOn, index) => (
               <div key={addOn.id} className="admin-addon">
                 <label className="admin-field">

@@ -107,13 +107,40 @@ export const nearestOffered = (pricing: TenantPricing, design: ToothDesign, ston
 export const charmPrice = (pricing: TenantPricing, id: CharmId): number | undefined => pricing.charms?.byId?.[id] ?? pricing.charms?.each;
 
 /**
- * Iced opal (MAG-169), as the shop priced it or from its other prices: the
- * opal labour defaults to the Opals finish price, the stone share to the iced
- * open-face share (both set stones round a border of the same size).
+ * Iced opal (MAG-169, gated MAG-226): one on/off switch,
+ * "Set a separate price for iced opal teeth" (icedOpal.custom), parallel
+ * to iced open face (MAG-225). Off: iced opal teeth use the shop's Opals
+ * price, never below $0 (a below-base style price must not discount them),
+ * and any stored price is ignored — unchecked means unchecked
+ * (custom: false). A price saved before the switch existed (no custom key)
+ * counts as on. On: the stored price applies, a charge or a discount;
+ * nothing typed yet falls back as if off. The stone share still defaults
+ * to the iced open-face share (both set stones round a border of the same
+ * size).
  */
-export const icedOpalPrice = (pricing: TenantPricing) => ({
-  stoneShare: pricing.icedOpal?.stoneShare ?? pricing.icedOpenFace?.stoneShare ?? 100,
-  perTooth: pricing.icedOpal?.perTooth ?? pricing.stylePerTooth.opals ?? 0,
+export const icedOpalPrice = (pricing: TenantPricing) => {
+  const fallback = Math.max(0, pricing.stylePerTooth.opals ?? 0);
+  // A price saved before the switch existed (no custom key) counts as on, so
+  // it keeps applying; unchecking the box stores custom: false.
+  const on = pricing.icedOpal?.custom ?? pricing.icedOpal?.perTooth !== undefined;
+  const own = on ? pricing.icedOpal?.perTooth : undefined;
+  return { stoneShare: pricing.icedOpal?.stoneShare ?? pricing.icedOpenFace?.stoneShare ?? 100, perTooth: own ?? fallback, custom: on };
+};
+
+/**
+ * Patch the shop's iced opal setting (MAG-226): every editor write goes
+ * through here so a price edit can never drop the switch (custom) by
+ * rebuilding the object without it — the spread keeps every field the
+ * patch does not touch. Unlike patchIcedOpenFace there is no stone-share
+ * default to fill in: the share is optional and falls back to the iced
+ * open-face share, so forcing 100 here would break that follow.
+ */
+export const patchIcedOpal = (
+  icedOpal: TenantPricing['icedOpal'],
+  patch: Partial<NonNullable<TenantPricing['icedOpal']>>,
+): NonNullable<TenantPricing['icedOpal']> => ({
+  ...icedOpal,
+  ...patch,
 });
 
 /**
