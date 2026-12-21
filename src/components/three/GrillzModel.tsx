@@ -3,7 +3,7 @@ import { useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
 import * as THREE from 'three';
 import { loadInscriptionFont, INSCRIPTION_DECAL } from './inscriptions';
 import { loadPhoto, PHOTO_DECAL, photoRuns } from './photoDecals';
-import { warmLook } from './redesign/warm';
+import { warmLook, type Idle } from './redesign/warm';
 import { capShape, dressTooth, toothLook, type ToothLook } from './redesign/dress';
 import { Glints } from './redesign/glints';
 import { lookFor } from './redesign/look';
@@ -46,6 +46,16 @@ const findTooth = (object: THREE.Object3D): number | null => {
 /** The prototype numbers each row the other way round; glints pick their stones by its numbering, so they fall as there. */
 const prototypeOrder = (index: number) => (index < 16 ? 0 : 16) + 15 - (index % 16);
 
+/** One step when the browser is idle (a timer where it has no idle callback, as Safari). */
+const idleStep: Idle = (step) => {
+  if (window.requestIdleCallback) {
+    const h = window.requestIdleCallback(step, { timeout: 1500 });
+    return () => window.cancelIdleCallback(h);
+  }
+  const h = window.setTimeout(step, 200);
+  return () => window.clearTimeout(h);
+};
+
 function GrillzModel({
   customizations,
   selectedTeeth,
@@ -66,13 +76,6 @@ function GrillzModel({
   const look = useMemo(() => lookFor(gl), [gl]);
   const piece = useMemo(() => buildPiece(look), [look]);
   const glints = useMemo(() => new Glints(GLINT_LIFT), []);
-  // Compile the stone, opal and finish shaders in the background so adding them later doesn't freeze a phone (MAG-246).
-  useEffect(() => {
-    const idle = window.requestIdleCallback ?? ((fn: () => void) => window.setTimeout(fn, 200));
-    const cancel = window.cancelIdleCallback ?? window.clearTimeout;
-    const handle = idle(() => void warmLook(gl, look), { timeout: 1500 });
-    return () => cancel(handle);
-  }, [gl, look]);
   useEffect(() => () => glints.dispose(), [glints]);
 
   // The studio lights whatever has no room of its own: the selection colour, and the plain white
@@ -168,6 +171,7 @@ function GrillzModel({
   // Says when the dressed model is on screen: one frame after the first one that draws
   // it (that frame compiles the shaders, which can take a moment on a phone).
   const announced = useRef(false);
+  const warmRun = useRef<ReturnType<typeof warmLook> | null>(null);
   useFrame(() => {
     if (!dressed.current || announced.current) return;
     announced.current = true;
@@ -175,8 +179,11 @@ function GrillzModel({
       // Also a mark for load-time measurements.
       performance.mark('vvs:model-drawn');
       onDrawn?.();
+      // Only now: the opening swing has the main thread, so the extra shaders compile after it, one per idle moment (MAG-246).
+      warmRun.current = warmLook(gl, look, idleStep);
     });
   });
+  useEffect(() => () => warmRun.current?.cancel(), []);
 
   /** A tooth with the shape its cap is dressed in (letters and pictures lie on that face). */
   const shaped = (index: number): Shaped | null => {
