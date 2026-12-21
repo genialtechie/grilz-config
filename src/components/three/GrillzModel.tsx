@@ -3,6 +3,7 @@ import { useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
 import * as THREE from 'three';
 import { loadInscriptionFont, INSCRIPTION_DECAL } from './inscriptions';
 import { loadPhoto, PHOTO_DECAL, photoRuns } from './photoDecals';
+import { warmLook } from './redesign/warm';
 import { capShape, dressTooth, toothLook, type ToothLook } from './redesign/dress';
 import { Glints } from './redesign/glints';
 import { lookFor } from './redesign/look';
@@ -65,6 +66,13 @@ function GrillzModel({
   const look = useMemo(() => lookFor(gl), [gl]);
   const piece = useMemo(() => buildPiece(look), [look]);
   const glints = useMemo(() => new Glints(GLINT_LIFT), []);
+  // Compile the stone, opal and finish shaders in the background so adding them later doesn't freeze a phone (MAG-246).
+  useEffect(() => {
+    const idle = window.requestIdleCallback ?? ((fn: () => void) => window.setTimeout(fn, 200));
+    const cancel = window.cancelIdleCallback ?? window.clearTimeout;
+    const handle = idle(() => void warmLook(gl, look), { timeout: 1500 });
+    return () => cancel(handle);
+  }, [gl, look]);
   useEffect(() => () => glints.dispose(), [glints]);
 
   // The studio lights whatever has no room of its own: the selection colour, and the plain white
