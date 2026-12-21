@@ -942,7 +942,7 @@ export function ShopEditor({ mode = 'admin', slug: slugProp, role = 'admin' }: E
                   </>
                 )}
                 <h3>Iced, all-in per tooth</h3>
-                <p className="admin-muted admin-section__hint">Metal + stones in one price per tooth, by karat. Blank = not offered.</p>
+                <p className="admin-muted admin-section__hint">Metal + stones in one price, by karat. Setting/grades still add. Blank = not offered.</p>
                 <label className="admin-check">
                   <input type="checkbox" checked={Boolean(pricing.icedPerTooth)} onChange={(event) => update((next) => { if (event.target.checked) next.pricing.icedPerTooth = startingIcedTable(next.pricing, next.catalog); else delete next.pricing.icedPerTooth; })} />
                   <span>Price iced teeth all-in by metal and karat</span>
@@ -951,7 +951,7 @@ export function ShopEditor({ mode = 'admin', slug: slugProp, role = 'admin' }: E
                 {catalog.styles.includes('open-face') && (
                   <>
                     <h3>Iced open face</h3>
-                    <p className="admin-muted admin-section__hint">Fewer stones than a full face — charge a share of the stone price.</p>
+                    <p className="admin-muted admin-section__hint">Fewer stones than a full face — share of stone + setting price.</p>
                     <div className="admin-grid admin-grid--prices">
                       <Money label="Share of stone price" step={5} suffix="%" value={pricing.icedOpenFace?.stoneShare ?? 100} onChange={(value) => update((next) => { next.pricing.icedOpenFace = patchIcedOpenFace(next.pricing.icedOpenFace, { stoneShare: Math.min(100, value) }); })} />
                       <Money label="Iced open-face price" min={-100_000} disabled={!icedOpenFacePrice(pricing).custom} value={icedOpenFacePrice(pricing).perTooth} onChange={(value) => update((next) => { next.pricing.icedOpenFace = patchIcedOpenFace(next.pricing.icedOpenFace, { perTooth: value }); })} />
@@ -972,7 +972,7 @@ export function ShopEditor({ mode = 'admin', slug: slugProp, role = 'admin' }: E
                 {catalog.styles.includes('opals') && (
                   <>
                     <h3>Iced opal</h3>
-                    <p className="admin-muted admin-section__hint">Opal centre, stones round it — charge a share of the stone price.</p>
+                    <p className="admin-muted admin-section__hint">Opal centre, stones round it — share of stone + setting price.</p>
                     <div className="admin-grid admin-grid--prices">
                       <Money label="Share of stone price" step={5} suffix="%" value={icedOpalPrice(pricing).stoneShare} onChange={(value) => update((next) => { next.pricing.icedOpal = patchIcedOpal(next.pricing.icedOpal, { stoneShare: Math.min(100, value) }); })} />
                       <Money label="Opal and labour" min={-100_000} disabled={!icedOpalPrice(pricing).custom} value={icedOpalPrice(pricing).perTooth} onChange={(value) => update((next) => { next.pricing.icedOpal = patchIcedOpal(next.pricing.icedOpal, { perTooth: value }); })} />
@@ -1007,7 +1007,7 @@ export function ShopEditor({ mode = 'admin', slug: slugProp, role = 'admin' }: E
               </button>
             )}
             <h3>Set prices</h3>
-            <p className="admin-muted admin-section__hint">Whole-set price by metal. Biggest size reached applies, and beats the % discount above. Not for live-market metal.</p>
+            <p className="admin-muted admin-section__hint">Whole-set price by metal. Biggest size reached. % discount still applies to other metals. Not for live-market metal.</p>
             <label className="admin-check">
               <input type="checkbox" checked={Boolean(pricing.setPrices)} onChange={(event) => update((next) => { if (event.target.checked) next.pricing.setPrices = [12, 16, 20, 24].map((size) => ({ size, prices: {} })); else delete next.pricing.setPrices; })} />
               <span>Price whole sets by metal and karat</span>
