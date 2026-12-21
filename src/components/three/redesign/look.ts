@@ -75,6 +75,82 @@ export function lookFor(renderer: THREE.WebGLRenderer): Look {
   return look;
 }
 
+/**
+ * The sparkle room's half-float RGBA pixels. 230 small hot lights over an
+ * equirectangular map: each light touches only the rows within its reach
+ * (|elevation - its elevation| < sqrt(6) x its size), so it visits those rows
+ * instead of every pixel (30 M tests down to a few hundred thousand). Every
+ * pixel still starts from the base glow and takes its lights in the same
+ * order, in doubles, so the result is bit for bit what the plain loop gave
+ * (a test keeps that loop as the reference).
+ */
+export function sparklePixels(w: number, h: number): Uint16Array {
+  let seed = 7;
+  const rnd = () => {
+    seed = (seed * 16807) % 2147483647;
+    return seed / 2147483647;
+  };
+  const lights: [number, number, number, number, number[]][] = [];
+  for (let k = 0; k < 230; k++) {
+    const tint = rnd();
+    lights.push([(rnd() - 0.5) * Math.PI * 0.96, (rnd() - 0.5) * Math.PI * 2, 0.03 + rnd() * 0.05, 7 + rnd() * 34, tint < 0.1 ? [0.55, 0.8, 1.6] : tint < 0.2 ? [1.6, 0.95, 0.5] : [1, 1, 1]]);
+  }
+  const acc = new Float64Array(w * h * 3);
+  const cosEl = new Float64Array(h);
+  const elOf = new Float64Array(h);
+  for (let y = 0; y < h; y++) {
+    const el = ((y + 0.5) / h - 0.5) * Math.PI;
+    elOf[y] = el;
+    cosEl[y] = Math.cos(el);
+    const up = Math.max(0, el) / 1.57;
+    for (let x = 0; x < w; x++) {
+      const k = (y * w + x) * 3;
+      acc[k] = 0.2 + 0.75 * up;
+      acc[k + 1] = 0.21 + 0.76 * up;
+      acc[k + 2] = 0.23 + 0.8 * up;
+    }
+  }
+  const reach = Math.sqrt(6);
+  for (let q = 0; q < lights.length; q++) {
+    const L = lights[q];
+    const rows = (reach * L[2]) / (Math.PI / h);
+    const centre = (L[0] / Math.PI + 0.5) * h - 0.5;
+    // A row or two of margin; the exact test below decides every pixel.
+    const y0 = Math.max(0, Math.floor(centre - rows) - 2);
+    const y1 = Math.min(h - 1, Math.ceil(centre + rows) + 2);
+    const size2 = L[2] * L[2];
+    for (let y = y0; y <= y1; y++) {
+      const el = elOf[y];
+      const de = el - L[0];
+      const c = cosEl[y];
+      for (let x = 0; x < w; x++) {
+        const phi = ((x + 0.5) / w - 0.5) * Math.PI * 2;
+        let dp = Math.abs(phi - L[1]);
+        if (dp > Math.PI) dp = 2 * Math.PI - dp;
+        dp *= c;
+        const d2 = (de * de + dp * dp) / size2;
+        if (d2 < 6) {
+          const wt = Math.exp(-d2) * L[3];
+          const k = (y * w + x) * 3;
+          acc[k] += wt * L[4][0];
+          acc[k + 1] += wt * L[4][1];
+          acc[k + 2] += wt * L[4][2];
+        }
+      }
+    }
+  }
+  const data = new Uint16Array(w * h * 4);
+  const hf = THREE.DataUtils.toHalfFloat;
+  const one = hf(1);
+  for (let i = 0, n = w * h; i < n; i++) {
+    data[i * 4] = hf(acc[i * 3]);
+    data[i * 4 + 1] = hf(acc[i * 3 + 1]);
+    data[i * 4 + 2] = hf(acc[i * 3 + 2]);
+    data[i * 4 + 3] = one;
+  }
+  return data;
+}
+
 function makeLook(renderer: THREE.WebGLRenderer) {
   const pmrem = new THREE.PMREMGenerator(renderer);
 
@@ -110,6 +186,15 @@ function makeLook(renderer: THREE.WebGLRenderer) {
     [16, 4, 0, -10, 6, 1.4, 0xffe2b8],
     [9, 1.2, 0, 7, -12, 3.5],
   ]);
+  const equirectFromData = (data: Uint16Array, w: number, h: number) => {
+    const tex = new THREE.DataTexture(data, w, h, THREE.RGBAFormat, THREE.HalfFloatType);
+    tex.mapping = THREE.EquirectangularReflectionMapping;
+    tex.magFilter = tex.minFilter = THREE.LinearFilter;
+    tex.needsUpdate = true;
+    const out = pmrem.fromEquirectangular(tex).texture;
+    tex.dispose();
+    return out;
+  };
   const equirect = (w: number, h: number, fn: (el: number, phi: number, rgb: number[]) => void) => {
     const data = new Uint16Array(w * h * 4);
     const hf = THREE.DataUtils.toHalfFloat;
@@ -126,13 +211,7 @@ function makeLook(renderer: THREE.WebGLRenderer) {
         data[k + 3] = hf(1);
       }
     }
-    const tex = new THREE.DataTexture(data, w, h, THREE.RGBAFormat, THREE.HalfFloatType);
-    tex.mapping = THREE.EquirectangularReflectionMapping;
-    tex.magFilter = tex.minFilter = THREE.LinearFilter;
-    tex.needsUpdate = true;
-    const out = pmrem.fromEquirectangular(tex).texture;
-    tex.dispose();
-    return out;
+    return equirectFromData(data, w, h);
   };
   const box = (v: number, lo: number, hi: number, soft: number) => Math.min(1, Math.max(0, (v - lo) / soft)) * Math.min(1, Math.max(0, (hi - v) / soft));
   // A jeweler's light tent, for the metal: broad soft light for body colour, dark gaps for contrast, hard strips for glints.
@@ -174,41 +253,7 @@ function makeLook(renderer: THREE.WebGLRenderer) {
     c[2] = b;
   });
   // A bright room full of small hot lights, for the stones: every facet catches a different one as the piece turns.
-  const sparkleEnv = (() => {
-    let seed = 7;
-    const rnd = () => {
-      seed = (seed * 16807) % 2147483647;
-      return seed / 2147483647;
-    };
-    const lights: [number, number, number, number, number[]][] = [];
-    for (let k = 0; k < 230; k++) {
-      const tint = rnd();
-      lights.push([(rnd() - 0.5) * Math.PI * 0.96, (rnd() - 0.5) * Math.PI * 2, 0.03 + rnd() * 0.05, 7 + rnd() * 34, tint < 0.1 ? [0.55, 0.8, 1.6] : tint < 0.2 ? [1.6, 0.95, 0.5] : [1, 1, 1]]);
-    }
-    return equirect(512, 256, (el, phi, c) => {
-      const up = Math.max(0, el) / 1.57;
-      let r = 0.2 + 0.75 * up;
-      let g = 0.21 + 0.76 * up;
-      let b = 0.23 + 0.8 * up;
-      for (let q = 0; q < lights.length; q++) {
-        const L = lights[q];
-        const de = el - L[0];
-        let dp = Math.abs(phi - L[1]);
-        if (dp > Math.PI) dp = 2 * Math.PI - dp;
-        dp *= Math.cos(el);
-        const d2 = (de * de + dp * dp) / (L[2] * L[2]);
-        if (d2 < 6) {
-          const w = Math.exp(-d2) * L[3];
-          r += w * L[4][0];
-          g += w * L[4][1];
-          b += w * L[4][2];
-        }
-      }
-      c[0] = r;
-      c[1] = g;
-      c[2] = b;
-    });
-  })();
+  const sparkleEnv = equirectFromData(sparklePixels(512, 256), 512, 256);
   pmrem.dispose();
 
   // ---------- clear resin, drawn in two passes ----------
@@ -226,6 +271,7 @@ function makeLook(renderer: THREE.WebGLRenderer) {
     envMapIntensity: 0.8,
   });
   const depthOnly = new THREE.MeshBasicMaterial({ colorWrite: false, transparent: true });
+  // One program for all three: the edge strength is a uniform, so the first frame compiles one clear-coat shader, not three.
   const resinFront = (write: boolean, edge: number) => {
     const m = new THREE.MeshPhysicalMaterial({
       color: lin(0xcfd9de),
@@ -240,12 +286,15 @@ function makeLook(renderer: THREE.WebGLRenderer) {
       envMapIntensity: 1,
     });
     m.onBeforeCompile = (sh) => {
-      sh.fragmentShader = sh.fragmentShader.replace(
-        '#include <opaque_fragment>',
-        `float vvsEdge = pow(1.0 - saturate(dot(geometryNormal, geometryViewDir)), 2.2); float vvsGlare = max(0.0, dot(outgoingLight - totalDiffuse, vec3(0.3333))); diffuseColor.a = clamp(diffuseColor.a + vvsEdge * ${edge.toFixed(2)} + vvsGlare * 0.9, 0.0, 1.0);\n#include <opaque_fragment>`,
-      );
+      sh.uniforms.uEdge = { value: edge };
+      sh.fragmentShader = sh.fragmentShader
+        .replace('#include <common>', '#include <common>\nuniform float uEdge;')
+        .replace(
+          '#include <opaque_fragment>',
+          'float vvsEdge = pow(1.0 - saturate(dot(geometryNormal, geometryViewDir)), 2.2); float vvsGlare = max(0.0, dot(outgoingLight - totalDiffuse, vec3(0.3333))); diffuseColor.a = clamp(diffuseColor.a + vvsEdge * uEdge + vvsGlare * 0.9, 0.0, 1.0);\n#include <opaque_fragment>',
+        );
     };
-    m.customProgramCacheKey = () => `resin${edge}`;
+    m.customProgramCacheKey = () => 'resin';
     return m;
   };
   const resinTooth = resinFront(true, 0.25);

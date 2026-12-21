@@ -19,6 +19,7 @@ const fakeLook = () => {
     enamelMat: () => phys(),
     facetMat: () => std(),
     photoMat: () => phys(),
+    cabMat: () => phys(),
   } as unknown as Look;
 };
 
@@ -29,11 +30,11 @@ const manualIdle = () => {
 };
 
 describe('shader warm-up (MAG-246)', () => {
-  it('covers the instanced stones and beads, every finish, the opals, the masked cap, the charms and a photo', () => {
+  it('covers the instanced stones and beads, every finish, the opals, the masked cap, the charms, a cabochon and a photo', () => {
     const meshes = warmMeshes(fakeLook());
     expect(meshes.filter((m) => m instanceof THREE.InstancedMesh)).toHaveLength(2);
-    expect(meshes.filter((m) => m.material instanceof THREE.MeshPhysicalMaterial)).toHaveLength(5);
-    expect(meshes).toHaveLength(2 + 4 + 1 + 3 + 3);
+    expect(meshes.filter((m) => m.material instanceof THREE.MeshPhysicalMaterial)).toHaveLength(6);
+    expect(meshes).toHaveLength(2 + 4 + 1 + 3 + 4);
     expect(meshes.every((m) => m.frustumCulled === false)).toBe(true);
   });
 

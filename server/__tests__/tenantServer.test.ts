@@ -270,13 +270,21 @@ describe('shop link previews', () => {
     expect(page).not.toContain('"id":"x"');
   });
 
-  it('preloads the still of the set the builder opens on', () => {
-    expect(shopHead(html, { ...TENANT_ZERO }, 'https://o.test')).toContain('<link rel="preload" as="image" href="/assets/posters/set-yellow.webp" fetchpriority="high" />');
-    const silverOnly = { ...TENANT_ZERO, config: { ...TENANT_ZERO.config, catalog: { ...TENANT_ZERO.config.catalog, metals: ['silver' as const] } } };
+  it('preloads the still the builder opens on: the empty holder for the new builder, the default set for the old', () => {
+    const v1Zero = { ...TENANT_ZERO, config: { ...TENANT_ZERO.config, builderVersion: 'v1' as const } };
+    const v2Zero = { ...TENANT_ZERO, config: { ...TENANT_ZERO.config, builderVersion: 'v2' as const } };
+    expect(shopHead(html, v1Zero, 'https://o.test')).toContain('<link rel="preload" as="image" href="/assets/posters/set-yellow.webp" fetchpriority="high" />');
+    const v2Page = shopHead(html, v2Zero, 'https://o.test');
+    expect(v2Page).toContain('<link rel="preload" as="image" href="/assets/posters/holder.webp" fetchpriority="high" />');
+    expect(v2Page).not.toContain('/assets/posters/set-');
+    const silverOnly = { ...v1Zero, config: { ...v1Zero.config, catalog: { ...v1Zero.config.catalog, metals: ['silver' as const] } } };
     expect(shopHead(html, silverOnly, 'https://o.test')).toContain('href="/assets/posters/set-silver.webp"');
-    // A shop that opens on iced teeth has no still: the model loads as before.
-    const icedOnly = { ...TENANT_ZERO, config: { ...TENANT_ZERO.config, catalog: { ...TENANT_ZERO.config.catalog, types: ['iced' as const] } } };
+    // An old-builder shop that opens on iced teeth has no still: the model loads as before.
+    const icedOnly = { ...v1Zero, config: { ...v1Zero.config, catalog: { ...v1Zero.config.catalog, types: ['iced' as const] } } };
     expect(shopHead(html, icedOnly, 'https://o.test')).not.toContain('/assets/posters/');
+    // The page says which builder it opens, even where there is no still to preload (the loading frame reads it).
+    expect(shopHead(html, icedOnly, 'https://o.test')).toContain('<meta name="vvs-builder" content="v1" />');
+    expect(v2Page).toContain('<meta name="vvs-builder" content="v2" />');
   });
 
   it('keeps shop text inside the inline config from closing its script tag', () => {

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { identifyShopper, trackAnalyticsEvent } from '../../lib/analytics';
 import type { RootState } from '@react-three/fiber';
@@ -25,6 +25,9 @@ import { JawIcon, SparkIcon, TapIcon, ToothIcon, TurnIcon, UndoIcon } from './ic
 import { QuickQuestion, type Bubble } from './QuickQuestion';
 import { StartPanel } from './StartPanel';
 import { useGrab } from './useGrab';
+import { loadable } from '../../lib/loadable';
+import { HOLDER_POSTER } from '../../lib/poster';
+import { ViewerPoster } from '../ViewerPoster';
 import { canUndo, freshHistory, openPart, track, undo as undoStep, back as backStep, type History } from './history';
 import { nextTurn } from './views';
 import { nextQuestion, seemsStuck, QUIET_AFTER_CLOSE_MS, QUIET_AFTER_KEEP_MS, UNDO_MS, type QuestionId } from './guide';
@@ -71,7 +74,12 @@ import '@fontsource/geist/500.css';
 import '@fontsource/geist/600.css';
 import './creator.css';
 
-const CreatorStage = lazy(() => import('./CreatorStage'));
+// Not React.lazy in Suspense: once a fallback has shown, React holds the finished screen back for up to
+// 500 ms. The chunk starts downloading as soon as this one loads.
+const CreatorStage = loadable(() => import('./CreatorStage'));
+void CreatorStage.preload();
+/** No teeth picked: a stable empty list, so the 3D view isn't handed a new array on every render. */
+const NO_TEETH: number[] = [];
 
 type Mode = 'door' | 'build' | 'ai' | 'after';
 type Visited = Partial<Record<PartId, boolean>>;
@@ -249,7 +257,18 @@ export default function CreatorApp() {
   const selBtn = useRef<HTMLButtonElement | null>(null);
   const trayGrab = useGrab(tray, trayBig, setTrayBig, '.tgrab', '.thead');
 
-  const pk = livePicks(design, picks);
+  // A new visitor opens on the empty holder: its still shows until the model is drawn. A restored or
+  // linked design has no still (it would flash the wrong set).
+  const [stagePoster] = useState<string | null>(() => (start ? null : HOLDER_POSTER));
+  const blank = design.teeth.length === 0;
+  // The still is for a visitor who opened on the empty holder. Picking a preset before the model draws
+  // doesn't take it away: the teeth appear over it, and the Scene fades it once the model is drawn.
+  const [openedBlank] = useState(blank);
+  const onReady = useCallback((state: RootState) => {
+    three.current = state;
+  }, []);
+  const onStageError = useCallback((error: Error) => trackAnalyticsEvent('creator_3d_failed', { reason: error.message.slice(0, 200) }), []);
+  const pk = useMemo(() => livePicks(design, picks), [design, picks]);
   const building = mode === 'build';
   const showSel = building && design.teeth.length > 0 && part !== 'teeth';
 
@@ -609,6 +628,13 @@ export default function CreatorApp() {
     touch();
     if (mode === 'build' && part !== 'teeth') setPicks([]);
   };
+  // The 3D view gets these two as fixed functions that call the latest handler, so a render here doesn't re-render it.
+  const latestTap = useRef(onTap);
+  latestTap.current = onTap;
+  const latestMiss = useRef(onMissTap);
+  latestMiss.current = onMissTap;
+  const stageTap = useCallback((k: number) => latestTap.current(k), []);
+  const stageMiss = useCallback(() => latestMiss.current(), []);
 
   const pickGroup = (g: GroupId | 'all') => {
     touch();
@@ -1040,26 +1066,28 @@ export default function CreatorApp() {
       onKeyDownCapture={touch}
     >
       <section className="stage" ref={stage} aria-label="Grill creator">
-        <Suspense fallback={<div className="load">Setting the stage…</div>}>
           <CreatorStage
             customizations={customizations}
-            selectedTeeth={glowing ? pk : []}
+            selectedTeeth={glowing ? pk : NO_TEETH}
             isSelectionMode
             selectionLook={glowing ? 'glow' : 'none'}
-            toggleToothSelection={onTap}
+            toggleToothSelection={stageTap}
             inscriptions={inscriptions}
             photoImage={photo}
             view={view}
             frame={frame}
             jawOpen={jaw}
-            onMissTap={onMissTap}
+            onMissTap={stageMiss}
             onUserControl={touch}
-            onReady={(state) => {
-              three.current = state;
-            }}
-            onError={(error) => trackAnalyticsEvent('creator_3d_failed', { reason: error.message.slice(0, 200) })}
+            onReady={onReady}
+            onError={onStageError}
+            poster={openedBlank ? stagePoster : null}
+            fallback={openedBlank && stagePoster ? (
+              <div className="viewer-canvas">
+                <ViewerPoster src={stagePoster} frame={frame} placeholder />
+              </div>
+            ) : <div className="load">Setting the stage…</div>}
           />
-        </Suspense>
 
         <header className="bar gut">
           {own ? (

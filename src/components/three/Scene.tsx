@@ -1,11 +1,13 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { Canvas, useFrame, useThree, type RootState } from '@react-three/fiber';
-import { OrbitControls, PerformanceMonitor, PerspectiveCamera, Stats } from '@react-three/drei';
+import { OrbitControls, PerspectiveCamera, Stats } from '@react-three/drei';
 import * as THREE from 'three';
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib';
 import GrillzModel from './GrillzModel';
 import { GlowPass } from './GlowPass';
 import type { CloseUp, Frame, SceneProps, ViewRequest } from '../../lib/types';
+import { ViewerPoster } from '../ViewerPoster';
+import { BAND_FILL } from '../../lib/poster';
 import { CAMERA_FOV, fitDistance, frameTargetYOffset, FRONT_DEPTH, MODEL_CENTRE, MODEL_SIZE, VIEW_FRACTION } from '../../lib/framing';
 
 const reducedMotion = () => typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -23,11 +25,18 @@ const SWING_SECONDS = 7;
 const overlays = (breakpoint = 899) =>
   typeof window !== 'undefined' && window.matchMedia(`(max-width: ${breakpoint}px)`).matches ? { top: 0.12, bottom: 0.2 } : { top: 0.08, bottom: 0.08 };
 /** With a frame (the creator), the share of the free area the piece fills, as in the Grill Creator Lab. */
-const FRAME_FILL = 0.84;
+const FRAME_FILL = BAND_FILL;
 /** Front, left and right: how far round the side views turn (radians from the front). */
 const SIDE_TURN = 1.05;
 /** Waits for the opening still to fade before the camera moves in on the teeth, so the two never disagree on screen. */
 const POSTER_FADE_MS = 360;
+
+/** The pixel ratio cap: a phone's screen is dense but its GPU is not. Chosen once, so the canvas is never resized mid-use. */
+const pixelCap = () => (typeof window !== 'undefined' && (window.matchMedia('(pointer: coarse)').matches || window.innerWidth < 900) ? 1.5 : 1.75);
+
+// Scratch objects for the camera glide (it runs every frame).
+const _spherical = new THREE.Spherical();
+const _offset = new THREE.Vector3();
 
 const toothName = (index: number) => `${index < 16 ? 'top' : 'bottom'}_teeth${String((index % 16) + 1).padStart(3, '0')}`;
 
@@ -107,12 +116,24 @@ function Rig({
   const goal = useRef<Goal | null>(null);
 
   // Home: the whole piece filling the clear band between the controls, once the model is drawn and the still has gone.
-  const [settled, setSettled] = useState(false);
+  // With a frame (the creator) it opens already in the band: the still, if any, lies there too, so
+  // the model never has to move once drawn. Without one (the landing, the old builder) it opens at
+  // rest, framed as the still was, and glides to home once the still has gone.
+  const hasFrame = Boolean(frame);
+  const inPlace = useRef(hasFrame);
+  const [settled, setSettled] = useState(hasFrame);
   useEffect(() => {
-    if (!started) return;
+    if (!started || settled) return;
     const timer = window.setTimeout(() => setSettled(true), POSTER_FADE_MS);
     return () => window.clearTimeout(timer);
-  }, [started]);
+  }, [started, settled]);
+  // The frame arrived before the model was drawn: nothing is on screen yet, so open in the band too.
+  useEffect(() => {
+    if (hasFrame && !started && !settled) {
+      inPlace.current = true;
+      setSettled(true);
+    }
+  }, [hasFrame, started, settled]);
   const frameTop = frame?.top;
   const frameBottom = frame?.bottom;
   const frameLeft = frame?.left;
@@ -148,8 +169,8 @@ function Rig({
   }, [settled, rest, perspective, size.width, size.height, frameTop, frameBottom, frameLeft, frameRight, homeAnchor, homeGapPx, overlayBreakpoint]);
 
   // Sideways, the piece is centred in the free area by shifting the view, so it still turns about its middle.
-  const shift = useRef(0);
   const shiftGoal = frameLeft !== undefined && frameRight !== undefined ? size.width / 2 - (frameLeft + frameRight) / 2 : 0;
+  const shift = useRef(inPlace.current ? shiftGoal : 0);
 
   // The opening framing, on load and whenever the canvas changes size, before the model is drawn.
   useEffect(() => {
@@ -161,6 +182,21 @@ function Rig({
     controls.current?.update();
     invalidate();
   }, [camera, rest, invalidate, settled]);
+
+  // Opening in place: put the camera at home at once, so the first drawn frame is already in the band.
+  const snapped = useRef(false);
+  useEffect(() => {
+    if (!settled || !inPlace.current || snapped.current) return;
+    snapped.current = true;
+    shift.current = shiftGoal;
+    const direction = camera.position.clone().sub(controls.current?.target ?? MODEL_CENTRE).normalize();
+    if (!Number.isFinite(direction.x) || direction.lengthSq() === 0) direction.set(0, 0, 1);
+    camera.position.copy(home.target).addScaledVector(direction, home.distance);
+    controls.current?.target.copy(home.target);
+    controls.current?.update();
+    if (Math.abs(shift.current) >= 0.5) perspective.setViewOffset(size.width, size.height, Math.round(shift.current), 0, size.width, size.height);
+    invalidate();
+  }, [settled, home, shiftGoal, camera, perspective, size.width, size.height, invalidate]);
 
   // Glide to home when it changes (the set changed, the canvas resized), unless looking closer.
   const looking = useRef<'home' | 'focus' | 'closeUp'>('home');
@@ -260,12 +296,12 @@ function Rig({
       const g = goal.current;
       // Reduced motion: arrive at once.
       const ease = reducedMotion() ? 1 : 1 - Math.exp(-delta * 6);
-      const spherical = new THREE.Spherical().setFromVector3(camera.position.clone().sub(orbit.target));
+      const spherical = _spherical.setFromVector3(_offset.copy(camera.position).sub(orbit.target));
       orbit.target.lerp(g.target, ease);
       spherical.radius = THREE.MathUtils.lerp(spherical.radius, g.distance, ease);
       if (g.azimuth !== undefined) spherical.theta += turn(spherical.theta, g.azimuth) * ease;
       if (g.polar !== undefined) spherical.phi = THREE.MathUtils.lerp(spherical.phi, g.polar, ease);
-      camera.position.copy(orbit.target).add(new THREE.Vector3().setFromSpherical(spherical));
+      camera.position.copy(orbit.target).add(_offset.setFromSpherical(spherical));
       camera.lookAt(orbit.target);
       const arrived =
         orbit.target.distanceTo(g.target) < 0.002 &&
@@ -334,9 +370,13 @@ type Props = SceneProps & {
   overlayBreakpoint?: number;
   /** What the piece shows (the landing's showcase build): a change asks for a frame. */
   designKey?: string;
+  /** Work out tooth shapes ahead in idle time (the creator). */
+  presculpt?: boolean;
+  /** Compile the shaders a design will reach for ahead in idle time (not the landing). */
+  warm?: boolean;
 };
 
-function Scene({
+const Scene = memo(function Scene({
   customizations,
   selectedTeeth,
   isSelectionMode,
@@ -357,11 +397,14 @@ function Scene({
   homeGapPx,
   overlayBreakpoint,
   designKey,
+  presculpt,
+  warm,
 }: Props) {
   const [focus, setFocus] = useState<THREE.Vector3 | null>(null);
   const [drawn, setDrawn] = useState(false);
-  // Starts sharp; drops to 1x if a phone can't keep up, and back up if it recovers.
-  const [dpr, setDpr] = useState(1.75);
+  // Fixed for the life of the view. (A monitor that stepped it up and down reallocated the canvas
+  // mid-drag, and with the canvas drawing on demand its frame counts were meaningless.)
+  const [cap] = useState(pixelCap);
   // /configurator?fps shows a frame-rate meter, for checking real phones.
   const showFps = typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('fps');
 
@@ -374,7 +417,7 @@ function Scene({
     <div className="viewer-canvas">
       <Canvas
         frameloop="demand"
-        dpr={[1, dpr]}
+        dpr={[1, cap]}
         gl={{ antialias: true, alpha: true }}
         onCreated={onReady}
         onPointerMissed={(event) => {
@@ -385,7 +428,6 @@ function Scene({
         role="img"
         aria-label="Interactive 3D model of your grillz. Drag to rotate, tap a tooth to look closer."
       >
-        <PerformanceMonitor onDecline={() => setDpr(1)} onIncline={() => setDpr(1.75)} />
         {showFps && <Stats />}
         <PerspectiveCamera makeDefault position={[0, 0, 10]} fov={CAMERA_FOV} />
         <Rig focus={focus} started={drawn} closeUp={closeUp} view={view} onUserControl={onUserControl} frame={frame} swingSeconds={swingSeconds} homeAnchor={homeAnchor} homeGapPx={homeGapPx} overlayBreakpoint={overlayBreakpoint} designKey={designKey} />
@@ -402,12 +444,14 @@ function Scene({
           onFocusTooth={(point) => setFocus((current) => (current && current.distanceTo(point) < 0.3 ? null : point))}
           onDrawn={() => setDrawn(true)}
           jawOpen={jawOpen}
+          presculpt={presculpt}
+          warm={warm}
         />
       </Canvas>
       {/* The still the builder opens on; the live model, drawn in the same place, fades in over it. */}
-      {poster && <img className={drawn ? 'viewer-poster viewer-poster--done' : 'viewer-poster'} src={poster} alt="" decoding="sync" aria-hidden="true" />}
+      {poster && <ViewerPoster src={poster} frame={frame} done={drawn} />}
     </div>
   );
-}
+});
 
 export default Scene;

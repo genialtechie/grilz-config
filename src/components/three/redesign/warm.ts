@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { Look } from './look';
-import { beadGeo, gemGeo } from './sculpt';
+import { OPAL_INSET } from './dress';
+import { beadGeo, capGeo, gemGeo, maskTex, RIM, rimGeo, sharedPatch, stoneLayout, TUBE, warmFace, WIN, type Setting, type ToothDef } from './sculpt';
 
 // Shader warm-up (MAG-246). A material's shader is compiled the first time it
 // is drawn; on a mid-range Android (Samsung) that one compile is a visible
@@ -25,7 +26,7 @@ export type Idle = (step: () => void) => () => void;
 const warmed = new WeakSet<object>();
 
 /** The meshes whose shaders are worth having ready: stones and beads (instanced), each finish, each opal, the charms' enamel and stones, and a printed photo. */
-export function warmMeshes(look: Look): THREE.Mesh[] {
+export function warmMeshes(look: Look, extra: THREE.Mesh[] = []): THREE.Mesh[] {
   const flat = new THREE.PlaneGeometry(0.001, 0.001);
   const gold = look.matFor('yellow', '10k', 'solid');
   const mask = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
@@ -45,7 +46,11 @@ export function warmMeshes(look: Look): THREE.Mesh[] {
     // Charms: enamel and cabochons share a physical shader, facets a standard one; a photo has a map.
     new THREE.Mesh(flat, look.enamelMat(0xffffff)),
     new THREE.Mesh(flat, look.facetMat(0xffffff)),
+    // A cabochon has an emissive term, so it is not the enamel's program.
+    new THREE.Mesh(flat, look.cabMat(0xffffff)),
     new THREE.Mesh(flat, look.photoMat(picture)),
+    // The glow shell and the picked-tooth marks (GrillzModel's own materials).
+    ...extra,
   ];
   meshes.forEach((m) => {
     m.frustumCulled = false;
@@ -57,14 +62,16 @@ export function warmMeshes(look: Look): THREE.Mesh[] {
  * Compiles the warm meshes, one per idle step, once per renderer. Safe to call again; never throws
  * (a failed warm-up costs only the freeze it was meant to save). Resolves when all are done or cancelled.
  */
-export function warmLook(gl: Compiler, look: Look, idle: Idle): { done: Promise<void>; cancel: () => void } {
+export function warmLook(gl: Compiler, look: Look, idle: Idle, extra: THREE.Mesh[] = []): { done: Promise<void>; cancel: () => void } {
   if (warmed.has(gl)) return { done: Promise.resolve(), cancel: () => {} };
   warmed.add(gl);
-  const queue = warmMeshes(look);
+  const queue = warmMeshes(look, extra);
   const camera = new THREE.PerspectiveCamera();
   let stop = () => {};
   let cancelled = false;
+  let resolveDone = () => {};
   const done = new Promise<void>((resolve) => {
+    resolveDone = resolve;
     const step = () => {
       const mesh = queue.shift();
       if (!mesh || cancelled) return resolve();
@@ -91,6 +98,38 @@ export function warmLook(gl: Compiler, look: Look, idle: Idle): { done: Promise<
     cancel: () => {
       cancelled = true;
       stop();
+      resolveDone();
     },
   };
+}
+
+/** How many steps presculptSteps returns. */
+export const PRESCULPT_STEPS = 6;
+
+/**
+ * The pieces of one tooth's sculpting, as steps (a slice each), in the order a tap needs them. The
+ * height map and reach come first (a step of their own, so no slice runs long): every setting, opal, open face, letter and photo shares them, and
+ * they are most of the cost (about 100 ms for the first tooth, a few ms for the rest of a setting's
+ * layout once they are warm). Everything is memoised, so a tap that gets there first loses nothing,
+ * and doing a step twice is free. Fangs are not covered (a fang is its own shape).
+ */
+export function presculptSteps(def: ToothDef, rise: number, setting: Setting): Array<() => void> {
+  return [
+    () => warmFace(def, rise),
+    () => capGeo(def, rise),
+    () => {
+      stoneLayout(def, rise, setting, false);
+      rimGeo(def, rise, RIM, TUBE);
+    },
+    () => {
+      stoneLayout(def, rise, setting, true);
+      rimGeo(def, rise, WIN, 0.15);
+    },
+    () => {
+      sharedPatch(def, rise, OPAL_INSET, 0.1);
+      rimGeo(def, rise, OPAL_INSET, 0.16);
+      sharedPatch(def, rise, WIN, 0.1);
+    },
+    () => maskTex(def, rise),
+  ];
 }

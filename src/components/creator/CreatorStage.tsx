@@ -10,7 +10,7 @@ import type { SceneProps } from '../../lib/types';
 export default function CreatorStage({ onError, onReady, ...props }: SceneProps & { onReady?: (state: RootState) => void; onError?: (error: Error) => void }) {
   return (
     <ViewerBoundary onError={onError}>
-      <Scene {...props} onReady={onReady} />
+      <Scene {...props} onReady={onReady} presculpt />
     </ViewerBoundary>
   );
 }
