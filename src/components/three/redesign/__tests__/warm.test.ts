@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import type { Look } from '../look';
-import { warmLook, warmMeshes } from '../warm';
+import { runSteps, warmLook, warmMeshes } from '../warm';
 
 // A stand-in for the look: real materials, so the test checks which ones get warmed.
 const fakeLook = () => {
@@ -82,5 +82,43 @@ describe('shader warm-up (MAG-246)', () => {
     const r = warmLook(broken, fakeLook(), q2.idle);
     while (q2.steps.length) await q2.run();
     await expect(r.done).resolves.toBeUndefined();
+  });
+});
+
+describe('budgeted step runner', () => {
+  // An idle source that runs each slice when told to.
+  const manual = () => {
+    const slices: Array<() => void> = [];
+    return { idle: (step: () => void) => (slices.push(step), () => { const i = slices.indexOf(step); if (i >= 0) slices.splice(i, 1); }), slices };
+  };
+
+  it('runs steps back to back within the budget, then yields', () => {
+    const { idle, slices } = manual();
+    let clock = 0;
+    const ran: number[] = [];
+    const queue = [0, 1, 2, 3, 4].map((n) => () => { ran.push(n); clock += 3; });
+    runSteps(queue, idle, 8, () => clock);
+    slices.shift()!();
+    expect(ran).toEqual([0, 1, 2]); // 3, 6, 9 ms: stops once 8 ms is spent
+    slices.shift()!();
+    expect(ran).toEqual([0, 1, 2, 3, 4]);
+    expect(slices).toHaveLength(0);
+  });
+
+  it('always runs at least one step, skips a throwing one, and can be cancelled', () => {
+    const { idle, slices } = manual();
+    let clock = 0;
+    const ran: number[] = [];
+    const queue = [() => { clock += 50; ran.push(0); }, () => { throw new Error('x'); }, () => ran.push(2), () => ran.push(3)];
+    const cancel = runSteps(queue, idle, 8, () => clock);
+    slices.shift()!();
+    expect(ran).toEqual([0]);
+    slices.shift()!();
+    expect(ran).toEqual([0, 2, 3]);
+    const again = [() => ran.push(9)];
+    const stop = runSteps(again, idle, 8, () => clock);
+    stop();
+    expect(slices).toHaveLength(0);
+    cancel();
   });
 });

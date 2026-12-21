@@ -3,7 +3,7 @@ import { useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
 import * as THREE from 'three';
 import { loadInscriptionFont, INSCRIPTION_DECAL } from './inscriptions';
 import { loadPhoto, PHOTO_DECAL, photoRuns } from './photoDecals';
-import { PRESCULPT_STEPS, presculptSteps, warmLook, type Idle } from './redesign/warm';
+import { PRESCULPT_STEPS, presculptSteps, runSteps, warmLook, type Idle } from './redesign/warm';
 import { capShape, dressTooth, toothLook, type ToothLook } from './redesign/dress';
 import { Glints } from './redesign/glints';
 import { lookFor } from './redesign/look';
@@ -46,14 +46,20 @@ const findTooth = (object: THREE.Object3D): number | null => {
 /** The prototype numbers each row the other way round; glints pick their stones by its numbering, so they fall as there. */
 const prototypeOrder = (index: number) => (index < 16 ? 0 : 16) + 15 - (index % 16);
 
-/** One step when the browser is idle (a timer where it has no idle callback, as Safari). */
+/** One slice when the browser is idle; where it has no idle callback (Safari), just after the next frame, so work never lands mid-frame. */
 const idleStep: Idle = (step) => {
   if (window.requestIdleCallback) {
     const h = window.requestIdleCallback(step, { timeout: 1500 });
     return () => window.cancelIdleCallback(h);
   }
-  const h = window.setTimeout(step, 200);
-  return () => window.clearTimeout(h);
+  let timer = 0;
+  const frame = window.requestAnimationFrame(() => {
+    timer = window.setTimeout(step, 0);
+  });
+  return () => {
+    window.cancelAnimationFrame(frame);
+    window.clearTimeout(timer);
+  };
 };
 
 /** How long after a touch the background work still waits, and how often it looks again, ms. */
@@ -285,25 +291,7 @@ function GrillzModel({
         });
       }
     });
-    let stop = () => {};
-    let cancelled = false;
-    const next = () => {
-      const job = queue.shift();
-      if (!job || cancelled) return;
-      stop = quietIdle(() => {
-        try {
-          job();
-        } catch {
-          // Ignored: the tap then does this work itself, as before.
-        }
-        next();
-      });
-    };
-    next();
-    presculpt.current = () => {
-      cancelled = true;
-      stop();
-    };
+    presculpt.current = runSteps(queue, quietIdle);
   };
   useEffect(() => () => presculpt.current?.(), []);
 

@@ -285,6 +285,10 @@ describe('shop link previews', () => {
     // The page says which builder it opens, even where there is no still to preload (the loading frame reads it).
     expect(shopHead(html, icedOnly, 'https://o.test')).toContain('<meta name="vvs-builder" content="v1" />');
     expect(v2Page).toContain('<meta name="vvs-builder" content="v2" />');
+    // The new builder's holder is in the page's HTML, inside the root; the old builder's is not.
+    expect(v2Page).toMatch(/<div id="root"><main[^>]*><img src="\/assets\/posters\/holder\.webp" alt="" aria-hidden="true" fetchpriority="high"/);
+    expect(shopHead(html, v1Zero, 'https://o.test')).toContain('<div id="root"></div>');
+    expect(shopHead(html, v1Zero, 'https://o.test')).not.toContain('<img');
   });
 
   it('keeps shop text inside the inline config from closing its script tag', () => {

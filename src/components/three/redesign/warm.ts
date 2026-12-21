@@ -25,6 +25,37 @@ export type Idle = (step: () => void) => () => void;
 
 const warmed = new WeakSet<object>();
 
+/** How long one idle slice of synchronous steps may run, ms. */
+export const SLICE_BUDGET_MS = 8;
+
+/**
+ * Runs steps from the queue, one idle slice at a time; a slice runs steps back to back until the budget is
+ * spent (always at least one), so a slow idle source (a timer) doesn't stretch many small steps over minutes.
+ * A throwing step is skipped. Returns a canceller; the queue is consumed as it goes.
+ */
+export function runSteps(queue: Array<() => void>, idle: Idle, budgetMs = SLICE_BUDGET_MS, now: () => number = () => performance.now()): () => void {
+  let stop = () => {};
+  let cancelled = false;
+  const slice = () => {
+    const start = now();
+    do {
+      const job = queue.shift();
+      if (!job || cancelled) return;
+      try {
+        job();
+      } catch {
+        // Ignored: whoever needed this work then does it themselves.
+      }
+    } while (queue.length > 0 && !cancelled && now() - start < budgetMs);
+    if (queue.length > 0 && !cancelled) stop = idle(slice);
+  };
+  stop = idle(slice);
+  return () => {
+    cancelled = true;
+    stop();
+  };
+}
+
 /** The meshes whose shaders are worth having ready: stones and beads (instanced), each finish, each opal, the charms' enamel and stones, and a printed photo. */
 export function warmMeshes(look: Look, extra: THREE.Mesh[] = []): THREE.Mesh[] {
   const flat = new THREE.PlaneGeometry(0.001, 0.001);

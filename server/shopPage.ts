@@ -16,6 +16,16 @@ const inlineJson = (value: unknown) =>
 
 const setTag = (html: string, pattern: RegExp, tag: string) => (pattern.test(html) ? html.replace(pattern, tag) : html.replace('</head>', `    ${tag}\n  </head>`));
 
+// The new builder's loading frame as HTML, so the holder is on screen with the page and not after the app's
+// code: the same markup and placement as CreatorShell (which React then replaces in place, nothing moves).
+// Constant text only: nothing from the shop goes in.
+const SHELL_STYLE =
+  "position:relative;overflow:hidden;min-height:100svh;display:grid;place-items:center;background-color:#f8f7f4;background-image:radial-gradient(rgba(0,0,0,.03) 1px,transparent 1px);background-size:4px 4px";
+const HOLDER_STYLE =
+  'position:absolute;left:50%;transform:translateX(-50%);top:60px;width:min(102.4vw,1100px);height:min(52svh,560px);object-fit:contain;user-select:none;pointer-events:none';
+const holderShell = (src: string) =>
+  `<div id="root"><main aria-busy="true" aria-label="Loading the builder" style="${SHELL_STYLE}"><img src="${src}" alt="" aria-hidden="true" fetchpriority="high" decoding="async" style="${HOLDER_STYLE}" /></main></div>`;
+
 export function shopHead(html: string, tenant: PublishedTenant, origin: string, pageUrl?: string): string {
   const name = tenant.config.brand.name;
   const title = `Design your custom grillz · ${name}`;
@@ -46,6 +56,7 @@ export function shopHead(html: string, tenant: PublishedTenant, origin: string, 
   // Which builder the page will open (the loading frame reads it before any code runs: CreatorShell).
   out = out.replace('</head>', `    <meta name="vvs-builder" content="${builder}" />\n  </head>`);
   const poster = builder === 'v2' ? HOLDER_POSTER : posterFor(defaultTooth(tenant.config.catalog), defaultSet(tenant.config.catalog, tenant.config.pricing));
+  if (builder === 'v2') out = out.replace('<div id="root"></div>', () => holderShell(HOLDER_POSTER));
   if (poster) out = out.replace('</head>', `    <link rel="preload" as="image" href="${poster}" fetchpriority="high" />\n  </head>`);
   // The shop's public config, so the builder starts without waiting on /api/tenant.
   // This page is cached for minutes; the app still asks /api/tenant and takes its answer if it differs.
