@@ -21,7 +21,7 @@ import {
   STONES,
   STYLES,
   TOOTH_EXTRAS,
-  SHAPES,
+  rivalsOf,
   gemOf,
   gemWords,
   GEMS,
@@ -305,9 +305,8 @@ export function chosen(t: ToothDesign, c: Choice): ToothDesign {
     // Plain teeth only: on an iced tooth the choice does nothing (the picker hides extras there too).
     if (x.type !== 'iced') {
       const on = (x.extras ?? []).includes(c.k);
-      // One heart, star or cross a tooth: picking another swaps it.
-      const isShape = (id: ExtraId) => (SHAPES as readonly ExtraId[]).includes(id);
-      if (!on && isShape(c.k)) x.extras = (x.extras ?? []).filter((id) => !isShape(id));
+      // One heart, star or cross a tooth, and one pattern: picking another swaps it.
+      if (!on) x.extras = (x.extras ?? []).filter((id) => !rivalsOf(c.k).includes(id));
       x.extras = sortExtras(on ? (x.extras ?? []).filter((id) => id !== c.k) : [...(x.extras ?? []), c.k]);
       if (!x.extras.length) delete x.extras;
     }

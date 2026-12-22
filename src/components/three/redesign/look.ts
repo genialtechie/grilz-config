@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { FaceCut } from './faceCuts';
 import { PVD_COLORS, type GemId, type KaratId, type MetalId, type OpalId, type PvdColorId } from '../../../lib/renderSpec';
 
 // Light and materials (a port of docs/redesign/prototype/src/20-three.js, the
@@ -327,8 +328,8 @@ function makeLook(renderer: THREE.WebGLRenderer) {
    * sRGB, so `new THREE.Color` converts it to the working space (unlike the
    * prototype's linear metal colours above). Free, so no price rides on it.
    */
-  const matFor = (metal: MetalId, karat: KaratId, finish: Finish, mask: THREE.Texture | null = null, pvd: PvdColorId | null = null) => {
-    const key = `${metal}${karat}${finish}${mask ? mask.uuid : ''}${pvd ?? ''}`;
+  const matFor = (metal: MetalId, karat: KaratId, finish: Finish, mask: THREE.Texture | null = null, pvd: PvdColorId | null = null, faceCut: FaceCut | null = null) => {
+    const key = `${metal}${karat}${finish}${mask ? mask.uuid : ''}${pvd ?? ''}${faceCut?.key ?? ''}`;
     const known = mats.get(key);
     if (known) return known;
     const m = new THREE.MeshStandardMaterial({
@@ -344,13 +345,16 @@ function makeLook(renderer: THREE.WebGLRenderer) {
       m.alphaTest = 0.5;
     }
     const glsl = FINISH_GLSL[finish];
-    if (glsl) {
+    if (glsl || faceCut) {
       m.onBeforeCompile = (sh) => {
         sh.vertexShader = sh.vertexShader.replace(OBJ_V[0], OBJ_V[1]).replace(OBJ_V2[0], OBJ_V2[1]);
-        sh.fragmentShader = sh.fragmentShader.replace(OBJ_F[0], OBJ_F[1]).replace(glsl[0], glsl[1]);
+        sh.fragmentShader = sh.fragmentShader.replace(OBJ_F[0], OBJ_F[1]);
+        // The finish first, then the pattern: a pattern sits under a finish's grain, as on real pieces sold as both.
+        if (glsl) sh.fragmentShader = sh.fragmentShader.replace(glsl[0], glsl[1]);
+        faceCut?.apply(sh);
         if (finish === 'engr') sh.fragmentShader = sh.fragmentShader.replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.6, vvsLine);');
       };
-      m.customProgramCacheKey = () => `fin-${finish}`;
+      m.customProgramCacheKey = () => `fin-${finish}-${faceCut?.id ?? ''}`;
     }
     mats.set(key, m);
     return m;

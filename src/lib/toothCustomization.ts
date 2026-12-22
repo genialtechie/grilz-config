@@ -1,4 +1,4 @@
-import { FANG_TEETH, METALS, gemOf, icedBorder, isGold, opalOf, shapeOf, type SetOptions, type ToothDesign } from './renderSpec';
+import { FANG_TEETH, METALS, faceCutOf, gemOf, icedBorder, isGold, opalOf, shapeOf, type SetOptions, type ToothDesign } from './renderSpec';
 import type { ToothCustomization } from './types';
 
 /** What the 3D model draws for one tooth of the set (the builder and the /lab page share this). */
@@ -17,6 +17,7 @@ export function toothCustomization(design: ToothDesign, set: Pick<SetOptions, 'f
     pvd: design.type === 'plain' ? design.pvd : undefined,
     gem: gemOf(design) ?? undefined,
     shape: shapeOf(design) ?? undefined,
+    faceCut: faceCutOf(design) ?? undefined,
     photo: design.type === 'photo',
     fang: set.fangs && FANG_TEETH.includes(index),
     cut: set.cut,

@@ -16,6 +16,7 @@ import {
   INSCRIPTION_PER_TOOTH,
   label,
   METALS,
+  onePerTooth,
   OPALS,
   parseRenderSpec,
   STONES,
@@ -234,7 +235,7 @@ export function planInstructions(catalog: Catalog, shopName: string): string {
       ? '- charms: only when they ask for charms, symbols on the teeth or a one-of-one piece. One charm a tooth, on the tooth named (left and right are the wearer\'s own). Null keeps the current charms; an empty list takes them off. Never a brand logo, team badge, character or anything copied: pick the closest plain charm and say so in differences.'
       : '',
     shop.extras.length
-      ? '- extras: named decorations cut into plain teeth only — never on iced teeth (the face is covered in stones). Null keeps the current decorations; an empty list takes them off. They are not charms: charms are separate one-of-one pieces built onto a tooth.'
+      ? '- extras: named decorations cut into plain teeth only — never on iced teeth (the face is covered in stones). Null keeps the current decorations; an empty list takes them off. One heart, star or cross a tooth, and one of princess, pineapple or nugget. They are not charms: charms are separate one-of-one pieces built onto a tooth.'
       : '',
     shop.grades.length
       ? '- grade: the diamond grade on iced teeth, only the tiers for the tooth\'s stone (Grown VVS with lab diamonds, the Natural tiers with natural diamonds; moissanite takes none). Asking for a grade means iced teeth. Null keeps the current grade.'
@@ -428,7 +429,7 @@ export function planToSpec(raw: unknown, current: RenderSpec | null, config: Ten
   // Named decorations, as asked (fitTooth keeps only the ones the shop sells,
   // and only on plain teeth). Null keeps the current ones; [] takes them off.
   const askedExtras = Array.isArray(plan.extras) ? plan.extras.filter((id): id is ExtraId => has(catalog.extras ?? [], id)) : null;
-  if (askedExtras !== null) patch.extras = askedExtras;
+  if (askedExtras !== null) patch.extras = onePerTooth(askedExtras);
   // Choosing a plain-metal finish on an iced set means plain metal.
   if (patch.style && !['solid', 'open-face'].includes(patch.style) && !patch.type) patch.type = 'plain';
   // Asking for a diamond grade means iced teeth (fitTooth drops it again
