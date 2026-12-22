@@ -46,6 +46,19 @@ const firebase = () =>
 
 let pending: { phone: string; confirmation: import('firebase/auth').ConfirmationResult } | null = null;
 let verifier: import('firebase/auth').RecaptchaVerifier | null = null;
+let holder: HTMLElement | null = null;
+
+/** The check is done, or failed: take it and its badge off the page (the badge sat on the main button). The next code makes a new one. */
+const dropVerifier = () => {
+  try {
+    verifier?.clear();
+  } catch {
+    // already gone
+  }
+  verifier = null;
+  holder?.remove();
+  holder = null;
+};
 
 /** Firebase's error codes, in the shopper's words. */
 const say = (error: unknown, fallback: string) => {
@@ -89,17 +102,17 @@ export async function startPhoneCode(phone: string): Promise<PhoneStart> {
     const { auth, sdk } = await firebase();
     if (!verifier) {
       // Invisible reCAPTCHA needs an element on the page; it never shows unless Google asks for a challenge.
-      const holder = document.createElement('div');
+      holder = document.createElement('div');
       holder.style.cssText = 'position:fixed;bottom:0;left:0;z-index:2147483647';
       document.body.appendChild(holder);
       verifier = new sdk.RecaptchaVerifier(auth, holder, { size: 'invisible' });
     }
     pending = { phone: number, confirmation: await sdk.signInWithPhoneNumber(auth, number, verifier) };
+    dropVerifier();
     return { ok: true };
   } catch (error) {
     // A used-up reCAPTCHA can't be run again: start fresh next time.
-    verifier?.clear();
-    verifier = null;
+    dropVerifier();
     return { ok: false, error: say(error, "We couldn't send the code. Try again."), code: (error as { code?: string })?.code };
   }
 }
