@@ -355,7 +355,7 @@ function margin(def: ToothDef, th: number, rise: number) {
 
 // The lip-side face seen from straight in front, as a fine height map: how far forward the surface is at each point, and which way it faces there.
 const CELL = 1 / 16;
-type Face = { x0: number; y0: number; nx: number; ny: number; Z: Float32Array; A: Float32Array; B: Float32Array; C: Float32Array; cov: Uint8Array };
+export type Face = { x0: number; y0: number; nx: number; ny: number; Z: Float32Array; A: Float32Array; B: Float32Array; C: Float32Array; cov: Uint8Array };
 
 function face(def: ToothDef): Face {
   return memo(`f${skey(def)}`, () => {
@@ -507,6 +507,11 @@ function spread(mask: Uint8Array, nx: number, ny: number) {
   return f;
 }
 
+/** Builds (and memoises) a tooth's face and reach: the biggest single piece of its sculpting, done ahead in idle time (warm.ts). */
+export function warmFace(def: ToothDef, rise: number) {
+  reach(def, rise);
+}
+
 /** The part of the face a cap covers, as distance in from its edge. */
 function reach(def: ToothDef, rise: number) {
   return memo(`g${skey(def)}|${def[2]}|${rise}`, () => {
@@ -524,25 +529,28 @@ function reach(def: ToothDef, rise: number) {
 }
 
 /** The point on a cap's lip-side face above (x, y), and which way it faces. */
-export function facePoint(def: ToothDef, x: number, y: number, P: THREE.Vector3, N: THREE.Vector3) {
-  const f = face(def);
+export function facePoint(def: ToothDef, x: number, y: number, P: THREE.Vector3, N: THREE.Vector3, f: Face = face(def)) {
   N.set(samp(f.A, f, x, y), samp(f.B, f, x, y), samp(f.C, f, x, y)).normalize();
   P.set(x, y + N.y * CAP_OFF, samp(f.Z, f, x, y) + N.z * CAP_OFF);
 }
 /** How far (x, y) is in from the cap's edge; 0 off the face. */
-const inFrom = (def: ToothDef, x: number, y: number, rise: number) => samp(reach(def, rise), face(def), x, y) * CELL;
-const onFace = (def: ToothDef, x: number, y: number, inset: number, rise: number) => inFrom(def, x, y, rise) >= inset;
+// The map and the reach are fetched once per call by the layouts below (each lookup builds a memo key
+// string, and a layout asks thousands of times), then read through these.
+const inFrom = (R: ArrayLike<number>, f: Face, x: number, y: number) => samp(R, f, x, y) * CELL;
+const onFace = (R: ArrayLike<number>, f: Face, x: number, y: number, inset: number) => inFrom(R, f, x, y) >= inset;
 
 /** The face's outline, `inset` in from its edge, as points round its centre. */
 export function outline(def: ToothDef, rise: number, inset: number, n: number): [number, number][] {
   return memo(`ol${dkey(def, rise)}${inset}|${n}`, () => {
     const pts: [number, number][] = [];
     const yc = def[2] * 0.45;
+    const f = face(def);
+    const R = reach(def, rise);
     for (let k = 0; k < n; k++) {
       const a = (k / n) * Math.PI * 2;
       const ca = Math.cos(a);
       const sa = Math.sin(a);
-      const rho = solve((r) => (onFace(def, r * ca, yc + r * sa, inset, rise) ? -1 : 1), 0, 14);
+      const rho = solve((r) => (onFace(R, f, r * ca, yc + r * sa, inset) ? -1 : 1), 0, 14);
       pts.push([rho * ca, yc + rho * sa]);
     }
     return pts;
@@ -702,9 +710,10 @@ export function patchGeo(def: ToothDef, rise: number, inset: number, lift: numbe
   const yc = def[2] * 0.45;
   const w = def[1];
   const h = def[2];
+  const f = face(def);
   let r: number, k: number;
   const put = (x: number, y: number) => {
-    facePoint(def, x, y, P, N);
+    facePoint(def, x, y, P, N, f);
     P.addScaledVector(N, lift);
     pos.push(P.x * MM, P.y * MM, P.z * MM);
     uv.push(u0 + (x / w + 0.5) * (u1 - u0), v0 + (y / h) * (v1 - v0));
@@ -733,8 +742,9 @@ export function rimGeo(def: ToothDef, rise: number, inset: number, tube: number)
   return memo(`r${dkey(def, rise)}${inset}|${tube}`, () => {
     const P = new THREE.Vector3();
     const N = new THREE.Vector3();
+    const f = face(def);
     const pts = outline(def, rise, inset, 96).map((p) => {
-      facePoint(def, p[0], p[1], P, N);
+      facePoint(def, p[0], p[1], P, N, f);
       return P.clone().addScaledVector(N, 0.05).multiplyScalar(MM);
     });
     return new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, true), 160, tube * MM, 6, true);
@@ -753,11 +763,13 @@ export function maskTex(def: ToothDef, rise: number) {
     const data = new Uint8Array(W * H * 4);
     const w = def[1];
     const h = def[2];
+    const f = face(def);
+    const R = reach(def, rise);
     for (let r = 0; r < H; r++) {
       for (let i = 0; i < W; i++) {
         const u = (i + 0.5) / W;
         const v = (r + 0.5) / H;
-        const keep = Math.round(255 * Math.min(1, Math.max(0, 0.5 + (WIN - inFrom(def, (u - 0.5) * w, v * (h + 2) - 1, rise)) / 0.2)));
+        const keep = Math.round(255 * Math.min(1, Math.max(0, 0.5 + (WIN - inFrom(R, f, (u - 0.5) * w, v * (h + 2) - 1)) / 0.2)));
         const k = (r * W + i) * 4;
         data[k] = data[k + 1] = data[k + 2] = keep;
         data[k + 3] = 255;
@@ -826,6 +838,8 @@ export function stoneLayout(def: ToothDef, rise: number, setting: Setting, open:
     const q2 = new THREE.Quaternion();
     const sc = new THREE.Vector3();
     const h = def[2];
+    const f = face(def);
+    const R = reach(def, rise);
     let seed = 7 + def[1] * 31 + h * 17;
     let x: number, y: number, k: number, row: number;
     const rnd = () => {
@@ -833,7 +847,7 @@ export function stoneLayout(def: ToothDef, rise: number, setting: Setting, open:
       return seed / 2147483647;
     };
     const place = (px: number, py: number, rad: number) => {
-      facePoint(def, px, py, P, N);
+      facePoint(def, px, py, P, N, f);
       if (N.z < 0.28) return false;
       P.addScaledVector(N, 0.02);
       q.setFromUnitVectors(UPY, N);
@@ -845,7 +859,7 @@ export function stoneLayout(def: ToothDef, rise: number, setting: Setting, open:
       return true;
     };
     const bead = (px: number, py: number, rad: number) => {
-      facePoint(def, px, py, P, N);
+      facePoint(def, px, py, P, N, f);
       P.addScaledVector(N, 0.06);
       sc.setScalar(rad * MM);
       beads.push(m4.compose(P.clone().multiplyScalar(MM), q.identity(), sc).clone());
@@ -873,8 +887,8 @@ export function stoneLayout(def: ToothDef, rise: number, setting: Setting, open:
       for (y = -0.3 + ins, row = 0; y <= h; y += pp, row++) {
         for (k = -K; k <= K; k++) {
           x = k * pp;
-          if (onFace(def, x, y, ins, rise)) place(x, y, pr);
-          if (onFace(def, x + pp / 2, y + pp / 2, ins + 0.1, rise)) bead(x + pp / 2, y + pp / 2, 0.15);
+          if (onFace(R, f, x, y, ins)) place(x, y, pr);
+          if (onFace(R, f, x + pp / 2, y + pp / 2, ins + 0.1)) bead(x + pp / 2, y + pp / 2, 0.15);
         }
       }
     } else if (setting === 'mosaic') {
@@ -889,14 +903,14 @@ export function stoneLayout(def: ToothDef, rise: number, setting: Setting, open:
         for (k = -3; k <= 3; k++) {
           x = (k + (row % 2 ? 0.5 : 0)) * bp + (rnd() - 0.5) * 0.5;
           const yy = y + (rnd() - 0.5) * 0.5;
-          if (onFace(def, x, yy, RIM + TUBE + BR + 0.05, rise) && place(x, yy, BR)) big.push([x, yy]);
+          if (onFace(R, f, x, yy, RIM + TUBE + BR + 0.05) && place(x, yy, BR)) big.push([x, yy]);
         }
       }
       for (y = -0.3 + RIM + TUBE + SR, row = 0; y <= h; y += sp * 0.866, row++) {
         for (k = -K2; k <= K2; k++) {
           const xx = (k + (row % 2 ? 0.5 : 0)) * sp;
           const yy = y;
-          if (!onFace(def, xx, yy, RIM + TUBE + SR + 0.04, rise)) continue;
+          if (!onFace(R, f, xx, yy, RIM + TUBE + SR + 0.04)) continue;
           if (big.some((g) => Math.hypot(g[0] - xx, g[1] - yy) < BR + SR + 0.03)) continue;
           place(xx, yy, SR);
         }
@@ -910,7 +924,7 @@ export function stoneLayout(def: ToothDef, rise: number, setting: Setting, open:
       for (y = -0.3 + inset, row = 0; y <= h; y += pitch * 0.866, row++) {
         for (k = -K3; k <= K3; k++) {
           x = (k + (row % 2 ? 0.5 : 0)) * pitch;
-          if (onFace(def, x, y, inset, rise)) place(x, y, rad);
+          if (onFace(R, f, x, y, inset)) place(x, y, rad);
         }
       }
     }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
-import { captureSide, fitDistance, frameTargetYOffset, MODEL_SIZE, withCaptureFraming } from '../framing';
+import { captureSide, fitDistance, frameTargetYOffset, MODEL_SIZE, VIEW_FRACTION, withCaptureFraming } from '../framing';
 
 describe('framing', () => {
   const camera = () => new THREE.PerspectiveCamera(44, 1, 0.1, 100);
@@ -64,6 +64,17 @@ describe('the opening poster', () => {
   it('has the model\'s own shape, so it lines up with the live view on any screen', async () => {
     const { POSTER_ASPECT } = await import('../poster');
     expect(POSTER_ASPECT).toBeCloseTo(MODEL_SIZE.width / MODEL_SIZE.height, 6);
+  });
+
+  it('is shown where the live piece will stand: same fill as the viewer, and the shell names the same file', async () => {
+    const { POSTER_FILL, BAND_FILL, HOLDER_POSTER, posterRect } = await import('../poster');
+    expect(POSTER_FILL).toBe(VIEW_FRACTION);
+    const rect = posterRect({ top: 10, bottom: 110, left: 0, right: 300 });
+    expect(rect.left + rect.width / 2).toBeCloseTo(150, 6);
+    expect(rect.top + rect.height / 2).toBeCloseTo(60, 6);
+    expect(rect.height).toBeCloseTo((100 * BAND_FILL) / POSTER_FILL, 6);
+    const { readFileSync } = await import('node:fs');
+    expect(readFileSync('src/components/creator/CreatorShell.tsx', 'utf8')).toContain(HOLDER_POSTER);
   });
 
   it('exists only for the design the stills were taken of', async () => {

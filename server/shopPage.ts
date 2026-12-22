@@ -1,4 +1,5 @@
-import { posterFor } from '../src/lib/poster.js';
+import { HOLDER_POSTER, posterFor } from '../src/lib/poster.js';
+import { builderVersionOf } from '../src/lib/tenant/builderVersion.js';
 import { defaultSet, defaultTooth } from '../src/lib/tenant/catalog.js';
 import { publicTenant, type PublishedTenant } from './tenants.js';
 
@@ -14,6 +15,16 @@ const inlineJson = (value: unknown) =>
   JSON.stringify(value).replace(/[<>&\u2028\u2029]/g, (character) => `\\u${character.charCodeAt(0).toString(16).padStart(4, '0')}`);
 
 const setTag = (html: string, pattern: RegExp, tag: string) => (pattern.test(html) ? html.replace(pattern, tag) : html.replace('</head>', `    ${tag}\n  </head>`));
+
+// The new builder's loading frame as HTML, so the holder is on screen with the page and not after the app's
+// code: the same markup and placement as CreatorShell (which React then replaces in place, nothing moves).
+// Constant text only: nothing from the shop goes in.
+const SHELL_STYLE =
+  "position:relative;overflow:hidden;min-height:100svh;display:grid;place-items:center;background-color:#f8f7f4;background-image:radial-gradient(rgba(0,0,0,.03) 1px,transparent 1px);background-size:4px 4px";
+const HOLDER_STYLE =
+  'position:absolute;left:50%;transform:translateX(-50%);top:60px;width:min(102.4vw,1100px);height:min(52svh,560px);object-fit:contain;user-select:none;pointer-events:none';
+const holderShell = (src: string) =>
+  `<div id="root"><main aria-busy="true" aria-label="Loading the builder" style="${SHELL_STYLE}"><img src="${src}" alt="" aria-hidden="true" fetchpriority="high" decoding="async" style="${HOLDER_STYLE}" /></main></div>`;
 
 export function shopHead(html: string, tenant: PublishedTenant, origin: string, pageUrl?: string): string {
   const name = tenant.config.brand.name;
@@ -38,9 +49,14 @@ export function shopHead(html: string, tenant: PublishedTenant, origin: string, 
   out = setTag(out, /<link\s+rel="canonical"[^>]*>/, `<link rel="canonical" href="${escape(url)}" />`);
   // The logo is the largest thing in the header; fetch it alongside the JS instead of after it.
   if (logo) out = out.replace('</head>', `    <link rel="preload" as="image" href="${escape(image)}" fetchpriority="high" />\n  </head>`);
-  // The still of the set the builder opens on (src/lib/poster.ts): on screen before the 3D model is.
-  // The app's loading frame reads this tag to show it straight away (BuilderShell).
-  const poster = posterFor(defaultTooth(tenant.config.catalog), defaultSet(tenant.config.catalog, tenant.config.pricing));
+  // The still the builder opens on (src/lib/poster.ts): on screen before the 3D model is. The new builder
+  // opens on the empty holder; the old one on a still of the shop's default set, which the app's loading
+  // frame reads from this tag to show straight away (BuilderShell).
+  const builder = builderVersionOf(tenant.config);
+  // Which builder the page will open (the loading frame reads it before any code runs: CreatorShell).
+  out = out.replace('</head>', `    <meta name="vvs-builder" content="${builder}" />\n  </head>`);
+  const poster = builder === 'v2' ? HOLDER_POSTER : posterFor(defaultTooth(tenant.config.catalog), defaultSet(tenant.config.catalog, tenant.config.pricing));
+  if (builder === 'v2') out = out.replace('<div id="root"></div>', () => holderShell(HOLDER_POSTER));
   if (poster) out = out.replace('</head>', `    <link rel="preload" as="image" href="${poster}" fetchpriority="high" />\n  </head>`);
   // The shop's public config, so the builder starts without waiting on /api/tenant.
   // This page is cached for minutes; the app still asks /api/tenant and takes its answer if it differs.

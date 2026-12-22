@@ -27,3 +27,46 @@ export function posterFor(tooth: ToothDesign, set: Pick<SetOptions, 'fangs' | 'c
   if (tooth.type !== 'plain' || tooth.style !== 'solid' || set.fangs || set.cut !== 'deep') return null;
   return `/assets/posters/set-${tooth.metal}.webp`;
 }
+
+/**
+ * The creator's opening still: the empty clear holder, which is what a new visitor's piece is before
+ * any tooth is picked, at the model's own aspect (POSTER_ASPECT) on a transparent ground.
+ */
+export const HOLDER_POSTER = '/assets/posters/holder.webp';
+
+/** How much of its own box along the limiting axis the piece fills in a still (framing.ts's VIEW_FRACTION; a test keeps them equal). */
+export const POSTER_FILL = 0.82;
+/** The share of the free band the live piece fills in the creator (Scene's framing). */
+export const BAND_FILL = 0.84;
+
+/** A band of the canvas the piece is framed in, in canvas px (types.ts Frame, kept free of imports here). */
+type Band = { top: number; bottom: number; left: number; right: number };
+
+/**
+ * Where a still lies so that it sits exactly under the live model once that is framed in `band`:
+ * centred in the band, scaled so the piece in it fills the share the live piece will (the box is
+ * the band, `object-fit: contain` inside it keeps the aspect).
+ */
+export function posterRect(band: Band) {
+  const k = BAND_FILL / POSTER_FILL;
+  const width = (band.right - band.left) * k;
+  const height = (band.bottom - band.top) * k;
+  return { left: (band.left + band.right) / 2 - width / 2, top: (band.top + band.bottom) / 2 - height / 2, width, height };
+}
+
+/**
+ * Where the holder lies before the creator knows its band (the loading shell, then the creator's fallback
+ * until its layout is measured). An approximation of the door-mode band on a phone, which CSS alone can't
+ * match exactly (the band's bottom is the start panel's top, measured later): as wide as the band's still
+ * (about 1.02x the screen), starting under the header at 60px, about half the screen tall. Both use this so
+ * shell -> fallback -> exact band has at most one small move.
+ */
+export const HOLDER_PLACEHOLDER = {
+  position: 'absolute' as const,
+  left: '50%',
+  transform: 'translateX(-50%)',
+  top: 60,
+  width: 'min(102.4vw, 1100px)',
+  height: 'min(52svh, 560px)',
+  objectFit: 'contain' as const,
+};

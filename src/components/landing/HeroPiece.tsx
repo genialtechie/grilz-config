@@ -104,6 +104,7 @@ export default function HeroPiece({ design, onReady }: { design: DesignSnapshot;
         swingSeconds={0}
         homeAnchor={framing?.anchor ?? 'center'}
         designKey={designKey}
+        warm={false}
       />
     </Quiet>
   );

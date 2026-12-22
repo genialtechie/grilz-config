@@ -3,6 +3,7 @@ import { useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
 import * as THREE from 'three';
 import { loadInscriptionFont, INSCRIPTION_DECAL } from './inscriptions';
 import { loadPhoto, PHOTO_DECAL, photoRuns } from './photoDecals';
+import { PRESCULPT_STEPS, presculptSteps, runSteps, warmLook, type Idle } from './redesign/warm';
 import { capShape, dressTooth, toothLook, type ToothLook } from './redesign/dress';
 import { Glints } from './redesign/glints';
 import { lookFor } from './redesign/look';
@@ -45,6 +46,31 @@ const findTooth = (object: THREE.Object3D): number | null => {
 /** The prototype numbers each row the other way round; glints pick their stones by its numbering, so they fall as there. */
 const prototypeOrder = (index: number) => (index < 16 ? 0 : 16) + 15 - (index % 16);
 
+/** One slice when the browser is idle; where it has no idle callback (Safari), just after the next frame, so work never lands mid-frame. */
+const idleStep: Idle = (step) => {
+  if (window.requestIdleCallback) {
+    const h = window.requestIdleCallback(step, { timeout: 1500 });
+    return () => window.cancelIdleCallback(h);
+  }
+  let timer = 0;
+  const frame = window.requestAnimationFrame(() => {
+    timer = window.setTimeout(step, 0);
+  });
+  return () => {
+    window.cancelAnimationFrame(frame);
+    window.clearTimeout(timer);
+  };
+};
+
+/** How long after a touch the background work still waits, and how often it looks again, ms. */
+const QUIET_MS = 300;
+const RECHECK_MS = 250;
+/** The breathing glow redraws at about this rate when nothing else moves (a 1.26 s pulse reads smooth enough), ms per frame. */
+const GLOW_FRAME_MS = 42;
+
+/** Teeth from the middle of each row outwards, top and bottom together: the ones a short set covers come first. */
+const CENTRED = Array.from({ length: 16 }, (_, k) => (k % 2 === 0 ? 7 - k / 2 : 8 + (k - 1) / 2)).flatMap((i) => [i, 16 + i]);
+
 function GrillzModel({
   customizations,
   selectedTeeth,
@@ -56,14 +82,31 @@ function GrillzModel({
   onFocusTooth,
   onDrawn,
   jawOpen = false,
-}: Omit<GrillzModelProps, 'poster' | 'frame' | 'onMissTap'> & { onFocusTooth?: (point: THREE.Vector3) => void; onDrawn?: () => void }) {
+  presculpt: wantPresculpt = false,
+  warm = true,
+}: Omit<GrillzModelProps, 'poster' | 'frame' | 'onMissTap'> & {
+  onFocusTooth?: (point: THREE.Vector3) => void;
+  onDrawn?: () => void;
+  /** Work out the tooth shapes a tap will need in idle time (the creator only: nobody taps teeth on the landing). */
+  presculpt?: boolean;
+  /** Compile the shaders a design will reach for in idle time (not on the landing). */
+  warm?: boolean;
+}) {
   const gl = useThree((state) => state.gl);
   const scene = useThree((state) => state.scene);
   // The canvas draws on demand: changes made here ask for a frame.
   const invalidate = useThree((state) => state.invalidate);
 
-  const look = useMemo(() => lookFor(gl), [gl]);
-  const piece = useMemo(() => buildPiece(look), [look]);
+  const look = useMemo(() => {
+    const made = lookFor(gl);
+    performance.mark('vvs:look-made');
+    return made;
+  }, [gl]);
+  const piece = useMemo(() => {
+    const built = buildPiece(look);
+    performance.mark('vvs:piece-built');
+    return built;
+  }, [look]);
   const glints = useMemo(() => new Glints(GLINT_LIFT), []);
   useEffect(() => () => glints.dispose(), [glints]);
 
@@ -144,12 +187,113 @@ function GrillzModel({
       setJaw(piece, jaw.current);
       moving = true;
     }
-    if (glowing && selectedToothSet.size && !still) {
-      glowMat.uniforms.t.value = performance.now();
-      moving = true;
-    }
+    // The glow's own redraws come from the timer below, not from here, so it doesn't hold the full frame rate.
+    if (glowing && selectedToothSet.size && !still) glowMat.uniforms.t.value = performance.now();
     if (moving) invalidate();
   });
+
+  // The glow breathes: a frame every GLOW_FRAME_MS while teeth are picked (the lift, the jaw and the
+  // camera ask for frames at the full rate themselves).
+  const breathing = glowing && selectedToothSet.size > 0;
+  useEffect(() => {
+    if (!breathing || reducedMotion()) return;
+    const timer = window.setInterval(() => {
+      glowMat.uniforms.t.value = performance.now();
+      invalidate();
+    }, GLOW_FRAME_MS);
+    return () => window.clearInterval(timer);
+  }, [breathing, glowMat, invalidate]);
+
+  // Background work (shader warm-up, pre-sculpting) steps aside for a touch: it waits while a pointer
+  // is down or the wheel / a touch moved a moment ago, so it never lands inside a drag or a pinch. It does
+  // not wait on drawn frames: the glow pulse and the opening swing draw all the time, and idle callbacks
+  // already yield to frames.
+  const pointers = useRef(new Set<number>());
+  const lastTouch = useRef(0);
+  useEffect(() => {
+    const active = pointers.current;
+    const down = (e: PointerEvent) => {
+      active.add(e.pointerId);
+      lastTouch.current = performance.now();
+    };
+    const up = (e: PointerEvent) => {
+      active.delete(e.pointerId);
+      lastTouch.current = performance.now();
+    };
+    const touched = () => {
+      lastTouch.current = performance.now();
+    };
+    const reset = () => active.clear();
+    const hidden = () => {
+      if (document.visibilityState === 'hidden') active.clear();
+    };
+    const opts = { passive: true, capture: true } as const;
+    window.addEventListener('pointerdown', down, opts);
+    window.addEventListener('pointerup', up, opts);
+    window.addEventListener('pointercancel', up, opts);
+    window.addEventListener('wheel', touched, opts);
+    window.addEventListener('touchstart', touched, opts);
+    window.addEventListener('touchmove', touched, opts);
+    window.addEventListener('blur', reset);
+    document.addEventListener('visibilitychange', hidden);
+    return () => {
+      window.removeEventListener('pointerdown', down, { capture: true });
+      window.removeEventListener('pointerup', up, { capture: true });
+      window.removeEventListener('pointercancel', up, { capture: true });
+      window.removeEventListener('wheel', touched, { capture: true });
+      window.removeEventListener('touchstart', touched, { capture: true });
+      window.removeEventListener('touchmove', touched, { capture: true });
+      window.removeEventListener('blur', reset);
+      document.removeEventListener('visibilitychange', hidden);
+    };
+  }, []);
+  const quietIdle = useMemo<Idle>(
+    () => (step) => {
+      let stop = () => {};
+      let cancelled = false;
+      const attempt = () => {
+        stop = idleStep(() => {
+          if (cancelled) return;
+          if (pointers.current.size > 0 || performance.now() - lastTouch.current < QUIET_MS) {
+            const timer = window.setTimeout(attempt, RECHECK_MS);
+            stop = () => window.clearTimeout(timer);
+            return;
+          }
+          step();
+        });
+      };
+      attempt();
+      return () => {
+        cancelled = true;
+        stop();
+      };
+    },
+    [],
+  );
+
+  // The tooth shapes a tap will need (the layouts of stones, panels, open faces), worked out in idle
+  // time from the middle of the mouth outwards. Uses the cut and setting the design is on.
+  const looksRef = useRef(looks);
+  looksRef.current = looks;
+  const presculpt = useRef<(() => void) | null>(null);
+  const startPresculpt = () => {
+    const queue: Array<() => void> = [];
+    CENTRED.forEach((index) => {
+      const slot = piece.teeth[index];
+      if (!slot) return;
+      // Read when the step runs, so it follows the design as it is by then.
+      let steps: Array<() => void> | null = null;
+      for (let n = 0; n < PRESCULPT_STEPS; n++) {
+        queue.push(() => {
+          const current = looksRef.current.find(Boolean);
+          steps ??= presculptSteps(slot.def, SIDE[current?.cut ?? 'deep'], current?.setting ?? 'honeycomb');
+          steps[n]();
+        });
+      }
+    });
+    presculpt.current = runSteps(queue, quietIdle);
+  };
+  useEffect(() => () => presculpt.current?.(), []);
 
   // The glints follow the camera.
   useFrame(({ camera }) => {
@@ -160,6 +304,7 @@ function GrillzModel({
   // Says when the dressed model is on screen: one frame after the first one that draws
   // it (that frame compiles the shaders, which can take a moment on a phone).
   const announced = useRef(false);
+  const warmRun = useRef<ReturnType<typeof warmLook> | null>(null);
   useFrame(() => {
     if (!dressed.current || announced.current) return;
     announced.current = true;
@@ -167,8 +312,26 @@ function GrillzModel({
       // Also a mark for load-time measurements.
       performance.mark('vvs:model-drawn');
       onDrawn?.();
+      // Only now: the opening swing has the main thread, so the extra shaders compile after it, one per idle moment (MAG-246).
+      const glowShell = new THREE.Mesh(new THREE.PlaneGeometry(0.001, 0.001), glowMat);
+      glowShell.frustumCulled = false;
+      const run = warm ? warmLook(gl, look, quietIdle, [glowShell]) : null;
+      warmRun.current = run;
+      const afterWarm = () => {
+        if (wantPresculpt && !gone.current) startPresculpt();
+      };
+      if (run) void run.done.then(afterWarm);
+      else afterWarm();
     });
   });
+  const gone = useRef(false);
+  useEffect(() => {
+    gone.current = false;
+    return () => {
+      gone.current = true;
+      warmRun.current?.cancel();
+    };
+  }, []);
 
   /** A tooth with the shape its cap is dressed in (letters and pictures lie on that face). */
   const shaped = (index: number): Shaped | null => {
