@@ -1,16 +1,104 @@
 import { addCacheTag } from '@vercel/functions';
+import {
+  isSeoRoute,
+  llmsTxt,
+  robotsTxt,
+  seoHead,
+  SITE_ORIGIN,
+  sitemapShops,
+  sitemapXml,
+  STATIC_SITEMAP,
+  type SitemapShopRow,
+} from '../server/seo.js';
 import { customDomainHead, shopHead } from '../server/shopPage.js';
 import { getPublishedTenant, slugForHost, tenantCacheTag } from '../server/tenants.js';
+import { isPlatformHost } from '../src/lib/platformHost.js';
+import { trialExpired } from '../src/lib/trial.js';
 
-// /b/<slug> is rewritten here (vercel.json), and "/" on a shop's custom domain
-// is sent here by middleware.ts (?domain=1; vercel.json can't do it, as the
-// static index.html wins over its rewrites). Serves the app's
-// index.html with the shop's title, preview image and public config; the client
-// then renders the shop page. An unknown host (a preview deployment) gets the plain app.
+// One function serves every server-rewritten page (the plan's function limit
+// is why these share): /b/<slug> shop pages, "/" on a shop's custom domain
+// (middleware sends it here with ?domain=1), VVS Lab's own public routes
+// (?route=configurator|signup|privacy|terms, rewritten in vercel.json), and
+// /sitemap.xml, /robots.txt, /llms.txt (?route=sitemap|robots|llms).
+// It serves the app's index.html with the right head and crawlable summary;
+// the client then renders the page. An unknown shop answers a real 404.
+
+const text = (body: string, contentType: string, cache = 'public, s-maxage=3600, stale-while-revalidate=86400') =>
+  new Response(body, { headers: { 'Content-Type': contentType, 'Cache-Control': cache } });
+
+/** Live shops for the sitemap; any database trouble means static routes only. */
+async function sitemapEntries(): Promise<{ xml: string; degraded: boolean }> {
+  const url = process.env.SUPABASE_URL;
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!url || !key) return { xml: sitemapXml(STATIC_SITEMAP), degraded: true };
+  const base = url.replace(/\/$/, '');
+  const headers = { apikey: key, Authorization: `Bearer ${key}`, Accept: 'application/json' };
+  try {
+    const shopsQuery = new URLSearchParams({
+      status: 'eq.live',
+      kind: 'eq.shop',
+      select:
+        'slug,status,kind,plan,trial_ends_at,billing_status,published_version,tenant_configs!tenant_configs_tenant_id_fkey(version,published_at,status)',
+      'tenant_configs.status': 'eq.published',
+    });
+    const domainsQuery = new URLSearchParams({ status: 'eq.active', select: 'tenants!inner(slug)' });
+    const [shopsResponse, domainsResponse] = await Promise.all([
+      fetch(`${base}/rest/v1/tenants?${shopsQuery}`, { headers }),
+      fetch(`${base}/rest/v1/tenant_domains?${domainsQuery}`, { headers }),
+    ]);
+    // Either query failing degrades to static-only: without the domain list we
+    // could list /b/<slug> URLs that 308 to a shop's custom domain.
+    if (!shopsResponse.ok || !domainsResponse.ok) return { xml: sitemapXml(STATIC_SITEMAP), degraded: true };
+    const rows = (await shopsResponse.json()) as SitemapShopRow[];
+    const customDomainSlugs = new Set<string>();
+    for (const row of (await domainsResponse.json()) as { tenants: { slug: string } | null }[]) {
+      if (row.tenants?.slug) customDomainSlugs.add(row.tenants.slug);
+    }
+    // Only shops with a published config matching their published version are
+    // real pages; getPublishedTenant 404s the rest.
+    const published = rows.filter((row) => row.tenant_configs?.some((config) => config.version === row.published_version));
+    return { xml: sitemapXml([...STATIC_SITEMAP, ...sitemapShops(published, customDomainSlugs, (row) => trialExpired(row))]), degraded: false };
+  } catch {
+    return { xml: sitemapXml(STATIC_SITEMAP), degraded: true };
+  }
+}
+
 export async function GET(request: Request): Promise<Response> {
   const url = new URL(request.url);
   const host = request.headers.get('x-forwarded-host') ?? url.host;
   const origin = `${url.protocol}//${host}`;
+  // ?route= is our rewrite plumbing, never a visitor parameter: a shop URL
+  // carrying it (?route=configurator shared by accident) stays a shop page.
+  const route = url.searchParams.has('slug') || url.searchParams.has('domain') ? null : url.searchParams.get('route');
+
+  if (route === 'robots') {
+    // A shop's own domain points at its own sitemap, not vvslab.io's.
+    const sitemapUrl = isPlatformHost(host) ? `${SITE_ORIGIN}/sitemap.xml` : `${origin}/sitemap.xml`;
+    return text(robotsTxt(sitemapUrl), 'text/plain; charset=utf-8');
+  }
+  if (route === 'llms') {
+    if (!isPlatformHost(host)) {
+      const slug = await slugForHost(host, process.env);
+      const lookup = slug ? await getPublishedTenant(slug, process.env) : null;
+      if (lookup?.ok && lookup.tenant.status === 'live')
+        return text(`# ${host}\n\n> Custom grillz builder. Design your set and see the price: ${origin}/\n`, 'text/plain; charset=utf-8');
+      return new Response('Not found', { status: 404, headers: { 'X-Robots-Tag': 'noindex' } });
+    }
+    return text(llmsTxt(), 'text/plain; charset=utf-8');
+  }
+  if (route === 'sitemap') {
+    if (!isPlatformHost(host)) {
+      // A shop domain's sitemap is its one canonical page, when the shop is live.
+      const slug = await slugForHost(host, process.env);
+      const lookup = slug ? await getPublishedTenant(slug, process.env) : null;
+      const entries = lookup?.ok && lookup.tenant.status === 'live' ? [{ loc: `${origin}/` }] : [];
+      return text(sitemapXml(entries), 'application/xml; charset=utf-8', 'public, s-maxage=3600, stale-while-revalidate=86400');
+    }
+    const sitemap = await sitemapEntries();
+    // A degraded sitemap (database trouble) must not be cached at full TTL.
+    return text(sitemap.xml, 'application/xml; charset=utf-8', sitemap.degraded ? 'public, s-maxage=60' : 'public, s-maxage=3600, stale-while-revalidate=86400');
+  }
+
   // A preview deployment sits behind Vercel's sign-in, so this function's own request for
   // index.html has to carry the visitor's session, or it is answered with the sign-in page.
   // Production is public and sends nothing extra.
@@ -18,16 +106,34 @@ export async function GET(request: Request): Promise<Response> {
   const cookie = request.headers.get('cookie');
   if (process.env.VERCEL_ENV === 'preview' && cookie) headers.cookie = cookie;
   const page = await fetch(`${origin}/index.html`, { headers });
+  if (!page.ok) return new Response('Unavailable', { status: 502, headers: { 'Cache-Control': 'no-store' } });
   let html = await page.text();
+
+  if (isSeoRoute(route)) {
+    return new Response(seoHead(html, route), {
+      headers: {
+        'Content-Type': 'text/html; charset=utf-8',
+        'Cache-Control': 'public, s-maxage=300, stale-while-revalidate=600',
+      },
+    });
+  }
+
   const byDomain = url.searchParams.get('domain') === '1';
   const slug = byDomain ? await slugForHost(host, process.env) : (url.searchParams.get('slug') ?? '').toLowerCase();
   // A /b/<slug> that doesn't exist answers 404 (the app still shows its
   // "this builder doesn't exist" card), so dead links don't look like pages.
   let status = 200;
+  let noindex = false;
   if (slug) {
     const lookup = await getPublishedTenant(slug, process.env);
     if (lookup.ok) {
-      html = byDomain ? customDomainHead(html, lookup.tenant, origin) : shopHead(html, lookup.tenant, origin);
+      // The demo builder duplicates /configurator; that page is the canonical one.
+      const canonical = !byDomain && lookup.tenant.kind === 'demo' ? `${SITE_ORIGIN}/configurator` : undefined;
+      html = byDomain ? customDomainHead(html, lookup.tenant, origin) : shopHead(html, lookup.tenant, origin, canonical);
+      // Paused/offboarded shops, draft previews and embed frames are not pages
+      // search engines should list.
+      noindex =
+        lookup.tenant.status !== 'live' || lookup.tenant.kind === 'fixture' || url.searchParams.has('preview') || url.searchParams.has('embed');
       // The page carries the shop's config, so it is purged with /api/tenant when the shop publishes or its billing changes.
       try {
         await addCacheTag(tenantCacheTag(lookup.tenant.slug));
@@ -36,12 +142,13 @@ export async function GET(request: Request): Promise<Response> {
       }
     } else if (!byDomain && lookup.reason !== 'unavailable') status = 404;
   } else if (!byDomain) status = 404;
-  if (status === 404) html = html.replace('</head>', '    <meta name="robots" content="noindex" />\n  </head>');
+  if (status === 404 || noindex) html = html.replace('</head>', '    <meta name="robots" content="noindex" />\n  </head>');
   return new Response(html, {
     status,
     headers: {
       'Content-Type': 'text/html; charset=utf-8',
       'Cache-Control': status === 404 ? 'public, s-maxage=30' : byDomain ? 'public, s-maxage=60, stale-while-revalidate=300' : 'public, s-maxage=300, stale-while-revalidate=600',
+      ...(noindex ? { 'X-Robots-Tag': 'noindex' } : {}),
     },
   });
 }

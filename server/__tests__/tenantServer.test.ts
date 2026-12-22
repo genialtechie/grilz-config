@@ -283,7 +283,8 @@ describe('shop link previews', () => {
     const evil = { ...tenant, config: { ...tenant.config, brand: { ...tenant.config.brand, name: '</script><script>alert(1)</script> $& $1' } } };
     const page = shopHead(html, evil, 'https://o.test');
     expect(page).not.toContain('<script>alert(1)');
-    expect(page.split('</script>').length).toBe(html.split('</script>').length + 1);
+    // Shop head drops the home JSON-LD and adds the tenant config: same count.
+    expect(page.split('</script>').length).toBe(html.split('</script>').length);
     const inline = page.match(/<script id="vvs-tenant" type="application\/json">(.*)<\/script>/)?.[1];
     expect(JSON.parse(inline!).config.brand.name).toBe('</script><script>alert(1)</script> $& $1');
   });

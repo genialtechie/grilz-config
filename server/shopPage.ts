@@ -1,5 +1,6 @@
 import { posterFor } from '../src/lib/poster.js';
 import { defaultSet, defaultTooth } from '../src/lib/tenant/catalog.js';
+import { shopSummary } from './seo.js';
 import { publicTenant, type PublishedTenant } from './tenants.js';
 
 // Shop pages are client-rendered, so link previews (iMessage, IG, WhatsApp)
@@ -13,7 +14,7 @@ const escape = (value: string) =>
 const inlineJson = (value: unknown) =>
   JSON.stringify(value).replace(/[<>&\u2028\u2029]/g, (character) => `\\u${character.charCodeAt(0).toString(16).padStart(4, '0')}`);
 
-const setTag = (html: string, pattern: RegExp, tag: string) => (pattern.test(html) ? html.replace(pattern, tag) : html.replace('</head>', `    ${tag}\n  </head>`));
+const setTag = (html: string, pattern: RegExp, tag: string) => (pattern.test(html) ? html.replace(pattern, () => tag) : html.replace('</head>', () => `    ${tag}\n  </head>`));
 
 export function shopHead(html: string, tenant: PublishedTenant, origin: string, pageUrl?: string): string {
   const name = tenant.config.brand.name;
@@ -24,12 +25,16 @@ export function shopHead(html: string, tenant: PublishedTenant, origin: string, 
   const url = pageUrl ?? `${origin}/b/${tenant.slug}`;
   // The default share image's size no longer applies to a shop's logo.
   let out = html.replace(/\s*<meta\s+property="og:image:(?:width|height)"[^>]*>/g, '');
+  // The home shell's structured data describes VVS Lab, not this shop.
+  out = out.replace(/\s*<script id="vvs-jsonld"[^>]*>[\s\S]*?<\/script>/, '');
+  out = shopSummary(out, name);
   out = setTag(out, /<title>[^<]*<\/title>/, `<title>${escape(title)}</title>`);
   out = setTag(out, /<meta\s+name="description"[^>]*>/, `<meta name="description" content="${escape(description)}" />`);
   out = setTag(out, /<meta\s+property="og:title"[^>]*>/, `<meta property="og:title" content="${escape(title)}" />`);
   out = setTag(out, /<meta\s+property="og:description"[^>]*>/, `<meta property="og:description" content="${escape(description)}" />`);
   out = setTag(out, /<meta\s+property="og:image"[^>]*>/, `<meta property="og:image" content="${escape(image)}" />`);
   out = setTag(out, /<meta\s+property="og:url"[^>]*>/, `<meta property="og:url" content="${escape(url)}" />`);
+  out = setTag(out, /<meta\s+property="og:site_name"[^>]*>/, `<meta property="og:site_name" content="${escape(name)}" />`);
   out = setTag(out, /<meta\s+name="twitter:title"[^>]*>/, `<meta name="twitter:title" content="${escape(title)}" />`);
   out = setTag(out, /<meta\s+name="twitter:image"[^>]*>/, `<meta name="twitter:image" content="${escape(image)}" />`);
   out = setTag(out, /<meta\s+name="twitter:description"[^>]*>/, `<meta name="twitter:description" content="${escape(description)}" />`);
