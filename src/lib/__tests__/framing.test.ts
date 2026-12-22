@@ -26,6 +26,18 @@ describe('framing', () => {
     expect(cam.position.equals(before)).toBe(true);
   });
 
+  it('captures without the slide that makes room for the panel, then puts it back', () => {
+    const cam = camera();
+    cam.position.set(0, 0, 5);
+    cam.setViewOffset(1200, 782, 196, 0, 1200, 782);
+    const slid = cam.projectionMatrix.clone();
+    const straight = withCaptureFraming(cam, () => cam.projectionMatrix.elements[8]);
+    expect(straight).toBeCloseTo(0, 10);
+    expect(slid.elements[8]).not.toBeCloseTo(0, 2);
+    expect(cam.view).toMatchObject({ enabled: true, offsetX: 196 });
+    expect(cam.projectionMatrix.equals(slid)).toBe(true);
+  });
+
   it('crops the same square as before', () => {
     expect(captureSide(390, 235)).toBeCloseTo(145.7, 1);
     expect(captureSide(1000, 800)).toBeCloseTo(496, 1);
