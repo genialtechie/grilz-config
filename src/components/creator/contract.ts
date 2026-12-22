@@ -26,6 +26,8 @@ export type CreatorDesign = {
 /** Props of the after-Done flow (Your grill → phone + code → Sent). Owned by the after track. */
 export type AfterFlowProps = {
   design: CreatorDesign;
+  /** The estimate as it stands here: the fitting, extras and a promo code change it. */
+  onTotal?: (total: number) => void;
   /** Back to the builder with the design kept. */
   onKeepEditing: () => void;
   /** Start a new build from the start page. */

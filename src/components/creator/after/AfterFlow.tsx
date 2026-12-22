@@ -49,7 +49,7 @@ const reducedMotion = () => typeof window !== 'undefined' && Boolean(window.matc
  * marks part of its stage with `data-after-photo`, the photo develops there, where the piece was; otherwise
  * at the top of Sent.
  */
-export function AfterFlow({ design, onKeepEditing, onStartOver }: AfterFlowProps) {
+export function AfterFlow({ design, onTotal, onKeepEditing, onStartOver }: AfterFlowProps) {
   const tenant = useTenant();
   const ownSite = tenant.slug === 'vvslab';
   const shop = shopNameFor(tenant.slug, tenant.config.brand.name);
@@ -122,6 +122,8 @@ export function AfterFlow({ design, onKeepEditing, onStartOver }: AfterFlowProps
     [tenant.config.pricing, spec, catalogAddOns, promo],
   );
   const total = breakdown?.total ?? design.total;
+  // The price on the stage follows what's picked here.
+  useEffect(() => onTotal?.(total), [onTotal, total]);
   const depositAmount = spec.teeth.length ? depositFor(tenant.config.deposit, total) : design.deposit;
   // One rule for what screen 1 promises and what sending asks for.
   const photoOffered = render.rendersLeft > 0 && tenant.config.ai.monthlyGenerations > 0;

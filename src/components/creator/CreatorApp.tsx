@@ -192,6 +192,8 @@ export default function CreatorApp() {
   const [photo, setPhoto] = useState<string | null>(null);
   const [inspo, setInspo] = useState<string | null>(null);
   const [after, setAfter] = useState<CreatorDesign | null>(null);
+  /** The estimate after Done, where the fitting, extras and a promo code change it. */
+  const [afterTotal, setAfterTotal] = useState<number | null>(null);
   const builds = useMemo(() => shopBuilds(shop).map((build) => ({ build, price: showPrices ? buildPrice(shop, build) : '' })), [shop, showPrices]);
   const breakdown = useMemo(() => price(shop, design), [shop, design]);
   // The next set-price tier within reach ("4 more 14K teeth → −$50/tooth", MAG-216): live in the build strip, not just the engine.
@@ -451,6 +453,7 @@ export default function CreatorApp() {
     const total = breakdown.total;
     const words = [...ideaWords, design.idea.trim()].filter(Boolean).join(' / ');
     const picture = ideaPicture ?? inspo;
+    setAfterTotal(null);
     setAfter({
       spec,
       summary: summary(design),
@@ -1102,7 +1105,7 @@ export default function CreatorApp() {
             </button>
           )}
           <div className="bar-r">
-            {(mode === 'build' || mode === 'after' || (mode === 'ai' && design.teeth.length > 0)) && <PriceChip total={breakdown.total} text={priceText} hidden={hidden} quote={quoted} />}
+            {(mode === 'build' || mode === 'after' || (mode === 'ai' && design.teeth.length > 0)) && <PriceChip total={mode === 'after' && afterTotal !== null ? afterTotal : breakdown.total} text={priceText} hidden={hidden} quote={quoted} />}
           </div>
         </header>
         <div className="pill toast" role="status" style={{ opacity: toast ? 1 : 0 }}>
@@ -1301,6 +1304,7 @@ export default function CreatorApp() {
             {mode === 'after' && after && (
               <AfterFlow
                 design={after}
+                onTotal={setAfterTotal}
                 onKeepEditing={() => setMode('build')}
                 onStartOver={() => {
                   setAfter(null);
