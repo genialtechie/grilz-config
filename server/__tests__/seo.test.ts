@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { isSeoRoute, llmsTxt, robotsTxt, seoHead, shopSummary, sitemapShops, sitemapXml, STATIC_SITEMAP } from '../seo';
+import { JEWELERS, PRICING } from '../../src/lib/sitePages';
+import { isSeoRoute, llmsTxt, robotsTxt, ROUTE_SEO, seoHead, shopSummary, sitemapShops, sitemapXml, STATIC_SITEMAP } from '../seo';
 
 const SHELL = `<!DOCTYPE html><html lang="en"><head>
 <meta name="description" content="home description" />
@@ -56,6 +57,24 @@ describe('seoHead', () => {
       expect(html).toContain(`<link rel="canonical" href="https://vvslab.io/${route}" />`);
       expect(html).not.toContain('<h1>Design your grillz in 3D.</h1>');
     }
+  });
+
+  it('gives /jewelers and /pricing the words visitors see, with only visible questions marked up', () => {
+    for (const [route, words] of [['jewelers', JEWELERS], ['pricing', PRICING]] as const) {
+      const html = seoHead(SHELL, route);
+      expect(html).toContain(`<link rel="canonical" href="https://vvslab.io/${route}" />`);
+      expect(html).toContain(`<h1>${words.heading}</h1>`);
+      const graph = JSON.parse(html.match(/<script id="vvs-jsonld"[^>]*>(.*?)<\/script>/)![1])['@graph'] as { '@type': string; mainEntity?: { name: string }[] }[];
+      expect(graph.find((node) => node['@type'] === 'FAQPage')?.mainEntity?.map((item) => item.name)).toEqual(words.faq.map(([question]) => question));
+      expect(html).not.toContain('home description');
+    }
+    expect(seoHead(SHELL, 'jewelers')).toContain('Nugget cut');
+    const vercel = JSON.parse(readFileSync(new URL('../../vercel.json', import.meta.url), 'utf8')) as { rewrites: { source: string; destination: string }[] };
+    for (const route of Object.keys(ROUTE_SEO)) {
+      expect(vercel.rewrites.find((rewrite) => rewrite.source === `/${route}`)?.destination, route).toBe(`/api/shop-page?route=${route}&__og=`);
+      expect(STATIC_SITEMAP.map((entry) => entry.loc)).toContain(`https://vvslab.io/${route}`);
+    }
+    expect(isSeoRoute('toString')).toBe(false);
   });
 
   it('only accepts the public routes', () => {

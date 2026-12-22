@@ -1,0 +1,545 @@
+/* /jewelers and /pricing. Same type, colours and cards as the front door (style.css); only what they add is here. */
+
+.vl-page button,
+.vl-page input {
+  font-family: var(--vl-sans);
+}
+
+.vl-page h1 {
+  color: var(--vl-fg);
+  font: 600 clamp(40px, 5.6vw, 72px)/0.98 var(--vl-sans);
+  letter-spacing: -0.05em;
+  text-wrap: balance;
+}
+
+.vl-page .vl-in {
+  max-width: 1200px;
+}
+
+.vl-page main .vl-lede {
+  color: var(--vl-mut);
+}
+
+/* ---------- /jewelers: the words, and the demo beside them ---------- */
+.vl-jhero {
+  padding: clamp(96px, 11vw, 136px) 0 clamp(56px, 7vw, 88px);
+}
+
+.vl-page .vl-jhero-in {
+  display: grid;
+  grid-template-columns: minmax(0, 0.92fr) minmax(0, 1.08fr);
+  gap: clamp(28px, 4vw, 64px);
+  align-items: center;
+}
+
+.vl-jhero-words {
+  display: grid;
+  gap: 20px;
+  justify-items: start;
+}
+
+.vl-demo {
+  overflow: hidden;
+  min-width: 0;
+  border: 1px solid var(--fd-line);
+  border-radius: 28px;
+  background: #fff;
+  box-shadow: var(--fd-glow);
+}
+
+.vl-demo-3d {
+  position: relative;
+  height: clamp(230px, 27vw, 340px);
+  background: #efede8;
+  pointer-events: none; /* the page scrolls over it on a phone */
+}
+
+.vl-demo-3d .viewer-canvas {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  transition: opacity 0.6s ease;
+}
+
+.vl-demo-3d--on .viewer-canvas {
+  opacity: 1;
+}
+
+.vl-demo-in {
+  display: grid;
+  gap: 12px;
+  padding: 18px 20px 20px;
+}
+
+.vl-demo-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.vl-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.vl-chips button {
+  min-height: 44px;
+  padding: 0 15px;
+  border: 1px solid var(--fd-line);
+  border-radius: 999px;
+  background: #fff;
+  color: var(--vl-fg);
+  font-weight: 500;
+  font-size: 14.5px;
+  cursor: pointer;
+}
+
+.vl-chips button[aria-pressed='true'] {
+  border-color: transparent;
+  background: var(--vl-fg);
+  color: #fff;
+}
+
+.vl-dots {
+  display: flex;
+}
+
+.vl-dots button {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  cursor: pointer;
+}
+
+.vl-dots i {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px rgba(17, 15, 13, 0.16);
+}
+
+.vl-dots button[aria-pressed='true'] i {
+  box-shadow: inset 0 0 0 1px rgba(17, 15, 13, 0.16), 0 0 0 3px #fff, 0 0 0 5px var(--vl-fg);
+}
+
+.vl-sum {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--fd-line);
+}
+
+.vl-sum > div {
+  display: grid;
+  gap: 6px;
+  align-content: space-between;
+}
+
+.vl-sum span {
+  font-size: 14px;
+  color: var(--vl-mut);
+}
+
+.vl-step {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: -4px;
+}
+
+.vl-step button {
+  width: 44px;
+  height: 44px;
+  flex: none;
+  border: 1px solid var(--fd-line);
+  border-radius: 50%;
+  background: #fff;
+  color: var(--vl-fg);
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.vl-step b {
+  min-width: 96px;
+  text-align: center;
+  color: var(--vl-fg);
+  font: 600 20px/1 var(--vl-sans);
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
+.vl-step small {
+  margin-left: 4px;
+  font: 400 13px/1 var(--vl-sans);
+  letter-spacing: 0;
+  color: var(--vl-mut);
+}
+
+.vl-theirs {
+  justify-items: end;
+  text-align: right;
+}
+
+.vl-theirs b {
+  color: var(--vl-fg);
+  font: 600 clamp(38px, 4.4vw, 52px)/0.95 var(--vl-sans);
+  letter-spacing: -0.05em;
+  font-variant-numeric: tabular-nums;
+}
+
+.vl-demo-note {
+  font-size: 13px;
+  color: var(--vl-mut);
+}
+
+/* ---------- the DM thread beside the request ---------- */
+.vl-versus {
+  display: grid;
+  grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.75fr);
+  gap: clamp(28px, 4vw, 64px);
+  align-items: center;
+}
+
+.vl-versus-two {
+  display: grid;
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1fr);
+  gap: clamp(20px, 2.6vw, 36px);
+  align-items: end;
+}
+
+.vl-versus figcaption {
+  margin-top: 14px;
+  font-size: 14px;
+  color: var(--vl-mut);
+}
+
+.vl-dm {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.vl-dm p {
+  max-width: 82%;
+  padding: 11px 15px;
+  border-radius: 20px;
+  background: #e9e7e1;
+  color: var(--vl-fg);
+  font-size: 15.5px;
+  line-height: 1.35;
+}
+
+.vl-dm .vl-you {
+  align-self: flex-end;
+  background: var(--vl-fg);
+  color: #fff;
+}
+
+.vl-req .vl-leadcard {
+  box-shadow: 0 40px 70px -40px rgba(0, 0, 0, 0.5);
+}
+
+.vl-req img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 12px;
+}
+
+/* ---------- three steps, in order ---------- */
+.vl .vl-steps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: clamp(24px, 3vw, 44px);
+  margin: 28px 0 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: step;
+}
+
+.vl-steps li {
+  padding-top: 18px;
+  border-top: 2px solid var(--vl-fg);
+  counter-increment: step;
+}
+
+.vl-steps h3 {
+  margin-bottom: 8px;
+  color: var(--fd-fg);
+  font: 600 21px/1.2 var(--vl-sans);
+  letter-spacing: -0.025em;
+}
+
+.vl-steps h3::before {
+  content: counter(step) '. ';
+}
+
+.vl-steps p {
+  max-width: 40ch;
+  font-size: 16px;
+}
+
+/* ---------- the styles ---------- */
+.vl .vl-picks {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 22px 14px;
+  margin: 32px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.vl-picks img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 16px;
+}
+
+.vl-picks span {
+  display: block;
+  margin-top: 9px;
+  color: var(--fd-fg);
+  font-weight: 500;
+  font-size: 15.5px;
+}
+
+/* ---------- questions: the heading beside the list ---------- */
+.vl-ask {
+  display: grid;
+  grid-template-columns: minmax(0, 0.7fr) minmax(0, 1.3fr);
+  gap: clamp(20px, 4vw, 64px);
+  align-items: start;
+}
+
+.vl-page .vl-ask h2 {
+  font-size: clamp(30px, 3.6vw, 44px);
+}
+
+/* ---------- /pricing ---------- */
+.vl-phead {
+  padding: clamp(104px, 12vw, 148px) 0 clamp(28px, 4vw, 44px);
+}
+
+.vl-phead .vl-lede {
+  margin-top: 16px;
+}
+
+.vl-plans {
+  display: grid;
+  grid-template-columns: minmax(0, 2.5fr) minmax(0, 1fr);
+  gap: clamp(20px, 3vw, 44px);
+  align-items: start;
+}
+
+.vl-page .vl-plan-name {
+  max-width: none;
+  margin: 0;
+  color: var(--vl-mut);
+  font: 500 16px/1.2 var(--vl-sans);
+  letter-spacing: -0.01em;
+}
+
+.vl-plan {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 28px clamp(24px, 3vw, 44px);
+  padding: clamp(24px, 3vw, 36px);
+  border: 1px solid var(--fd-line);
+  border-radius: 28px;
+  background: #fff;
+  box-shadow: var(--fd-glow);
+}
+
+.vl-plan-top {
+  display: grid;
+  gap: 16px;
+  align-content: start;
+  justify-items: start;
+}
+
+.vl .vl-plan ul {
+  display: grid;
+  gap: 12px;
+  align-content: start;
+  padding: 0;
+  list-style: none;
+}
+
+.vl-plan li {
+  display: grid;
+  grid-template-columns: 20px 1fr;
+  gap: 10px;
+  color: var(--fd-fg);
+  font-size: 15.5px;
+  line-height: 1.4;
+}
+
+.vl-plan li svg {
+  margin-top: 2px;
+  color: var(--fd-gold);
+}
+
+.vl-shoppers {
+  display: grid;
+  gap: 12px;
+  justify-items: start;
+  padding-top: clamp(24px, 3vw, 36px);
+}
+
+.vl-free {
+  color: var(--fd-fg);
+  font: 600 40px/1 var(--vl-sans);
+  letter-spacing: -0.05em;
+}
+
+.vl-page .vl-band--open {
+  border-top: 0;
+}
+
+.vl-worth {
+  display: grid;
+  gap: 12px;
+}
+
+.vl-worth label {
+  font-size: 15px;
+  color: var(--vl-mut);
+}
+
+.vl-money {
+  display: flex;
+  align-items: center;
+  max-width: 320px;
+  padding: 0 20px;
+  border: 1px solid rgba(17, 15, 13, 0.3);
+  border-radius: 18px;
+  background: #fff;
+  color: var(--fd-fg);
+  font: 600 40px/1 var(--vl-sans);
+  letter-spacing: -0.04em;
+}
+
+.vl-money:focus-within {
+  outline: 2px solid var(--vl-fg);
+  outline-offset: 2px;
+}
+
+.vl-money input {
+  width: 100%;
+  min-width: 0;
+  padding: 16px 0 16px 4px;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: inherit;
+  font-weight: inherit;
+  font-size: inherit;
+  letter-spacing: inherit;
+}
+
+.vl-worth p {
+  color: var(--fd-fg);
+  font: 600 24px/1.2 var(--vl-sans);
+  letter-spacing: -0.03em;
+}
+
+.vl .vl-when {
+  display: grid;
+  margin: 24px 0 0;
+}
+
+.vl-when div {
+  display: grid;
+  grid-template-columns: 200px 1fr;
+  gap: 16px;
+  padding: 20px 0;
+  border-top: 1px solid var(--fd-line);
+}
+
+.vl-when dt {
+  color: var(--fd-fg);
+  font: 600 19px/1.4 var(--vl-sans);
+  letter-spacing: -0.02em;
+}
+
+.vl-when dd {
+  max-width: 56ch;
+  margin: 0;
+  font-size: 17px;
+}
+
+/* ---------- a phone ---------- */
+@media (max-width: 899px) {
+  .vl-jhero {
+    padding: 84px 0 48px;
+  }
+
+  .vl-page .vl-jhero-in,
+  .vl-versus,
+  .vl-ask,
+  .vl-plans,
+  .vl-plan,
+  .vl .vl-steps {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .vl-jhero-words {
+    gap: 14px;
+  }
+
+  .vl-demo-in {
+    padding: 14px 14px 18px;
+  }
+
+  .vl-chips button {
+    padding: 0 13px;
+    font-size: 14px;
+  }
+
+  .vl .vl-picks {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 18px 10px;
+  }
+
+  .vl-when div {
+    grid-template-columns: 1fr;
+    gap: 2px;
+  }
+
+  .vl-ask {
+    gap: 4px;
+  }
+}
+
+@media (max-width: 599px) {
+  .vl-versus-two {
+    grid-template-columns: 1fr;
+    gap: 34px;
+  }
+
+  .vl-sum {
+    gap: 8px;
+  }
+
+  .vl-step b {
+    min-width: 76px;
+    font-size: 18px;
+  }
+
+  .vl-step small {
+    display: block;
+    margin: 4px 0 0;
+  }
+}

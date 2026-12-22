@@ -8,6 +8,8 @@ import { useTenant } from '../../lib/tenant/useTenant';
 import { policyFaq } from '../../lib/tenant/policies';
 import { fitLine, fittingsFor } from '../creator/after/afterLogic';
 import { GETS, Q_GET, Q_SELL, WORDS } from './content';
+import { INSTAGRAM_DM, usePageBackground, useReveal } from './pageHooks';
+import { Faq, SiteBar, SiteFoot } from './shared';
 import { showcaseBuilds } from './showcase';
 import './style.css';
 
@@ -20,63 +22,8 @@ const HeroPiece = lazy(() => import('./HeroPiece'));
 
 const BUILDER = '/configurator';
 const SIGN_UP = '/signup';
-const SIGN_IN = '/dashboard';
-const INSTAGRAM_DM = 'https://ig.me/m/vvslab.io';
-const INSTAGRAM_PROFILE = 'https://www.instagram.com/vvslab.io/';
 /** How long each build stays on the piece (the prototype's pace). */
 const SHOW_MS = 3800;
-const PAGE_BG = '#f8f7f4';
-
-const reducedMotion = () => typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-/** Text rises in as it scrolls into view. Without motion (or an observer) it is simply there. */
-function useReveal(root: React.RefObject<HTMLElement | null>) {
-  useEffect(() => {
-    const el = root.current;
-    if (!el || reducedMotion() || !('IntersectionObserver' in window)) return;
-    const items = el.querySelectorAll<HTMLElement>('.vl-band h2, .vl-lede, .vl-gets li, .vl-phone, .vl-pcard, .vl-qcol, .vl-final > .vl-in > *');
-    const io = new IntersectionObserver(
-      (entries) =>
-        entries.forEach((entry) => {
-          if (!entry.isIntersecting) return;
-          // The question lists rise together: on a phone one is behind a tab and never scrolls into view.
-          const group = entry.target.classList.contains('vl-qcol') ? el.querySelectorAll('.vl-qcol') : [entry.target];
-          group.forEach((item) => {
-            item.classList.add('vl-risen');
-            io.unobserve(item);
-          });
-        }),
-      { rootMargin: '0px 0px -8% 0px' },
-    );
-    let last: Element | null = null;
-    let k = 0;
-    items.forEach((item) => {
-      // Siblings follow each other in, a beat apart.
-      k = item.parentElement === last ? k + 1 : 0;
-      last = item.parentElement;
-      item.style.setProperty('--d', `${Math.min(k, 5) * 0.07}s`);
-      item.classList.add('vl-rv');
-      io.observe(item);
-    });
-    return () => {
-      io.disconnect();
-      items.forEach((item) => item.classList.remove('vl-rv', 'vl-risen'));
-    };
-  }, [root]);
-}
-
-function Faq({ list }: { list: [string, string][] }) {
-  return (
-    <div className="vl-faq">
-      {list.map(([q, a]) => (
-        <details key={q}>
-          <summary>{q}</summary>
-          <p>{a}</p>
-        </details>
-      ))}
-    </div>
-  );
-}
 
 export default function LandingPage() {
   const tenant = useTenant();
@@ -108,15 +55,7 @@ export default function LandingPage() {
     trackAnalyticsEvent('commerce_landing_viewed', { page_path: window.location.pathname, landing_version: 'vvs_lab_front_door' });
   }, []);
 
-  // One background from the top bar to the footer, overscroll included.
-  useEffect(() => {
-    const html = document.documentElement;
-    const before = html.style.backgroundColor;
-    html.style.backgroundColor = PAGE_BG;
-    return () => {
-      html.style.backgroundColor = before;
-    };
-  }, []);
+  usePageBackground();
 
   // The 3D loads once the words have painted, so first paint never waits on three.js.
   useEffect(() => {
@@ -152,20 +91,7 @@ export default function LandingPage() {
 
   return (
     <div className="vl" ref={page}>
-      <header className="vl-bar vl-gut">
-        <Link to="/" className="vl-mark" aria-label="VVS Lab home">
-          <img src="/assets/email/vvs-mark-3d.png" alt="" width={54} height={24} />
-          <span>Lab</span>
-        </Link>
-        <nav className="vl-bar-r" aria-label="Account">
-          <Link className="vl-pill" to={SIGN_IN} onClick={() => trackAnalyticsEvent('sign_in_clicked', { placement: 'header' })}>
-            Sign in
-          </Link>
-          <Link className="vl-pill vl-ink" to={SIGN_UP} onClick={signup('header')}>
-            Start free
-          </Link>
-        </nav>
-      </header>
+      <SiteBar />
 
       <main>
         <section className="vl-hero" ref={hero} aria-labelledby="vl-h1">
@@ -195,7 +121,7 @@ export default function LandingPage() {
               <Link className="vl-btn vl-ink" to={BUILDER} onClick={design('hero')}>
                 Design your grillz
               </Link>
-              <Link className="vl-btn" to={SIGN_UP} onClick={signup('hero')}>
+              <Link className="vl-btn" to="/jewelers" onClick={() => trackAnalyticsEvent('jewelers_page_clicked', { placement: 'hero' })}>
                 Start free as a jeweler
               </Link>
             </div>
@@ -341,18 +267,7 @@ export default function LandingPage() {
         </div>
       </main>
 
-      <footer className="vl-foot">
-        <div className="vl-in">
-          <span>VVS Lab</span>
-          <a href={INSTAGRAM_PROFILE} target="_blank" rel="noreferrer" onClick={dm('footer_profile')}>
-            @vvslab.io
-          </a>
-          <a href="/configurator">Design your grillz</a>
-          <a href="/privacy">Privacy</a>
-          <a href="/terms">Terms</a>
-          <span className="vl-fnote">Prices in the builder are the demo shop’s example prices.</span>
-        </div>
-      </footer>
+      <SiteFoot note="Prices in the builder are the demo shop’s example prices." />
     </div>
   );
 }

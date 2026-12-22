@@ -49,7 +49,15 @@ function measureHeroFraming(): HeroFraming | null {
   return { frame: { top, bottom, left, right }, anchor: 'center' };
 }
 
-export default function HeroPiece({ design, onReady }: { design: DesignSnapshot; onReady: () => void }) {
+/** The demo card on /jewelers: the piece has a box of its own, so it fills that box. */
+function measureBox(): HeroFraming | null {
+  const box = document.querySelector('.vl-demo-3d .viewer-canvas')?.getBoundingClientRect();
+  if (!box || box.height < 10 || box.width < 10) return null;
+  return { frame: { top: box.height * 0.03, bottom: box.height * 0.97, left: 0, right: box.width }, anchor: 'center' };
+}
+
+export default function HeroPiece({ design, onReady, inBox = false }: { design: Pick<DesignSnapshot, 'teeth' | 'base' | 'overrides' | 'set'>; onReady: () => void; inBox?: boolean }) {
+  const measureFraming = inBox ? measureBox : measureHeroFraming;
   const customizations = useMemo<ToothCustomization[]>(() => {
     const on = new Set(design.teeth);
     return Array.from({ length: 32 }, (_, index) =>
@@ -68,17 +76,17 @@ export default function HeroPiece({ design, onReady }: { design: DesignSnapshot;
   // Measure before the first frame the piece draws, then keep up with resizes
   // (a phone's toolbar showing or hiding moves the band).
   useLayoutEffect(() => {
-    setFraming(measureHeroFraming());
-  }, []);
+    setFraming(measureFraming());
+  }, [measureFraming]);
   useEffect(() => {
     if (!('ResizeObserver' in window)) return;
-    const measure = () => setFraming(measureHeroFraming());
+    const measure = () => setFraming(measureFraming());
     // The band's edges move when the home block grows or shrinks (a longer
     // caption, a wrapped headline) or the top bar changes height, not only
     // when the hero itself resizes — so watch all three, and re-measure once
     // the webfonts land (they move the home block's height).
     const ro = new ResizeObserver(measure);
-    for (const selector of ['.vl-hero', '.vl-home', '.vl-bar']) {
+    for (const selector of ['.vl-hero', '.vl-home', '.vl-bar', '.vl-demo-3d']) {
       const el = document.querySelector(selector);
       if (el) ro.observe(el);
     }
@@ -88,7 +96,7 @@ export default function HeroPiece({ design, onReady }: { design: DesignSnapshot;
       ro.disconnect();
       window.removeEventListener('resize', measure);
     };
-  }, []);
+  }, [measureFraming]);
 
   return (
     <Quiet>

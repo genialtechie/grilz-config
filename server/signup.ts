@@ -33,7 +33,7 @@ export const SIGNUP_LIMITS = { perIpDay: 3, perEmailDay: 2, globalDay: 60 };
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const IG = /^[A-Za-z0-9._]{1,30}$/;
 /** Slugs we keep for ourselves or that would confuse customers. */
-const RESERVED = new Set(['admin', 'api', 'app', 'b', 'www', 'dashboard', 'login', 'signup', 'help', 'support', 'assets', 'static', 'configurator', 'watch', 'vvslab', 'vvs', 'magpollo', 'demo', 'test', 'shop', 'shops', 'privacy', 'terms', 'billing', 'embed', 'status', 'official', 'jewelry', 'grillz', 'welcome']);
+const RESERVED = new Set(['admin', 'api', 'app', 'b', 'www', 'dashboard', 'login', 'signup', 'help', 'support', 'assets', 'static', 'configurator', 'watch', 'vvslab', 'vvs', 'magpollo', 'demo', 'test', 'shop', 'shops', 'privacy', 'terms', 'pricing', 'jewelers', 'billing', 'embed', 'status', 'official', 'jewelry', 'grillz', 'welcome']);
 
 const reply = (status: number, body: unknown): ApiResult => ({ status, body, headers: { 'Cache-Control': 'no-store' } });
 

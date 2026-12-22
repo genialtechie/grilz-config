@@ -69,12 +69,15 @@ describe('coloured stone prices', () => {
 });
 
 describe('the own site', () => {
-  it('sells the coloured stones it prices: a whole ruby tooth costs the same as a lab diamond one', () => {
+  it('sells the coloured stones it prices, all three at $222 a whole 10K tooth', () => {
     expect(shopCatalog(OWN_SITE_CONFIG.catalog).gems.map((gem) => gem.id)).toEqual(['ruby', 'sapphire', 'emerald']);
     expect(TenantConfigSchema.safeParse(OWN_SITE_CONFIG).success).toBe(true);
     const total = (patch: Partial<ToothDesign>) => priceBreakdown(OWN_SITE_CONFIG.pricing, set(() => ({ karat: '10k', ...patch })), DEFAULT_SET).total;
-    expect(total({ gem: 'ruby', gemLayout: 'full' })).toBe(total({ stone: 'lab' }));
-    expect(total({ gem: 'ruby' })).toBe(total({}) + 6 * 75);
+    for (const gem of ['ruby', 'sapphire', 'emerald'] as const) {
+      // A live jeweler's price, Nov 25: $222 a tooth, all in.
+      expect(OWN_SITE_CONFIG.pricing.icedPerTooth!.moissanite!['10k']! + (total({ gem, gemLayout: 'full' }) - total({})) / 6).toBe(222);
+      expect(total({ gem })).toBe(total({}) + 6 * 35);
+    }
   });
 });
 

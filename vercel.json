@@ -77,6 +77,14 @@
       "destination": "/api/shop-page?route=signup&__og="
     },
     {
+      "source": "/jewelers",
+      "destination": "/api/shop-page?route=jewelers&__og="
+    },
+    {
+      "source": "/pricing",
+      "destination": "/api/shop-page?route=pricing&__og="
+    },
+    {
       "source": "/claim/:path*",
       "destination": "/index.html"
     },
