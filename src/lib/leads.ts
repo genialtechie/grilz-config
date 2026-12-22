@@ -1,6 +1,6 @@
 import { analyticsContext } from './analytics';
 import type { Promo } from './promo';
-import type { RenderSpec } from './renderSpec';
+import type { MoldId, RenderSpec } from './renderSpec';
 
 // Browser side of POST /api/leads.
 
@@ -85,10 +85,11 @@ export async function checkPromo(tenant: string, code: string): Promise<{ ok: tr
 }
 
 /**
- * Adds what the shopper gives on the Sent screen, after the design went: their Instagram (shown to the
- * shop as typed) or an email for a copy. POST /api/lead-extra { leadId, token, instagram?, email? }.
+ * Adds what the shopper gives on the Sent screen, after the design went: how the shop gets the shape of their
+ * teeth, their Instagram (shown to the shop as typed) or an email for a copy. The server reprices a new fitting.
+ * POST /api/lead-extra { leadId, token, mold?, instagram?, email? }.
  */
-export async function addToLead(receipt: LeadReceipt, extra: { instagram?: string; email?: string }): Promise<{ ok: true } | { ok: false; error: string }> {
+export async function addToLead(receipt: LeadReceipt, extra: { mold?: MoldId; instagram?: string; email?: string }): Promise<{ ok: true } | { ok: false; error: string }> {
   try {
     const response = await fetch('/api/lead-extra', {
       method: 'POST',

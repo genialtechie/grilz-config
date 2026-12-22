@@ -168,6 +168,33 @@ export async function shopPhotoEmail({ lead, config, origin, subject }: { lead: 
   };
 }
 
+/** Follow-up in the same thread when the customer picks their fitting or adds their Instagram after sending. */
+export async function leadChangeEmail({ lead, config, origin, subject }: { lead: LeadForEmail; config: TenantConfig; origin: string; subject: string }): Promise<RenderedEmail> {
+  const brand = vvsBrand(origin);
+  const reach = contactLink(lead.contact);
+  const first = firstName(lead.name);
+  const fit = fitOf(lead.summary);
+  const facts = [fit ? `Fitting: ${fit}` : '', `Estimate: ${usd(lead.total)}`].filter(Boolean);
+  const element = h(
+    EmailFrame,
+    {
+      brand,
+      title: `${lead.name} updated their design`,
+      preheader: facts.join(' · '),
+      footer: { reason: `You're getting this because design requests for ${config.brand.name} go to this address. Lead ${lead.id.slice(0, 8)}.` },
+    },
+    h(Headline, { brand, text: `*${first}* added some details` }),
+    lead.note && h(Quote, { brand }, lead.note),
+    h(CTA, { brand, href: reach.href, margin: '22px 0 28px' }, reachCta(reach, first)),
+    h(Details, { brand, rows: leadRows(brand, lead, reach, [['Estimate', usd(lead.total)]]) }),
+  );
+  return {
+    subject: subject.startsWith('Re: ') ? subject : `Re: ${subject}`,
+    html: await html(element),
+    text: [`${lead.name} added some details.`, ...facts, lead.note ? `"${lead.note}"` : '', `Contact: ${reach.label} (${reach.href})`, `Lead ${lead.id}`].filter(Boolean).join('\n'),
+  };
+}
+
 /**
  * Tells the jeweler a customer paid their deposit: the moment a lead turns into
  * a job. Inbox row: who paid how much. First screen: that, where the money is,

@@ -29,6 +29,10 @@
       "destination": "/api/leads?route=promo"
     },
     {
+      "source": "/api/lead-extra",
+      "destination": "/api/leads?route=extra"
+    },
+    {
       "source": "/api/tenant/:slug",
       "destination": "/api/tenant?slug=:slug"
     },

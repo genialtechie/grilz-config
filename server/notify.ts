@@ -1,6 +1,6 @@
 import { createDb, type Db } from './db.js';
 import { sendEmail, type Attachment, type EmailEnv } from './email.js';
-import { customerEmail, depositPaidEmail, shopEmail, shopPhotoEmail, type LeadForEmail } from './emailTemplates.js';
+import { customerEmail, depositPaidEmail, leadChangeEmail, shopEmail, shopPhotoEmail, type LeadForEmail } from './emailTemplates.js';
 import { signLeadToken, type TokenEnv } from './leadTokens.js';
 import { getPublishedTenant, type PublishedTenant, type TenantEnv } from './tenants.js';
 
@@ -20,7 +20,7 @@ export type NotifyEnv = TenantEnv & EmailEnv & TokenEnv & {
 /** timeout: fallback timer fired. photo: the photo just landed. final: no photo is coming. */
 export type NotifyReason = 'timeout' | 'photo' | 'final';
 
-type LeadRow = {
+export type LeadRow = {
   id: string;
   tenant_id: string;
   created_at: string;
@@ -81,7 +81,7 @@ const media = async (db: Db, path: string | null, name: 'photo' | 'preview'): Pr
   }
 };
 
-async function tenantFor(db: Db, tenantId: string, env: NotifyEnv): Promise<PublishedTenant | null> {
+export async function tenantFor(db: Db, tenantId: string, env: NotifyEnv): Promise<PublishedTenant | null> {
   const [row] = await db.select<{ slug: string }>('tenants', { id: `eq.${tenantId}`, select: 'slug' });
   if (!row) return null;
   const lookup = await getPublishedTenant(row.slug, env);
@@ -160,16 +160,50 @@ export async function notifyLead(leadId: string, reason: NotifyReason, env: Noti
     if (!sent.ok && sent.reason !== 'not_configured') console.error('lead email failed', lead.id, sent.reason, sent.detail);
   }
 
-  // The customer's confirmation goes once. It only ever carries our own studio
-  // photo, never the uploaded capture, so the form can't mail arbitrary images.
-  if (lead.email) {
-    const depositHref = await depositLink(db, row, tenant, origin, env);
-    const confirmation = await customerEmail({ lead, config: tenant.config, origin, images: { photo: Boolean(photo), preview: false }, depositHref });
-    const replyTo = tenant.kind === 'shop' && tenant.config.leads.email.length ? tenant.config.leads.email : to;
-    const sent = await sendEmail({ fromName: tenant.config.brand.name, to: [lead.email], ...confirmation, replyTo, attachments: photo ? [photo] : [] }, env);
-    if (sent.ok || sent.reason !== 'not_configured') await event(db, row, sent.ok ? 'confirmation_sent' : 'confirmation_failed', sent.ok ? { id: sent.id } : { reason: sent.reason });
-  }
+  await confirmToCustomer(db, row, tenant, env, photo);
   return result;
+}
+
+/**
+ * The customer's confirmation, when they left an email. It only ever carries our own studio
+ * photo, never the uploaded capture, so the form can't mail arbitrary images.
+ */
+export async function confirmToCustomer(db: Db, row: LeadRow, tenant: PublishedTenant, env: NotifyEnv, ready?: Attachment | null): Promise<void> {
+  const lead = toEmailLead(row);
+  if (!lead.email) return;
+  const origin = env.PUBLIC_ORIGIN || 'https://vvslab.io';
+  const photo = ready === undefined ? await media(db, row.photo_path, 'photo') : ready;
+  const depositHref = await depositLink(db, row, tenant, origin, env);
+  const confirmation = await customerEmail({ lead, config: tenant.config, origin, images: { photo: Boolean(photo), preview: false }, depositHref });
+  const replyTo = tenant.kind === 'shop' && tenant.config.leads.email.length ? tenant.config.leads.email : recipientsFor(tenant, env).to;
+  const sent = await sendEmail({ fromName: tenant.config.brand.name, to: [lead.email], ...confirmation, replyTo, attachments: photo ? [photo] : [] }, env);
+  if (sent.ok || sent.reason !== 'not_configured') await event(db, row, sent.ok ? 'confirmation_sent' : 'confirmation_failed', sent.ok ? { id: sent.id } : { reason: sent.reason });
+}
+
+/**
+ * The shopper picked their fitting or added their Instagram after the shop's first email went:
+ * one short follow-up in the same thread. `seen` is the lead as that change left it; if they have
+ * changed it again since, this one stays quiet and the later change sends its own.
+ */
+export async function notifyLeadChange(leadId: string, seen: LeadRow, env: NotifyEnv): Promise<'sent' | 'skipped' | 'failed'> {
+  const db = createDb(env);
+  const [row] = await db.select<LeadRow>('leads', { id: `eq.${leadId}` });
+  const same = (a: LeadRow, b: LeadRow) => a.note === b.note && (a.spec.summary ?? []).join('|') === (b.spec.summary ?? []).join('|');
+  if (!row || !same(row, seen)) return 'skipped';
+  const tenant = await tenantFor(db, row.tenant_id, env);
+  if (!tenant) return 'skipped';
+  const { to, test } = recipientsFor(tenant, env);
+  if (to.length === 0) return 'skipped';
+  const origin = env.PUBLIC_ORIGIN || 'https://vvslab.io';
+  const lead = toEmailLead(row);
+  const original = (await shopEmail({ lead, config: tenant.config, origin, images: { photo: false, preview: false }, photoPending: false, test })).subject;
+  const email = await leadChangeEmail({ lead, config: tenant.config, origin, subject: original });
+  const sent = await sendEmail(
+    { fromName: senderName(tenant), to, ...email, replyTo: lead.email ? [lead.email] : undefined, headers: { 'In-Reply-To': threadId(lead.id, env), References: threadId(lead.id, env) } },
+    env,
+  );
+  if (sent.ok || sent.reason !== 'not_configured') await event(db, row, sent.ok ? 'email_sent' : 'email_failed', sent.ok ? { id: sent.id, reason: 'change' } : { reason: sent.reason, detail: sent.detail, kind: 'change' });
+  return sent.ok ? 'sent' : sent.reason === 'not_configured' ? 'skipped' : 'failed';
 }
 
 /** Tells the shop a customer paid their deposit (from the Stripe webhook, once per lead). */

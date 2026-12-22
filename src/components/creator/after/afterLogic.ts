@@ -1,5 +1,7 @@
 // The after-Done flow's rules, kept free of React so they can be tested on their own.
-// Screens (signed off Nov 17): 1. Your grill (price, fitting, where to text) → 2. the code → 3. Sent.
+// Screens: 1. Your grill (the studio photo, a phone to check they're human, the price) → 2. the code →
+// 3. Sent (the photo, the fitting). Reordered Dec 22: in three weeks 31
+// people finished a design on /configurator, 10 tapped Send and none became a lead.
 import type { MoldId } from '../../../lib/renderSpec';
 import type { PhotoStill } from '../../../lib/photoStage';
 
@@ -60,6 +62,26 @@ export const formatPhone = (value: string) => {
 /** The number in the form the code service takes: +15550123456. */
 export const e164 = (value: string) => `+1${phoneDigits(value)}`;
 
+/**
+ * Screen 1's words. When a studio photo is on offer it leads: it's what the shopper gets for sending. The phone is
+ * asked for as the human check it is, and the same line says plainly that the shop gets the design and may text.
+ */
+export const grillWords = (shop: string, photo: boolean, verified: boolean) => ({
+  title: photo ? 'See your grillz in a studio photo' : 'Here are your grillz',
+  intro: photo ? 'A free AI studio photo of the exact set you just built. It shows up right here in about a minute.' : `Send it to ${shop} to get started.`,
+  contact: verified ? 'Your number' : 'Quick check that you’re human',
+  consent: `${verified ? '' : 'We’ll text you a code. '}${shop} gets your design and may text you about it.${verified ? '' : ' Msg & data rates may apply.'}`,
+  send: photo ? 'Get my free photo' : `Send to ${shop}`,
+  codeFoot: photo ? 'Your photo starts as soon as the code is in.' : 'It sends as soon as the code is in.',
+});
+
+/** The top of Sent. */
+export const sentWords = (shop: string, phone: string, photo: boolean) => ({
+  title: photo ? 'Your photo is developing' : `Sent to ${shop}`,
+  ready: 'Here’s your photo',
+  sub: `${shop} has your design and may text you at ${formatPhone(phone).replace(' ', '\u00a0')}.`,
+});
+
 export type ContactError = { field: 'name' | 'phone'; message: string };
 
 /** The failures that are the shopper's to fix: the number itself. */
@@ -99,7 +121,7 @@ export const resendState = (secondsLeft: number): { canResend: boolean; text: st
 // ---------- which screen comes next ----------
 
 export type FlowEvent =
-  /** "Send to [Shop]" on Your grill. A phone verified on this device skips the code. */
+  /** The send button on Your grill. A phone verified on this device skips the code. */
   | { type: 'send'; verified: boolean }
   /** The 6th digit checked out and the design went. */
   | { type: 'confirmed' }

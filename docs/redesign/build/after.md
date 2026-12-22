@@ -39,6 +39,9 @@ the plan's Decisions table, HANDOFF "After Done: three screens").
 
 ## Decisions made here, and why (for the owner to confirm)
 
+- **Dec 22, screen 1 reordered (owner).** The studio photo leads, name and phone sit right under it as a quick human
+  check, and the fitting moved to Sent. The line that the shop gets the design and may text stays by the phone.
+
 - **Where the photo develops.** In the lab it develops on the stage, in place of the 3D. The contract has no slot
   for it, so: if the builder marks an element over the free part of its stage with `data-after-photo`, AfterFlow
   portals the photo there; otherwise it sits at the top of Sent in the panel (`?stage=0` shows that).
@@ -53,9 +56,9 @@ the plan's Decisions table, HANDOFF "After Done: three screens").
 ## Left / needs other tracks
 
 - **Backend**: check `phoneToken` on `POST /api/leads` and answer `code: "phone"` when it's missing or expired
-  (AfterFlow then asks for a code again). Add `POST /api/lead-extra { leadId, token, instagram?, email? }`
-  (`addToLead()` in `src/lib/leads.ts`): store the handle on the lead, and email the copy. Until then those two
-  fields show the server's error.
+  (AfterFlow then asks for a code again). `POST /api/lead-extra { leadId, token, mold?, instagram?, email? }` is
+  built (Dec 22, `server/leadExtra.ts`): it reprices a changed fitting, puts the handle in the lead's note and
+  emails the copy.
 - **Builder**: mount `<AfterFlow>` in the panel; when `isDepositReturn()` (from `after/sentRecord.ts`) is true on
   load, open it straight away with the saved design; optionally add the `data-after-photo` element on the stage.
 - The studio photo is asked for with the 3D preview only; the Configurator also sends a photo-stage still and

@@ -1,7 +1,8 @@
 import { useId, type ReactNode, type RefObject } from 'react';
 import { CircleCheck, Instagram, MessageCircle, Package, ScanLine, Store, Wallet } from 'lucide-react';
 import type { MoldId } from '../../../lib/renderSpec';
-import { FIT_WORDS, depositWords, formatPhone, sentFooter, type DepositState } from './afterLogic';
+import { FIT_WORDS, depositWords, money, sentFooter, sentWords, type DepositState } from './afterLogic';
+import { radioKeys } from './keys';
 import { Row } from './parts';
 
 const FIT_ICON: Record<MoldId, ReactNode> = { kit: <Package aria-hidden />, own: <ScanLine aria-hidden />, store: <Store aria-hidden /> };
@@ -17,7 +18,16 @@ export type SentScreenProps = {
   /** The still and the photo, for the round pictures in What happens next. */
   still: string;
   finalPhoto: string | null;
+  /** A studio photo was asked for, and whether it has arrived. */
+  photoAsked: boolean;
+  photoReady: boolean;
   mold: MoldId | undefined;
+  /** The fittings to pick from here; empty when there's nothing to choose or the order has started. */
+  fittings: MoldId[];
+  /** What each fitting adds to the price; absent when the shop hides prices. */
+  fitPrice: ((mold: MoldId) => number) | null;
+  onMold: (mold: MoldId) => void;
+  moldMessage: string;
   /** The deposit, when this shop can take one here; null hides the row. */
   deposit: { amount: number; state: DepositState; error: string; note: string } | null;
   onSkip: () => void;
@@ -39,6 +49,7 @@ export type SentScreenProps = {
 export function SentScreen(props: SentScreenProps) {
   const id = useId();
   const { shop, deposit } = props;
+  const words = sentWords(shop, props.phone, props.photoAsked);
   const buttons = sentFooter(deposit?.state ?? null, deposit?.amount ?? 0);
   const fit = props.mold ? FIT_WORDS[props.mold] : null;
   const steps: { title: string; hint?: string; thumb: ReactNode }[] = [
@@ -51,12 +62,38 @@ export function SentScreen(props: SentScreenProps) {
     <>
       <div className="after-head" aria-live="polite">
         <h2 ref={props.headRef} tabIndex={-1}>
-          Sent. {shop} will text you.
+          {props.photoReady ? words.ready : words.title}
         </h2>
-        <p className="sub">At {formatPhone(props.phone)}.</p>
+        <p className="sub">{words.sub}</p>
       </div>
       <div className="after-body">
         {props.photo}
+        {props.fittings.length > 0 && (
+          <section className="sect" aria-labelledby={`${id}-fit`}>
+            <h3 className="sec" id={`${id}-fit`}>
+              How should {shop} get the shape of your teeth?
+            </h3>
+            <div className="rows" role="radiogroup" aria-labelledby={`${id}-fit`} onKeyDown={radioKeys}>
+              {props.fittings.map((mold) => {
+                const price = props.fitPrice?.(mold) ?? 0;
+                return (
+                  <Row
+                    key={mold}
+                    kind="radio"
+                    checked={props.mold === mold}
+                    onSelect={() => props.onMold(mold)}
+                    title={FIT_WORDS[mold].title}
+                    hint={`${price ? `${money(price)} · ` : ''}${FIT_WORDS[mold].hint(shop)}`}
+                    thumb={FIT_ICON[mold]}
+                  />
+                );
+              })}
+            </div>
+            <p className="err" role="alert">
+              {props.moldMessage}
+            </p>
+          </section>
+        )}
         {deposit && (
           <div className="sect">
             {(() => {
@@ -76,7 +113,7 @@ export function SentScreen(props: SentScreenProps) {
 
         <section className="sect" aria-labelledby={`${id}-while`}>
           <h3 className="sec" id={`${id}-while`}>
-            While your photo develops
+            {props.photoAsked && !props.photoReady ? 'While your photo develops' : 'One more thing'}
           </h3>
           <div className="card">
             <div className="field">
