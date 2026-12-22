@@ -168,7 +168,7 @@ export function describeChanges(live: TenantConfig | null, draft: TenantConfig):
       if (text(p0) !== text(p1)) add('Prices', `${gem.label}, ${layout.label.toLowerCase()}: ${text(p0)} → ${text(p1)} per tooth`);
     }),
   );
-  const charmEach = (pricing: typeof p0) => (pricing.charms?.each === undefined ? 'quoted by you' : `${usd(pricing.charms.each)} each`);
+  const charmEach = (pricing: typeof p0) => (pricing.charms?.each === undefined ? 'no price' : `${usd(pricing.charms.each)} each`);
   if (charmEach(p0) !== charmEach(p1)) add('Prices', `Charms: ${charmEach(p0)} → ${charmEach(p1)}`);
   // The fit: amount and how it's counted (permanent look's flat price included, for shops without cut prices).
   CUTS.filter((cut) => draft.catalog.cuts.includes(cut.id)).forEach((cut) => {

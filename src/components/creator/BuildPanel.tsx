@@ -570,17 +570,18 @@ export function PartBody(props: Props) {
   // Charms: on the picked teeth, else the first front tooth without one.
   const charms = catalog.charms;
   const charmCount = charmList(d).length;
-  const quote = `Quoted by ${config.brand.name}`;
   const charmCost = (id: CharmId) => {
     const n = charmPrice(hints, id);
-    return n === undefined ? 'Quoted' : showPrices ? `+${money(n)}` : '';
+    return n !== undefined && showPrices ? `+${money(n)}` : '';
   };
-  const each = charms.length ? charmPrice(hints, charms[0].id) : undefined;
+  const charmPrices = charms.flatMap((c) => charmPrice(hints, c.id) ?? []);
+  const each = charmPrices.length ? Math.min(...charmPrices) : undefined;
+  const sameCharmPrice = new Set(charmPrices).size <= 1;
   const charmSub = charmCount
-    ? `${charmCount} added · ${each === undefined ? `quoted by ${config.brand.name}` : `${price(each)} each`}`
-    : each === undefined || !showPrices
-      ? quote
-      : `${price(each)} each`;
+    ? `${charmCount} added`
+    : each !== undefined && showPrices
+      ? `${sameCharmPrice ? '' : 'From '}${price(each)} each`
+      : '';
   const charmTargets = pk.length ? pk : [];
   return (
     <>

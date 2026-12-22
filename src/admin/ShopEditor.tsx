@@ -1092,18 +1092,9 @@ export function ShopEditor({ mode = 'admin', slug: slugProp, role = 'admin' }: E
             {catalog.charms?.enabled && (
               <>
                 <h3>Charms</h3>
-                <p className="admin-muted admin-section__hint">Or quote each charm — left out of the estimate.</p>
+                <p className="admin-muted admin-section__hint">Customers only see charms once they have a price.</p>
                 <div className="admin-grid admin-grid--prices">
-                  <label className="admin-check">
-                    <input type="checkbox" checked={pricing.charms?.each === undefined} onChange={(event) => update((next) => {
-                      const charms = { ...next.pricing.charms };
-                      if (event.target.checked) delete charms.each;
-                      else charms.each = 150;
-                      next.pricing.charms = charms;
-                    })} />
-                    I quote each charm
-                  </label>
-                  {pricing.charms?.each !== undefined && <Money label="Charm, each" value={pricing.charms.each} onChange={(value) => update((next) => { next.pricing.charms = { ...next.pricing.charms, each: value }; })} />}
+                  <Money label="Charm, each" value={pricing.charms?.each} onChange={(value) => update((next) => { next.pricing.charms = { ...next.pricing.charms, each: value }; })} />
                 </div>
               </>
             )}

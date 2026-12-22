@@ -159,7 +159,7 @@ export const PricingSchema = z.object({
   inscription: priceMap(InscriptionStyleIdSchema),
   /**
    * Charms: a price for each charm (`each`), or per charm (`byId`, which wins). A charm with
-   * neither is quoted by the shop: it shows as "Quoted" and stays out of the estimate. Absent = all quoted.
+   * neither isn't offered (see offerPricedCharms). Absent = no charms offered.
    */
   charms: z.object({ each: money.optional(), byId: priceMap(CharmIdSchema).optional() }).optional(),
   /** Totals below this are raised to it; 0 = no minimum. */
@@ -303,6 +303,17 @@ export const pruneGemPrices = <P extends { gemPerTooth?: Partial<Record<string, 
   return next as P;
 };
 
+/**
+ * Only charms with a price are offered (Haleem, Dec 22: no price, no option). Unpriced ones are dropped
+ * rather than refused, so a shop saved before this rule still loads; with none priced, charms are off.
+ */
+export const offerPricedCharms = (catalog: z.infer<typeof CatalogSchema>, pricing: z.infer<typeof PricingSchema>): z.infer<typeof CatalogSchema> => {
+  if (!catalog.charms?.enabled) return catalog;
+  const ids = catalog.charms.ids.filter((id) => (pricing.charms?.byId?.[id] ?? pricing.charms?.each) !== undefined);
+  // The list is kept when charms go off, so turning them on with a price brings the shop's own picks back.
+  return { ...catalog, charms: ids.length ? { enabled: true, ids } : { ...catalog.charms, enabled: false } };
+};
+
 export const TenantConfigSchema = z
   .object({
     schemaVersion: z.literal(1),
@@ -358,7 +369,7 @@ export const TenantConfigSchema = z
   })
   // Pricing only ever charges for cuts the shop offers: drop entries left over from cuts turned off.
   // The same for named extras and diamond grade tiers.
-  .transform((config) => ({ ...config, builderVersion: config.builderVersion ?? 'v1', pricing: pruneGemPrices(pruneGradePrices(pruneExtraPrices(pruneCutPrices(config.pricing, config.catalog.cuts), config.catalog.extras ?? []), config.catalog.grades ?? []), config.catalog.gems ?? []) }));
+  .transform((config) => ({ ...config, builderVersion: config.builderVersion ?? 'v1', catalog: offerPricedCharms(config.catalog, config.pricing), pricing: pruneGemPrices(pruneGradePrices(pruneExtraPrices(pruneCutPrices(config.pricing, config.catalog.cuts), config.catalog.extras ?? []), config.catalog.grades ?? []), config.catalog.gems ?? []) }));
 
 export type TenantConfig = z.infer<typeof TenantConfigSchema>;
 export type TenantCatalog = TenantConfig['catalog'];

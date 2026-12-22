@@ -217,7 +217,7 @@ export function planInstructions(catalog: Catalog, shopName: string): string {
     optionLines('Cuts', shop.cuts),
     `Fangs: ${catalog.fangs ? 'sold (extended caps on the upper canines)' : 'not sold'}`,
     shop.inscriptionStyles.length ? `${optionLines('Letters', shop.inscriptionStyles)}\nFonts: block, script. Up to ${INSCRIPTION_MAX} letters, numbers or & $ # ! . ' -` : 'Letters: not sold',
-    shop.charms.length ? `${optionLines('Charms (one-of-one pieces built onto one tooth each, quoted by the shop)', shop.charms)}\nCharm teeth: ${Object.keys(CHARM_TEETH).join(', ')}` : 'Charms: not sold',
+    shop.charms.length ? `${optionLines('Charms (one-of-one pieces built onto one tooth each)', shop.charms)}\nCharm teeth: ${Object.keys(CHARM_TEETH).join(', ')}` : 'Charms: not sold',
     shop.extras.length ? optionLines('Tooth decorations (named extras, cut into plain teeth — separate from charms)', shop.extras) : 'Tooth decorations: not sold',
     shop.grades.length ? optionLines('Diamond grades (iced teeth only, per tooth on top of the stone)', shop.grades) : 'Diamond grades: not sold',
     shop.gems.length ? optionLines('Coloured stones (iced teeth only)', shop.gems) : 'Coloured stones: not sold',
