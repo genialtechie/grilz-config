@@ -82,9 +82,11 @@ export const OWN_SITE_PRICING: TenantConfig['pricing'] = {
   cuts: { deep: { amount: 250, per: 'order' }, permanent: { amount: 180, per: 'order' } },
   // Coloured stones (Dec 22), on top of the tooth's stone price. A whole tooth costs what lab diamonds add
   // over moissanite here ($310 against $150 in 10K); one centre stone is a bit under half of that.
+  // Tooth designs (Dec 22, owner): what Vault Nine charges, the one live shop selling them. A whole 3D heart is heart + 3d.
+  extraPerTooth: { cross: 40, star: 35, heart: 35, '3d': 50 },
   gemPerTooth: { ruby: { centre: 75, full: 160 }, sapphire: { centre: 75, full: 160 }, emerald: { centre: 75, full: 160 } },
   gradePerTooth: { 'grown-vvs': 250, 'natural-si-vs': 450, 'natural-vs1': 650 },
 };
 
 /** The demo as VVS Lab's own site serves it: the demo config with the own-site prices. */
-export const OWN_SITE_CONFIG: TenantConfig = { ...VVSLAB_CONFIG, catalog: { ...offerPricedCharms(VVSLAB_CONFIG.catalog, OWN_SITE_PRICING), gems: ['ruby', 'sapphire', 'emerald'] }, pricing: OWN_SITE_PRICING };
+export const OWN_SITE_CONFIG: TenantConfig = { ...VVSLAB_CONFIG, catalog: { ...offerPricedCharms(VVSLAB_CONFIG.catalog, OWN_SITE_PRICING), gems: ['ruby', 'sapphire', 'emerald'], extras: ['cross', 'star', 'heart', '3d'] }, pricing: OWN_SITE_PRICING };
