@@ -20,8 +20,9 @@ import { trialExpired } from '../src/lib/trial.js';
 // (middleware sends it here with ?domain=1), VVS Lab's own public routes
 // (?route=configurator|signup|privacy|terms, rewritten in vercel.json), and
 // /sitemap.xml, /robots.txt, /llms.txt (?route=sitemap|robots|llms), and the
-// dynamic OG cards /og/shop/<slug>.png + /og/configurator.png
-// (?__og=shop|configurator, server/ogImage.ts).
+// dynamic OG cards /og/shop/<slug>.jpg (legacy .png too) and the
+// backward-compatible /og/configurator.png static card
+// (?__og=shop|shop-png|configurator, server/ogImage.ts).
 // It serves the app's index.html with the right head and crawlable summary;
 // the client then renders the page. An unknown shop answers a real 404.
 
@@ -85,12 +86,14 @@ export async function GET(request: Request): Promise<Response> {
   const ogSlugValues = url.searchParams.getAll('__slug');
   const ogRoute =
     ogValues.length === 1 && !url.searchParams.has('domain')
-      ? ogValues[0] === 'shop' && ogSlugValues.length === 1
+      ? (ogValues[0] === 'shop' || ogValues[0] === 'shop-png') && ogSlugValues.length === 1
         ? ('og-shop' as const)
         : ogValues[0] === 'configurator' && ogSlugValues.length === 0
           ? ('og-configurator' as const)
           : null
       : null;
+  // The legacy .png shop route serves the same card transcoded to PNG.
+  const ogFormat = ogValues[0] === 'shop-png' ? ('png' as const) : ('jpeg' as const);
 
   if (route === 'robots') {
     // A shop's own domain points at its own sitemap, not vvslab.io's.
@@ -127,11 +130,12 @@ export async function GET(request: Request): Promise<Response> {
     const response = await handleOgImage(ogRoute, slug, {
       origin,
       // Preview deployments sit behind sign-in; same-origin asset fetches
-      // (poster, static fallback) carry the visitor's session, as below.
+      // (template, static fallback) carry the visitor's session, as below.
       // ogImage attaches it per hop, same-origin only.
       cookie: process.env.VERCEL_ENV === 'preview' ? (request.headers.get('cookie') ?? undefined) : undefined,
       // ?v= is validated against the canonical card version in ogImage.
       versionParams: url.searchParams.getAll('v'),
+      format: ogFormat,
       getTenant: (shopSlug) => getPublishedTenant(shopSlug, process.env),
     });
     // Publishing purges the shop's cached card along with its page.

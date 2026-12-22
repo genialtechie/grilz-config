@@ -1,6 +1,6 @@
 import { posterFor } from '../src/lib/poster.js';
 import { defaultSet, defaultTooth } from '../src/lib/tenant/catalog.js';
-import { configuratorOgImageUrl, OG_HEIGHT, OG_WIDTH, shopOgAlt, shopOgImageUrl, CONFIGURATOR_OG_ALT } from './og.js';
+import { OG_HEIGHT, OG_WIDTH, shopOgAlt, shopOgImageUrl, STATIC_OG_ALT, STATIC_OG_PATH } from './og.js';
 import { shopSummary } from './seo.js';
 import { publicTenant, type PublishedTenant } from './tenants.js';
 
@@ -23,11 +23,12 @@ export function shopHead(html: string, tenant: PublishedTenant, origin: string, 
   const description = `Build your grillz in 3D, see the price and get a studio photo of your exact set from ${name}.`;
   const logo = tenant.config.brand.logo;
   const logoUrl = logo ? (logo.startsWith('http') ? logo : `${origin}${logo.startsWith('/') ? '' : '/'}${logo}`) : null;
-  // The share image is the shop's dynamic card (server/og.ts): name, logo and
-  // grillz visual at 1200x630, versioned by the published config. The demo
-  // canonicalises to /configurator, so it shares that page's card.
-  const image = tenant.kind === 'demo' ? configuratorOgImageUrl(origin) : shopOgImageUrl(origin, tenant.slug, tenant.version);
-  const imageAlt = tenant.kind === 'demo' ? CONFIGURATOR_OG_ALT : shopOgAlt(name);
+  // The share image is the shop's dynamic card (server/og.ts): the static
+  // template with the shop's logo/name in place of the VVS Lab brand,
+  // versioned by the published config. The demo canonicalises to
+  // /configurator, so it shares that page's static card exactly.
+  const image = tenant.kind === 'demo' ? `${origin}${STATIC_OG_PATH}` : shopOgImageUrl(origin, tenant.slug, tenant.version);
+  const imageAlt = tenant.kind === 'demo' ? STATIC_OG_ALT : shopOgAlt(name);
   const url = pageUrl ?? `${origin}/b/${tenant.slug}`;
   let out = html;
   // The home shell's structured data describes VVS Lab, not this shop.
@@ -38,7 +39,7 @@ export function shopHead(html: string, tenant: PublishedTenant, origin: string, 
   out = setTag(out, /<meta\s+property="og:title"[^>]*>/, `<meta property="og:title" content="${escape(title)}" />`);
   out = setTag(out, /<meta\s+property="og:description"[^>]*>/, `<meta property="og:description" content="${escape(description)}" />`);
   out = setTag(out, /<meta\s+property="og:image"[^>]*>/, `<meta property="og:image" content="${escape(image)}" />`);
-  out = setTag(out, /<meta\s+property="og:image:type"[^>]*>/, '<meta property="og:image:type" content="image/png" />');
+  out = setTag(out, /<meta\s+property="og:image:type"[^>]*>/, '<meta property="og:image:type" content="image/jpeg" />');
   out = setTag(out, /<meta\s+property="og:image:width"[^>]*>/, `<meta property="og:image:width" content="${OG_WIDTH}" />`);
   out = setTag(out, /<meta\s+property="og:image:height"[^>]*>/, `<meta property="og:image:height" content="${OG_HEIGHT}" />`);
   out = setTag(out, /<meta\s+property="og:image:alt"[^>]*>/, `<meta property="og:image:alt" content="${escape(imageAlt)}" />`);

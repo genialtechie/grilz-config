@@ -49,8 +49,12 @@
       "destination": "/api/shop-page?__og=configurator"
     },
     {
-      "source": "/og/shop/:slug.png",
+      "source": "/og/shop/:slug.jpg",
       "destination": "/api/shop-page?__og=shop&__slug=:slug"
+    },
+    {
+      "source": "/og/shop/:slug.png",
+      "destination": "/api/shop-page?__og=shop-png&__slug=:slug"
     },
     {
       "source": "/b/:slug",

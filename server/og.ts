@@ -1,8 +1,17 @@
-import { usableAccent } from '../src/lib/tenant/theme.js';
-
-// Dynamic Open Graph cards (1200x630) for shop pages and /configurator.
+// Dynamic Open Graph cards (1200x630) for shop pages.
 //
-// This module is pure: URL shapes, text layout, the SVG the card is drawn
+// The shop card IS the static VVS Lab card (public/assets/vvs/og-vvslab.jpg:
+// off-white dotted background, black "Design your grillz in 3D." headline,
+// grey subcopy, cropped two-tone grillz model on the right) with exactly one
+// change: the small "VVS Lab" brand at the top-left is covered by a cloned
+// patch of the card's own dotted background and replaced by the shop's logo
+// (unboxed, only when it has real transparency) and/or name in the same
+// spot, at the same scale. Nothing else is drawn — no accent colour, pill,
+// button, footer or poster. The configurator and demo pages point at the
+// static card itself; /og/configurator.png stays as a backward-compatible
+// route serving that same static card.
+//
+// This module is pure: URL shapes, name layout, the SVG the name is drawn
 // from, and which logo URLs may be fetched server-side. Rendering lives in
 // server/ogImage.ts (sharp), dynamically imported by api/shop-page.ts only
 // on the /og/* routes so ordinary page loads never pay for it.
@@ -14,7 +23,7 @@ import { usableAccent } from '../src/lib/tenant/theme.js';
 export const OG_WIDTH = 1200;
 export const OG_HEIGHT = 630;
 /** Bump when the card design changes; it is part of every card URL. */
-export const OG_VERSION = 1;
+export const OG_VERSION = 2;
 export const STATIC_OG_PATH = '/assets/vvs/og-vvslab.jpg';
 
 /** Same shape tenants.ts accepts; duplicated so this module stays pure. */
@@ -23,13 +32,15 @@ export const isOgSlug = (slug: string) => SLUG.test(slug);
 
 /**
  * A shop's card URL. The published-config version rides along, so publishing
- * a new name/logo/accent mints a fresh URL and link previews pick it up
- * instead of serving the CDN's copy of the old card.
+ * a new name or logo mints a fresh URL and link previews pick it up instead
+ * of serving the CDN's copy of the old card. JPEG, like the static template
+ * it is rendered from: the card is mostly the template's photograph, and a
+ * PNG of it is several times larger for no visible gain (scrapers such as
+ * WhatsApp drop oversized previews). The legacy .png route still serves,
+ * transcoded, for links already shared.
  */
 export const shopOgImageUrl = (origin: string, slug: string, version: number) =>
-  `${origin}/og/shop/${encodeURIComponent(slug)}.png?v=${OG_VERSION}.${version}`;
-
-export const configuratorOgImageUrl = (origin: string) => `${origin}/og/configurator.png?v=${OG_VERSION}`;
+  `${origin}/og/shop/${encodeURIComponent(slug)}.jpg?v=${OG_VERSION}.${version}`;
 
 // Bidi overrides/isolates, directional marks and zero-width controls can
 // reorder or hide parts of a shop name on the card (and in its alt text),
@@ -51,9 +62,6 @@ export const cleanCardText = (value: string) =>
 export const shopOgAlt = (name: string) =>
   `${cleanCardText(name)}: custom grillz in 3D. Design yours and see an instant quote as you build.`;
 
-export const CONFIGURATOR_OG_ALT =
-  'VVS Lab: custom grillz in 3D. Design yours and see your price instantly.';
-
 export const STATIC_OG_ALT = 'VVS Lab: two-tone gold grillz in 3D. Design your grillz in 3D.';
 
 /** Text going into the card SVG: nothing in it can start markup. */
@@ -65,20 +73,32 @@ export const escapeXml = (value: string) =>
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&apos;');
 
-// --- Title layout ------------------------------------------------------------
-// The text column is ~520px wide (x=72, so text ends by x=592, before the
-// grillz visual). Names wrap onto up to three lines and the type shrinks
-// until they fit both the column width and the vertical region between the
-// header (logo chip or eyebrow) and the pill; a name that still doesn't fit
-// is ellipsised rather than spilling over the visual, the subtitle or the pill.
+// --- Brand-zone geometry -------------------------------------------------------
+// Measured on the static template (1200x630): the "VVS Lab" brand's ink is
+// x72-231, y64-102. The patch that covers it is cloned from the template
+// itself, 240px to the right — a multiple of the 4px dot-grid period, so
+// the dots line up in phase and no rectangle shows. The headline starts at
+// y~308 and the model at x~560; the shop brand must clear both.
 
-const TITLE_MAX_WIDTH = 520;
-const TITLE_SIZES = [84, 76, 68, 60, 52, 44, 38] as const;
-const TITLE_MAX_LINES = 3;
-/** The pill sits at y=516; the subtitle's descenders must clear it. */
-const REGION_BOTTOM = 504;
-/** Title block (line boxes) + gap + two subtitle baselines + descender. */
-const SUBTITLE_ALLOWANCE = 102;
+export const BRAND_PATCH = { x: 56, y: 48, width: 196, height: 72, cloneOffsetX: 240 };
+/** Left margin shared by the template brand, the shop name and the headline. */
+export const NAME_X = 72;
+/** Cap top of the template brand's text; the shop name sits on the same line. */
+export const NAME_CAP_TOP = 72;
+/** Name column: x72 to x502, inside the headline column, clear of the model. */
+export const NAME_MAX_WIDTH = 430;
+/** A transparent logo sits unboxed at the template mark's size, name after it. */
+export const LOGO_MAX = { width: 140, height: 38, centerY: 83, gap: 12 };
+
+// --- Name layout ---------------------------------------------------------------
+// One line at 40px Inter Tight SemiBold (the template brand's scale) when it
+// fits the column; otherwise up to two lines starting at 36px, shrinking
+// until they fit, and ellipsised rather than spilling toward the model or
+// down into the headline. With a logo, the column is what is left after it.
+
+const NAME_ONE_LINE_SIZE = 40;
+const NAME_TWO_LINE_SIZES = [36, 34, 32, 30, 28, 26, 24] as const;
+const NAME_MAX_LINES = 2;
 
 const segmenter = new Intl.Segmenter('en', { granularity: 'grapheme' });
 
@@ -88,10 +108,11 @@ export const graphemes = (text: string): string[] =>
 
 /**
  * Conservative advance width of one grapheme cluster, as a share of the font
- * size. The card renders in Arial/Helvetica where available and a wider
- * fallback (DejaVu Sans bold measures ~0.52em per lowercase letter, ~1.17em
- * per emoji, ~0.98em per CJK glyph) where it is not, so every factor sits
- * above the measured advance: underestimating is what spills text.
+ * size. The name renders in embedded Inter Tight SemiBold (narrower than
+ * these factors) with Arial/Helvetica and wider system fallbacks (DejaVu
+ * Sans semibold measures ~0.52em per lowercase letter, ~1.17em per emoji,
+ * ~0.98em per CJK glyph) behind it, so every factor sits above the measured
+ * advance of even the fallback: underestimating is what spills text.
  */
 const graphemeFactor = (cluster: string) => {
   if (cluster === ' ') return 0.32;
@@ -134,28 +155,28 @@ export const estimateTextWidth = (text: string, fontSize: number) =>
   graphemes(text).reduce((width, cluster) => width + graphemeFactor(cluster) * fontSize, 0);
 
 /** Longest grapheme prefix of `word` that fits the column, at least one cluster. */
-function splitWord(word: string, fontSize: number): [string, string] {
+function splitWord(word: string, fontSize: number, maxWidth: number): [string, string] {
   const clusters = graphemes(word);
   let width = 0;
   let cut = 0;
   while (cut < clusters.length) {
     const next = graphemeFactor(clusters[cut]) * fontSize;
-    if (cut > 0 && width + next > TITLE_MAX_WIDTH) break;
+    if (cut > 0 && width + next > maxWidth) break;
     width += next;
     cut += 1;
   }
   return [clusters.slice(0, cut).join(''), clusters.slice(cut).join('')];
 }
 
-function wrapTitle(text: string, fontSize: number): string[] {
+function wrapName(text: string, fontSize: number, maxWidth: number): string[] {
   const lines: string[] = [];
   let line = '';
   for (const word of text.split(' ')) {
     // A single word wider than the column is hard-split, cluster by cluster,
     // so a flag or an accented letter is never torn in half.
     let rest = word;
-    while (estimateTextWidth(rest, fontSize) > TITLE_MAX_WIDTH) {
-      const [head, tail] = splitWord(rest, fontSize);
+    while (estimateTextWidth(rest, fontSize) > maxWidth) {
+      const [head, tail] = splitWord(rest, fontSize, maxWidth);
       if (line) {
         lines.push(line);
         line = '';
@@ -165,7 +186,7 @@ function wrapTitle(text: string, fontSize: number): string[] {
     }
     if (!rest) continue;
     const candidate = line ? `${line} ${rest}` : rest;
-    if (estimateTextWidth(candidate, fontSize) <= TITLE_MAX_WIDTH) {
+    if (estimateTextWidth(candidate, fontSize) <= maxWidth) {
       line = candidate;
     } else {
       if (line) lines.push(line);
@@ -176,112 +197,69 @@ function wrapTitle(text: string, fontSize: number): string[] {
   return lines;
 }
 
-export type TitleLayout = {
+export type NameLayout = {
   lines: string[];
   fontSize: number;
   lineHeight: number;
-  /** Top of the first title line box. */
-  titleTop: number;
-  /** Baseline of the first subtitle line. */
-  subtitleY: number;
-  regionTop: number;
-  regionBottom: number;
 };
 
 /**
- * Region-aware title layout: the size is the largest at which the wrapped
- * name fits the column in at most three lines AND the title+subtitle block
- * fits between the header and the pill. A three-line ordinary name under a
- * logo chip therefore renders smaller instead of pushing the subtitle into
- * the pill (the old width-only layout overlapped at 84px).
+ * Layout for the shop name in the brand zone. `maxWidth` is the column left
+ * for the name (430px alone, less beside a logo). Two lines at the smallest
+ * size still clear the headline by a wide margin (second baseline ~140).
  */
-export function layoutTitle(raw: string, logoChip = false): TitleLayout {
+export function layoutShopName(raw: string, maxWidth = NAME_MAX_WIDTH): NameLayout {
   const text = cleanCardText(raw) || 'Custom grillz';
-  // The logo chip (y=56, height 104) ends lower than the eyebrow text.
-  const regionTop = logoChip ? 188 : 164;
-  const regionHeight = REGION_BOTTOM - regionTop;
-  const fits = (lines: string[], fontSize: number) =>
-    lines.length <= TITLE_MAX_LINES &&
-    lines.length * Math.round(fontSize * 1.04) + SUBTITLE_ALLOWANCE <= regionHeight;
-
+  const width = Math.max(80, maxWidth);
+  if (estimateTextWidth(text, NAME_ONE_LINE_SIZE) <= width)
+    return { lines: [text], fontSize: NAME_ONE_LINE_SIZE, lineHeight: Math.round(NAME_ONE_LINE_SIZE * 1.17) };
   let lines: string[] = [];
-  let fontSize: number = TITLE_SIZES[TITLE_SIZES.length - 1];
-  for (const size of TITLE_SIZES) {
+  let fontSize: number = NAME_TWO_LINE_SIZES[NAME_TWO_LINE_SIZES.length - 1];
+  for (const size of NAME_TWO_LINE_SIZES) {
     fontSize = size;
-    lines = wrapTitle(text, size);
-    if (fits(lines, size)) break;
-    if (size === TITLE_SIZES[TITLE_SIZES.length - 1]) {
-      // Still too much at the smallest size: keep three lines, ellipsise.
-      lines = lines.slice(0, TITLE_MAX_LINES);
-      let last = graphemes(lines[TITLE_MAX_LINES - 1]);
-      while (last.length > 1 && estimateTextWidth(`${last.join('')}…`, size) > TITLE_MAX_WIDTH)
+    lines = wrapName(text, size, width);
+    if (lines.length <= NAME_MAX_LINES) break;
+    if (size === NAME_TWO_LINE_SIZES[NAME_TWO_LINE_SIZES.length - 1]) {
+      // Still too much at the smallest size: keep two lines, ellipsise.
+      lines = lines.slice(0, NAME_MAX_LINES);
+      let last = graphemes(lines[NAME_MAX_LINES - 1]);
+      while (last.length > 1 && estimateTextWidth(`${last.join('')}…`, size) > width)
         last = last.slice(0, -1);
-      lines[TITLE_MAX_LINES - 1] = `${last.join('').trimEnd()}…`;
+      lines[NAME_MAX_LINES - 1] = `${last.join('').trimEnd()}…`;
     }
   }
-  const lineHeight = Math.round(fontSize * 1.04);
-  const blockHeight = lines.length * lineHeight + SUBTITLE_ALLOWANCE;
-  // Title + subtitle are centred as one block in the region.
-  const titleTop = Math.floor(regionTop + Math.max(0, (regionHeight - blockHeight) / 2));
-  const subtitleY = titleTop + lines.length * lineHeight + 48;
-  return { lines, fontSize, lineHeight, titleTop, subtitleY, regionTop, regionBottom: REGION_BOTTOM };
+  return { lines, fontSize, lineHeight: Math.round(fontSize * 1.17) };
 }
 
-// --- Card SVG ----------------------------------------------------------------
-
-export type OgCard = {
-  /** Small caps line above the title; omitted when a logo chip is drawn. */
-  eyebrow?: string;
-  title: string;
-  subtitle: [string, string];
-  pill: string;
-  accent: string;
-  /** Draw the empty logo chip; the renderer composites the logo into it. */
-  logoChip: boolean;
-  footer?: string;
-};
-
-/** Where the logo sits inside its chip (the renderer centres it here). */
-export const LOGO_BOX = { x: 72, y: 56, width: 300, height: 104, innerWidth: 260, innerHeight: 72 };
-
-const FALLBACK_ACCENT = '#ce4257';
-
-export function buildOgSvg(card: OgCard): string {
-  const accent = /^#[0-9a-f]{6}$/i.test(card.accent) ? usableAccent(card.accent) : FALLBACK_ACCENT;
-  const { lines, fontSize, lineHeight, titleTop, subtitleY } = layoutTitle(card.title, card.logoChip);
-  const titleLines = lines
+/**
+ * The transparent SVG overlay carrying only the shop name, composited over
+ * the patched template. `fontCss` is the renderer's @font-face for the
+ * embedded Inter Tight; without it the Arial/Helvetica fallback stack is
+ * used (the layout estimates already allow for those wider faces).
+ */
+export function buildShopNameSvg(name: string, x: number, maxWidth: number, fontCss = ''): string {
+  const { lines, fontSize, lineHeight } = layoutShopName(name, maxWidth);
+  // Baseline from the template brand's cap top (cap height ~0.72em).
+  const firstBaseline = NAME_CAP_TOP + Math.round(fontSize * 0.72);
+  const text = lines
     .map(
       (line, index) =>
-        `<text x="72" y="${titleTop + fontSize + index * lineHeight}" font-size="${fontSize}" font-weight="700" letter-spacing="-1.5" fill="#171512">${escapeXml(line)}</text>`,
+        `<text x="${x}" y="${firstBaseline + index * lineHeight}" font-size="${fontSize}" font-weight="600" letter-spacing="-0.5" fill="#11100e">${escapeXml(line)}</text>`,
     )
     .join('');
-  const pill = cleanCardText(card.pill);
-  const pillWidth = Math.round(estimateTextWidth(pill, 28) + 64);
-  const header = card.logoChip
-    ? `<rect x="${LOGO_BOX.x}" y="${LOGO_BOX.y}" width="${LOGO_BOX.width}" height="${LOGO_BOX.height}" rx="24" fill="#ffffff" stroke="#e6e0d5" stroke-width="2"/>`
-    : `<rect x="72" y="72" width="56" height="8" rx="4" fill="${accent}"/><text x="72" y="132" font-size="27" font-weight="700" letter-spacing="5" fill="${accent}">${escapeXml(cleanCardText(card.eyebrow ?? '').toUpperCase())}</text>`;
-  const footer = card.footer
-    ? `<text x="72" y="600" font-size="22" fill="#8a8378">${escapeXml(cleanCardText(card.footer))}</text>`
-    : '';
   return [
-    `<svg xmlns="http://www.w3.org/2000/svg" width="${OG_WIDTH}" height="${OG_HEIGHT}" viewBox="0 0 ${OG_WIDTH} ${OG_HEIGHT}" font-family="Arial, Helvetica, sans-serif">`,
-    '<rect width="1200" height="630" fill="#f8f7f4"/>',
-    `<circle cx="945" cy="320" r="305" fill="${accent}" opacity="0.1"/>`,
-    header,
-    titleLines,
-    `<text x="72" y="${subtitleY}" font-size="34" fill="#57534b">${escapeXml(cleanCardText(card.subtitle[0]))}</text>`,
-    `<text x="72" y="${subtitleY + 44}" font-size="34" fill="#57534b">${escapeXml(cleanCardText(card.subtitle[1]))}</text>`,
-    `<rect x="72" y="516" width="${pillWidth}" height="58" rx="29" fill="${accent}"/>`,
-    `<text x="${72 + pillWidth / 2}" y="554" font-size="28" font-weight="700" fill="#ffffff" text-anchor="middle">${escapeXml(pill)}</text>`,
-    footer,
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${OG_WIDTH}" height="${OG_HEIGHT}" viewBox="0 0 ${OG_WIDTH} ${OG_HEIGHT}" font-family="'Inter Tight', Arial, Helvetica, sans-serif">`,
+    fontCss ? `<style>${fontCss}</style>` : '',
+    text,
     '</svg>',
   ].join('');
 }
 
+
 // --- Logo fetching safety ------------------------------------------------------
 // A shop's logo field is free text in the config, and the card renderer
 // fetches it server-side, so it is an SSRF surface — including against
-// ourselves: a logo pointing at /og/shop/<slug>.png would make the renderer
+// ourselves: a logo pointing at /og/shop/<slug>.jpg would make the renderer
 // fetch its own card endpoint, and /api/* is never an image we should pull.
 // Host alone is therefore not enough; the PATH is allowlisted per host kind:
 //   * platform hosts (vvslab.io / magpollo.com and subdomains) and
@@ -381,7 +359,7 @@ export function isFetchableLogoUrl(url: URL, origin: string): boolean {
   return safeLogoUrl(url.toString(), origin) !== null;
 }
 
-/** Poster / static-card fetches: same-origin /assets/* only, every hop. */
+/** Template / static-card fetches: same-origin /assets/* only, every hop. */
 export function isFetchableAssetUrl(url: URL, origin: string): boolean {
   if (isDeniedImagePath(url.pathname)) return false;
   return url.origin === new URL(origin).origin && isFileUnder(url.pathname, '/assets/');

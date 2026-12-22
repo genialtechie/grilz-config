@@ -1,44 +1,53 @@
-import sharp, { type OverlayOptions } from 'sharp';
-import { posterFor } from '../src/lib/poster.js';
-import { defaultSet, defaultTooth } from '../src/lib/tenant/catalog.js';
+import sharp, { type OverlayOptions, type Sharp } from 'sharp';
 import {
-  buildOgSvg,
-  configuratorOgImageUrl,
+  BRAND_PATCH,
+  buildShopNameSvg,
   isFetchableAssetUrl,
   isFetchableLogoUrl,
   isOgSlug,
-  LOGO_BOX,
+  LOGO_MAX,
+  NAME_MAX_WIDTH,
+  NAME_X,
   OG_HEIGHT,
   OG_VERSION,
   OG_WIDTH,
   safeLogoUrl,
   shopOgImageUrl,
   STATIC_OG_PATH,
-  type OgCard,
 } from './og.js';
+import { INTER_TIGHT_WOFF2_BASE64 } from './ogFont.js';
 import type { PublishedTenant, TenantLookup } from './tenants.js';
 
-// Rendering for the dynamic OG cards (server/og.ts has the pure parts).
+// Rendering for the shop OG card (server/og.ts has the pure parts).
 // api/shop-page.ts imports this module dynamically on /og/* routes only, so
 // sharp stays out of the page-serving path.
 //
-// Failure policy: a logo that cannot be fetched safely just leaves the card
-// logo-less. Anything else going wrong (poster unreachable, sharp error,
-// unknown shop) serves the static card instead — a link preview must never
-// be a broken image. The static fallback is transcoded to PNG so its type
-// matches the .png URL and the og:image:type the page declared.
+// The card is the static template with only its top-left brand swapped for
+// the shop's: a patch cloned from the template's own dotted background
+// covers "VVS Lab", then the shop's transparent logo (unboxed) and name go
+// in the same spot. Headline, subcopy and model are the template's pixels,
+// re-encoded once as JPEG (the .jpg card URL; the legacy .png route gets
+// the same pixels as PNG).
+//
+// Failure policy: a logo that cannot be fetched safely, or that has no real
+// transparency (a baked background would show as a box on the dotted card),
+// just leaves the card name-only. Anything else going wrong (template
+// unreachable, sharp error, unknown shop) serves the static card instead —
+// a link preview must never be a broken image.
 //
 // Tenant states: live shops get their card; paused shops get their card
 // with X-Robots-Tag: noindex (their page is noindex too); fixture and
 // offboarded shops get the static fallback, noindex — a test shop or a
 // closed shop must not keep minting branded cards. The demo's card is the
-// configurator card it canonicalises to.
+// static card its page points at. /og/configurator.png is backward
+// compatibility only: it serves the static card as PNG, whatever ?v= says,
+// and no page points at it any more.
 
 const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp'];
 const LOGO_MAX_BYTES = 2 * 1024 * 1024; // the upload cap in the shop editor
-const POSTER_MAX_BYTES = 3 * 1024 * 1024;
+const TEMPLATE_MAX_BYTES = 3 * 1024 * 1024;
 const FETCH_TIMEOUT_MS = 2500;
-/** Poster + logo together, redirects included, must land inside this. */
+/** Template + logo together, redirects included, must land inside this. */
 const FETCH_DEADLINE_MS = 4000;
 const MAX_REDIRECTS = 3;
 
@@ -166,12 +175,33 @@ async function fetchImage(
   throw new ImageError('image redirect not followed', true);
 }
 
+export type OgRenderDeps = {
+  origin: string;
+  fetchImpl?: FetchImpl;
+  /** Forwarded only to same-origin hops (preview deployments sit behind sign-in). */
+  cookie?: string;
+  /** Overall template+logo fetch deadline; tests shrink it. */
+  fetchDeadlineMs?: number;
+};
+
+export type OgFormat = 'jpeg' | 'png';
+
+type RenderedCard = { bytes: Buffer; retryCache: boolean };
+
+const FONT_CSS = `@font-face{font-family:'Inter Tight';src:url(data:font/woff2;base64,${INTER_TIGHT_WOFF2_BASE64}) format('woff2');font-weight:100 900;}`;
+
 /**
- * Decodes and re-encodes an untrusted image at card size; rejects bombs.
- * EXIF orientation is applied (a phone-photo logo must not render sideways)
- * and small images are never enlarged into blur.
+ * Decodes an untrusted logo for the brand zone, or returns null when it
+ * must not be drawn: no alpha channel, fully opaque, or a baked background
+ * (an opaque border all the way round) would sit on the dotted card as a
+ * visible box, so those shops get their name only. Transparent logos are
+ * trimmed of their transparent margin and fitted unboxed at the template
+ * mark's height; small logos are never enlarged into blur. EXIF orientation
+ * is applied so a phone-photo logo does not render sideways.
  */
-async function prepareImage(bytes: Buffer, width: number, height?: number): Promise<Buffer> {
+async function prepareLogo(
+  bytes: Buffer,
+): Promise<{ png: Buffer; width: number; height: number } | null> {
   try {
     const image = sharp(bytes, { limitInputPixels: 4096 * 4096 });
     const meta = await image.metadata();
@@ -179,131 +209,136 @@ async function prepareImage(bytes: Buffer, width: number, height?: number): Prom
       throw new ImageError('unsupported image format', true);
     if (!meta.width || !meta.height || meta.width > 8192 || meta.height > 8192)
       throw new ImageError('image dimensions', true);
-    return await image
+    if (!meta.hasAlpha) return null;
+    // Downscale before reading raw pixels: the alpha verdict is the same at
+    // 4x card size, and a huge logo never becomes a huge raw buffer.
+    const scaled = await image
       .rotate()
-      .resize(
-        height
-          ? { width, height, fit: 'inside', withoutEnlargement: true }
-          : { width, withoutEnlargement: true },
-      )
+      .resize({ width: LOGO_MAX.width * 4, height: LOGO_MAX.height * 4, fit: 'inside', withoutEnlargement: true })
       .png()
       .toBuffer();
+    const { data, info } = await sharp(scaled).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+    const alphaAt = (x: number, y: number) => data[(y * info.width + x) * info.channels + 3];
+    let border = 0;
+    let opaqueBorder = 0;
+    for (let x = 0; x < info.width; x += 1)
+      for (const y of [0, info.height - 1]) {
+        border += 1;
+        if (alphaAt(x, y) > 250) opaqueBorder += 1;
+      }
+    for (let y = 1; y < info.height - 1; y += 1)
+      for (const x of [0, info.width - 1]) {
+        border += 1;
+        if (alphaAt(x, y) > 250) opaqueBorder += 1;
+      }
+    // A baked background touches every edge; a transparent logo's artwork
+    // does not (a tight-cropped wordmark still leaves most of the border
+    // clear). 95% leaves room for rounded-corner baked backgrounds.
+    if (border > 0 && opaqueBorder / border >= 0.95) return null;
+    const png = await sharp(scaled)
+      .trim({ threshold: 10 })
+      .resize({ width: LOGO_MAX.width, height: LOGO_MAX.height, fit: 'inside', withoutEnlargement: true })
+      .png()
+      .toBuffer();
+    const placed = await sharp(png).metadata();
+    if (!placed.width || !placed.height) return null;
+    return { png, width: placed.width, height: placed.height };
   } catch (error) {
     if (error instanceof ImageError) throw error;
-    // Undecodable bytes are deterministic for this logo/poster URL.
+    // Undecodable bytes are deterministic for this logo URL.
     throw new ImageError(error instanceof Error ? error.message : 'image decode failed', true);
   }
 }
 
-export type OgRenderDeps = {
-  origin: string;
-  fetchImpl?: FetchImpl;
-  /** Forwarded only to same-origin hops (preview deployments sit behind sign-in). */
-  cookie?: string;
-  /** Overall poster+logo fetch deadline; tests shrink it. */
-  fetchDeadlineMs?: number;
-};
+/** The static template at card size, decoded losslessly for compositing. */
+async function templateBase(bytes: Buffer): Promise<Buffer> {
+  try {
+    return await sharp(bytes, { limitInputPixels: 4096 * 4096 })
+      .rotate()
+      .resize(OG_WIDTH, OG_HEIGHT, { fit: 'cover' })
+      .png()
+      .toBuffer();
+  } catch (error) {
+    throw new ImageError(error instanceof Error ? error.message : 'template decode failed', true);
+  }
+}
 
-type RenderedCard = { png: Buffer; retryCache: boolean };
+const encodeCard = (image: Sharp, format: OgFormat) =>
+  format === 'jpeg'
+    ? // q90 with 4:4:4 chroma: the template's model and the black name
+      // stay sharp at roughly the static card's own file size.
+      image.jpeg({ quality: 90, mozjpeg: true, chromaSubsampling: '4:4:4' }).toBuffer()
+    : image.png({ compressionLevel: 9 }).toBuffer();
 
-async function renderCard(
-  card: OgCard,
-  posterPath: string,
-  logo: string | undefined,
+export async function renderShopOg(
+  tenant: PublishedTenant,
   deps: OgRenderDeps,
+  format: OgFormat = 'jpeg',
 ): Promise<RenderedCard> {
   const fetchImpl = deps.fetchImpl ?? fetch;
   const deadlineAt = Date.now() + (deps.fetchDeadlineMs ?? FETCH_DEADLINE_MS);
   const shared = { fetchImpl, origin: deps.origin, cookie: deps.cookie, deadlineAt };
+  const brand = tenant.config.brand;
 
-  // The grillz visual: the poster still of the set the builder opens on.
-  const posterPromise = fetchImage(new URL(posterPath, deps.origin), {
+  // Template and logo fetch in parallel under one deadline, so a slow logo
+  // cannot stack its timeout behind the template's. The logo is decoration:
+  // any trouble with it (unsafe URL, fetch failure, baked background) leaves
+  // a name-only card. An unsafe or opaque logo is deterministic for this
+  // config version, so that card caches normally; only a transient fetch
+  // failure earns the retry TTL.
+  const templatePromise = fetchImage(new URL(STATIC_OG_PATH, deps.origin), {
     ...shared,
-    maxBytes: POSTER_MAX_BYTES,
+    maxBytes: TEMPLATE_MAX_BYTES,
     validate: (url) => isFetchableAssetUrl(url, deps.origin),
-  }).then((bytes) => prepareImage(bytes, 660));
-  // The logo is decoration: any trouble with it leaves a logo-less card. An
-  // unsafe logo URL is deterministic for this config version, so the
-  // logo-less card caches normally; only a transient fetch failure earns
-  // the retry TTL. Poster and logo fetch in parallel under one deadline,
-  // so a slow logo cannot stack its timeout behind the poster's.
-  const logoUrl = safeLogoUrl(logo, deps.origin);
-  const logoPromise: Promise<{ png: Buffer | null; retryCache: boolean }> = logoUrl
+  }).then(templateBase);
+  const logoUrl = safeLogoUrl(brand.logo, deps.origin);
+  const logoPromise: Promise<{
+    logo: { png: Buffer; width: number; height: number } | null;
+    retryCache: boolean;
+  }> = logoUrl
     ? fetchImage(logoUrl, {
         ...shared,
         maxBytes: LOGO_MAX_BYTES,
         // Every hop must pass the same allowlist the first URL did.
         validate: (url) => isFetchableLogoUrl(url, deps.origin),
       })
-        .then(async (bytes) => ({
-          png: await prepareImage(bytes, LOGO_BOX.innerWidth, LOGO_BOX.innerHeight),
-          retryCache: false,
-        }))
-        .catch((error: unknown) => ({ png: null, retryCache: !isDeterministic(error) }))
-    : Promise.resolve({ png: null, retryCache: false });
+        .then(async (bytes) => ({ logo: await prepareLogo(bytes), retryCache: false }))
+        .catch((error: unknown) => ({ logo: null, retryCache: !isDeterministic(error) }))
+    : Promise.resolve({ logo: null, retryCache: false });
 
-  const [poster, logoResult] = await Promise.all([posterPromise, logoPromise]);
-  const logoPng = logoResult.png;
-  const posterMeta = await sharp(poster).metadata();
+  const [base, logoResult] = await Promise.all([templatePromise, logoPromise]);
+  const logo = logoResult.logo;
 
-  const composites: OverlayOptions[] = [
-    {
-      input: poster,
-      left: OG_WIDTH - (posterMeta.width ?? 660) + 40,
-      top: Math.round((OG_HEIGHT - (posterMeta.height ?? 330)) / 2) + 30,
-    },
-  ];
-  if (logoPng) {
-    const meta = await sharp(logoPng).metadata();
-    composites.push({
-      input: logoPng,
-      left: LOGO_BOX.x + Math.round((LOGO_BOX.width - (meta.width ?? LOGO_BOX.innerWidth)) / 2),
-      top: LOGO_BOX.y + Math.round((LOGO_BOX.height - (meta.height ?? LOGO_BOX.innerHeight)) / 2),
-    });
-  }
-  const png = await sharp(Buffer.from(buildOgSvg({ ...card, logoChip: Boolean(logoPng) })))
-    .composite(composites)
-    .png({ compressionLevel: 9 })
+  // Cover the template brand with its own dotted background, cloned 240px
+  // right (a multiple of the 4px dot period, so the phase matches).
+  const patch = await sharp(base)
+    .extract({
+      left: BRAND_PATCH.x + BRAND_PATCH.cloneOffsetX,
+      top: BRAND_PATCH.y,
+      width: BRAND_PATCH.width,
+      height: BRAND_PATCH.height,
+    })
+    .png()
     .toBuffer();
-  return { png, retryCache: logoResult.retryCache };
-}
 
-export async function renderShopOg(tenant: PublishedTenant, deps: OgRenderDeps): Promise<RenderedCard> {
-  const brand = tenant.config.brand;
-  const poster =
-    posterFor(defaultTooth(tenant.config.catalog), defaultSet(tenant.config.catalog, tenant.config.pricing)) ??
-    '/assets/posters/set-yellow.webp';
-  return renderCard(
-    {
-      eyebrow: 'Custom grillz',
-      title: brand.name,
-      subtitle: ['Design your custom grillz in 3D', 'and see the price as you build.'],
-      pill: 'Instant quote as you build',
-      accent: brand.accent,
-      logoChip: false,
-      footer: brand.poweredBy ? 'Powered by VVS Lab' : undefined,
-    },
-    poster,
-    brand.logo,
-    deps,
-  );
-}
-
-export async function renderConfiguratorOg(deps: OgRenderDeps): Promise<RenderedCard> {
-  return renderCard(
-    {
-      eyebrow: 'VVS Lab',
-      title: 'Design your custom grillz',
-      subtitle: ['Pick your teeth, metal, style', 'and stones in 3D.'],
-      pill: 'See your price instantly',
-      accent: '#CE4257',
-      logoChip: false,
-      footer: 'vvslab.io/configurator',
-    },
-    '/assets/posters/set-yellow.webp',
-    '/assets/vvs/logo-mark.png',
-    deps,
-  );
+  const composites: OverlayOptions[] = [{ input: patch, left: BRAND_PATCH.x, top: BRAND_PATCH.y }];
+  let nameX = NAME_X;
+  if (logo) {
+    composites.push({
+      input: logo.png,
+      left: NAME_X,
+      top: Math.round(LOGO_MAX.centerY - logo.height / 2),
+    });
+    nameX = NAME_X + logo.width + LOGO_MAX.gap;
+  }
+  const nameMaxWidth = NAME_X + NAME_MAX_WIDTH - nameX;
+  composites.push({
+    input: Buffer.from(buildShopNameSvg(brand.name, nameX, nameMaxWidth, FONT_CSS)),
+    left: 0,
+    top: 0,
+  });
+  const bytes = await encodeCard(sharp(base).composite(composites), format);
+  return { bytes, retryCache: logoResult.retryCache };
 }
 
 // --- Route handler -------------------------------------------------------------
@@ -324,12 +359,14 @@ export type OgHandlerDeps = OgRenderDeps & {
    * Undefined skips the check (internal callers).
    */
   versionParams?: string[];
+  /** 'png' only for the legacy /og/shop/<slug>.png route; cards are JPEG. */
+  format?: OgFormat;
 };
 
-const imageResponse = (png: Buffer, cache: string, noindex: boolean) =>
-  new Response(new Uint8Array(png), {
+const imageResponse = (bytes: Buffer, format: OgFormat, cache: string, noindex: boolean) =>
+  new Response(new Uint8Array(bytes), {
     headers: {
-      'Content-Type': 'image/png',
+      'Content-Type': format === 'jpeg' ? 'image/jpeg' : 'image/png',
       'Cache-Control': cache,
       'X-Content-Type-Options': 'nosniff',
       ...(noindex ? { 'X-Robots-Tag': 'noindex' } : {}),
@@ -347,26 +384,30 @@ const canonicalRedirect = (location: string, noindex: boolean) =>
   });
 
 /**
- * The static card, transcoded to PNG so the served type matches the .png
- * URL and the declared og:image:type; a redirect to the JPEG only if even
- * that fails.
+ * The static card in the requested format: exact bytes when the template
+ * already is a 1200x630 JPEG, transcoded otherwise, and a redirect to the
+ * JPEG only if even that fails.
  */
-async function staticFallback(deps: OgRenderDeps, noindex: boolean): Promise<Response> {
+async function staticCard(
+  deps: OgRenderDeps,
+  format: OgFormat,
+  cache: string,
+  noindex: boolean,
+): Promise<Response> {
   try {
     const bytes = await fetchImage(new URL(STATIC_OG_PATH, deps.origin), {
-      maxBytes: POSTER_MAX_BYTES,
+      maxBytes: TEMPLATE_MAX_BYTES,
       validate: (url) => isFetchableAssetUrl(url, deps.origin),
       fetchImpl: deps.fetchImpl ?? fetch,
       origin: deps.origin,
       cookie: deps.cookie,
       deadlineAt: Date.now() + (deps.fetchDeadlineMs ?? FETCH_DEADLINE_MS),
     });
-    const png = await sharp(bytes, { limitInputPixels: 4096 * 4096 })
-      .rotate()
-      .resize(OG_WIDTH, OG_HEIGHT, { fit: 'cover' })
-      .png({ compressionLevel: 9 })
-      .toBuffer();
-    return imageResponse(png, RETRY_CACHE, noindex);
+    const meta = await sharp(bytes, { limitInputPixels: 4096 * 4096 }).metadata();
+    if (format === 'jpeg' && meta.format === 'jpeg' && meta.width === OG_WIDTH && meta.height === OG_HEIGHT)
+      return imageResponse(bytes, 'jpeg', cache, noindex);
+    const base = await templateBase(bytes);
+    return imageResponse(await encodeCard(sharp(base), format), format, cache, noindex);
   } catch {
     return new Response(null, {
       status: 302,
@@ -379,52 +420,56 @@ async function staticFallback(deps: OgRenderDeps, noindex: boolean): Promise<Res
   }
 }
 
+const staticFallback = (deps: OgRenderDeps, format: OgFormat, noindex: boolean) =>
+  staticCard(deps, format, RETRY_CACHE, noindex);
+
 /**
- * Serves /og/shop/<slug>.png and /og/configurator.png. The slug is the only
- * input; card text comes from the published config, so no query parameter
- * can put words on a branded card. ?v= is only ever compared against the
- * canonical version and answered with a redirect to the URL we build.
+ * Serves /og/shop/<slug>.jpg (and the legacy .png) and /og/configurator.png.
+ * The slug is the only input; card text comes from the published config, so
+ * no query parameter can put words on a branded card. ?v= is only ever
+ * compared against the canonical version and answered with a redirect to
+ * the URL we build.
  */
 export async function handleOgImage(
   route: 'og-shop' | 'og-configurator',
   slug: string | null,
   deps: OgHandlerDeps,
 ): Promise<Response> {
+  const format = deps.format ?? 'jpeg';
   const versionOk = (expected: string) =>
     deps.versionParams === undefined ||
     (deps.versionParams.length === 1 && deps.versionParams[0] === expected);
   try {
     if (route === 'og-configurator') {
-      if (!versionOk(String(OG_VERSION)))
-        return canonicalRedirect(configuratorOgImageUrl(deps.origin), false);
-      const rendered = await renderConfiguratorOg(deps);
-      return imageResponse(rendered.png, rendered.retryCache ? RETRY_CACHE : CARD_CACHE, false);
+      // Backward compatibility: links already shared keep getting the
+      // static card (as PNG, matching the URL), whatever version they carry.
+      return staticCard(deps, 'png', CARD_CACHE, false);
     }
 
-    if (!slug || !isOgSlug(slug)) return staticFallback(deps, true);
+    if (!slug || !isOgSlug(slug)) return staticFallback(deps, format, true);
     const lookup = await deps.getTenant(slug);
     if (!lookup.ok) {
       // A missing shop is deterministic (noindex the generic card); a
       // database outage is not — the next scrape should retry, indexable.
-      return staticFallback(deps, lookup.reason !== 'unavailable');
+      return staticFallback(deps, format, lookup.reason !== 'unavailable');
     }
     const tenant = lookup.tenant;
-    // The demo canonicalises to /configurator, so its card does too.
+    // The demo canonicalises to /configurator, whose card is the static one.
     if (tenant.kind === 'demo')
-      return canonicalRedirect(configuratorOgImageUrl(deps.origin), false);
+      return canonicalRedirect(`${deps.origin}${STATIC_OG_PATH}`, false);
     // Fixture (internal test) and offboarded (closed) shops serve the
     // generic card, never a branded one, and stay out of image indexes.
     if (tenant.kind === 'fixture' || tenant.status === 'offboarded')
-      return staticFallback(deps, true);
+      return staticFallback(deps, format, true);
     // Paused shops still preview as themselves (their page does), but the
     // card is noindex like the page; live shops are indexable.
     const noindex = tenant.status !== 'live';
     if (!versionOk(`${OG_VERSION}.${tenant.version}`))
       return canonicalRedirect(shopOgImageUrl(deps.origin, tenant.slug, tenant.version), noindex);
-    const rendered = await renderShopOg(tenant, deps);
-    return imageResponse(rendered.png, rendered.retryCache ? RETRY_CACHE : CARD_CACHE, noindex);
+    const rendered = await renderShopOg(tenant, deps, format);
+    return imageResponse(rendered.bytes, format, rendered.retryCache ? RETRY_CACHE : CARD_CACHE, noindex);
   } catch (error) {
     console.error('og card render failed', route, slug, error instanceof Error ? error.message : error);
-    return staticFallback(deps, false);
+    return staticFallback(deps, route === 'og-configurator' ? 'png' : format, false);
   }
 }
