@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { CUTS, ENAMELS, GEM_LAYOUTS, ICED_FINISHES, INSCRIPTION_FONTS, INSCRIPTION_MAX, INSCRIPTION_PER_TOOTH, KARATS, METALS, OPALS, PVD_COLORS, SETTINGS, STYLES, gemOf, gradesForStone, icedBorder, isGold, label, type CharmId, type EnamelId, type InscriptionFontId, type ToothDesign } from '../../lib/renderSpec';
+import { CUTS, ENAMELS, GEM_LAYOUTS, ICED_FINISHES, INSCRIPTION_FONTS, INSCRIPTION_MAX, INSCRIPTION_PER_TOOTH, KARATS, METALS, OPALS, PVD_COLORS, SETTINGS, SHAPES, STYLES, gemOf, gradesForStone, icedBorder, isGold, label, type CharmId, type EnamelId, type InscriptionFontId, type ToothDesign } from '../../lib/renderSpec';
 import { charmPrice, extraPrice, feeLabel, gemPrice, gradePrice, priceHints, type VolumeHint } from '../../lib/pricing';
 import { SetPicture } from './SetPicture';
 import {
@@ -587,7 +587,7 @@ export function PartBody(props: Props) {
     <>
       {catalog.extras.length > 0 && (
         <>
-          <p className="lab">Tooth decorations — designs cut into the tooth itself</p>
+          <p className="lab">Tooth designs</p>
           {targets.every((k) => d.designs[k].type === 'iced') ? (
             <p className="locked">Iced teeth are covered edge to edge in stones, so there is nowhere to put a decoration.</p>
           ) : (
@@ -604,7 +604,9 @@ export function PartBody(props: Props) {
                 ))}
               </div>
               <p className="note">
-                Per tooth, on the teeth you picked{whole ? ' (the whole set)' : ''}. These are cut into the metal — not the one-of-one charms below, which are separate pieces built onto the tooth.
+                Per tooth, on the teeth you picked{whole ? ' (the whole set)' : ''}.
+                {catalog.extras.some((extra) => (SHAPES as readonly string[]).includes(extra.id)) &&
+                  ` A heart, star or cross is cut out of the cap.${catalog.styles.some((s) => s.id === 'open-face') ? ' With an open face it sits inside the frame.' : ''}${catalog.extras.some((extra) => extra.id === '3d') ? ' Add 3D design and the shape becomes the whole piece.' : ''}`}
               </p>
             </>
           )}
