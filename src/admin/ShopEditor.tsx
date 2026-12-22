@@ -1,7 +1,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { Archive, ArrowLeft, Eye, EyeOff, Pause, Play, Rocket, Save, Trash2, Upload, X } from 'lucide-react';
-import { CHARMS, CUTS, DIAMOND_GRADES, GRILLZ_TYPES, INSCRIPTION_STYLES, KARATS, MAX_ADD_ONS, METALS, MOLDS, SETTINGS, STONES, STYLES, TOOTH_EXTRAS, type CutId, type ExtraId, type GradeId } from '../lib/renderSpec';
+import { CHARMS, CUTS, DIAMOND_GRADES, GEM_LAYOUTS, GEMS, GRILLZ_TYPES, INSCRIPTION_STYLES, KARATS, MAX_ADD_ONS, METALS, MOLDS, SETTINGS, STONES, STYLES, TOOTH_EXTRAS, type CutId, type ExtraId, type GradeId } from '../lib/renderSpec';
 import { describeChanges } from '../lib/tenant/diff';
 import { CUT_UNITS, FONT_PAIRS, PRICE_DISPLAYS, parseTenantConfig, type ICED_KEYS, type TenantConfig, type TenantPricing } from '../lib/tenant/schema';
 import { cutPrice, feeLabel, icedOpalPrice, icedOpenFacePrice, metalPerTooth, patchIcedOpal, patchIcedOpenFace, type CutPrice } from '../lib/pricing';
@@ -792,6 +792,15 @@ export function ShopEditor({ mode = 'admin', slug: slugProp, role = 'admin' }: E
                     if (on) next.pricing.gradePerTooth = { ...next.pricing.gradePerTooth, [id]: next.pricing.gradePerTooth?.[id as GradeId] ?? GRADE_PRICES[id as GradeId] };
                   })}
                 />
+                <h3>Coloured stones</h3>
+                <Checks
+                  options={GEMS}
+                  selected={catalog.gems ?? []}
+                  onToggle={(id, on) => update((next) => {
+                    const chosen = next.catalog.gems ?? [];
+                    next.catalog.gems = GEMS.map((item) => item.id).filter((item) => (item === id ? on : chosen.includes(item)));
+                  })}
+                />
               </>
             )}
             <h3>Fit</h3><Checks options={CUTS} selected={catalog.cuts} onToggle={(id, on) => toggle('cuts', id, on)} />
@@ -941,6 +950,26 @@ export function ShopEditor({ mode = 'admin', slug: slugProp, role = 'admin' }: E
                     </div>
                   </>
                 )}
+                {(catalog.gems?.length ?? 0) > 0 && (
+                  <>
+                    <h3>Coloured stones</h3>
+                    <p className="admin-muted admin-section__hint">Per tooth, on top of the stone price. Each stone needs both prices before you can save.</p>
+                    <div className="admin-grid admin-grid--prices">
+                      {pick(GEMS, catalog.gems ?? []).flatMap((gem) => GEM_LAYOUTS.map((layout) => (
+                        <Money
+                          key={`${gem.id}-${layout.id}`}
+                          label={`${gem.label} · ${layout.label.toLowerCase()}`}
+                          value={pricing.gemPerTooth?.[gem.id]?.[layout.id]}
+                          onChange={(value) => update((next) => {
+                            // Half-filled while they type the second price; saving needs both (schema.ts).
+                            const row = { ...next.pricing.gemPerTooth?.[gem.id], [layout.id]: value } as { centre: number; full: number };
+                            next.pricing.gemPerTooth = { ...next.pricing.gemPerTooth, [gem.id]: row };
+                          })}
+                        />
+                      )))}
+                    </div>
+                  </>
+                )}
                 <h3>Iced, all-in per tooth</h3>
                 <p className="admin-muted admin-section__hint">Metal + stones in one price, by karat. Setting/grades still add. Blank = not offered.</p>
                 <label className="admin-check">
@@ -1063,18 +1092,9 @@ export function ShopEditor({ mode = 'admin', slug: slugProp, role = 'admin' }: E
             {catalog.charms?.enabled && (
               <>
                 <h3>Charms</h3>
-                <p className="admin-muted admin-section__hint">Or quote each charm — left out of the estimate.</p>
+                <p className="admin-muted admin-section__hint">Customers only see charms once they have a price.</p>
                 <div className="admin-grid admin-grid--prices">
-                  <label className="admin-check">
-                    <input type="checkbox" checked={pricing.charms?.each === undefined} onChange={(event) => update((next) => {
-                      const charms = { ...next.pricing.charms };
-                      if (event.target.checked) delete charms.each;
-                      else charms.each = 150;
-                      next.pricing.charms = charms;
-                    })} />
-                    I quote each charm
-                  </label>
-                  {pricing.charms?.each !== undefined && <Money label="Charm, each" value={pricing.charms.each} onChange={(value) => update((next) => { next.pricing.charms = { ...next.pricing.charms, each: value }; })} />}
+                  <Money label="Charm, each" value={pricing.charms?.each} onChange={(value) => update((next) => { next.pricing.charms = { ...next.pricing.charms, each: value }; })} />
                 </div>
               </>
             )}

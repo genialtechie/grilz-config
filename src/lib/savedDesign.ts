@@ -2,6 +2,7 @@ import { inscriptionsFrom, placeDrafts, type InscriptionDraft } from './inscript
 import { offered } from './pricing';
 import { posterFor } from './poster';
 import {
+  CHARMS,
   ENAMELS,
   INSCRIPTION_CHARS,
   INSCRIPTION_FONTS,
@@ -65,6 +66,8 @@ export function checkSnapshot(value: unknown, shop: Shop): DesignSnapshot | null
   const drafts = raw.drafts.map(cleanDraft);
   if (drafts.some((draft) => draft === null)) return null;
   const set = raw.set as Record<string, unknown>;
+  const sold: readonly string[] = shop.config.catalog.charms?.enabled ? shop.config.catalog.charms.ids : [];
+  const isCharm = (charm: unknown): charm is { id: string } => CHARMS.some((item) => item.id === (charm as { id?: unknown } | null)?.id);
   const setOptions = {
     fangs: set.fangs,
     cut: set.cut,
@@ -72,7 +75,8 @@ export function checkSnapshot(value: unknown, shop: Shop): DesignSnapshot | null
     ...(set.addOns !== undefined ? { addOns: set.addOns } : {}),
     ...(set.mold !== undefined ? { mold: set.mold } : {}),
     // Charms (Nov 18): designs saved before them have none.
-    ...(set.charms !== undefined ? { charms: set.charms } : {}),
+    // One the shop no longer offers (it has no price) comes off; the rest of the design is kept.
+    ...(set.charms !== undefined ? { charms: Array.isArray(set.charms) ? set.charms.filter((charm) => !isCharm(charm) || sold.includes(charm.id)) : set.charms } : {}),
   };
   const overridesRaw = raw.overrides && typeof raw.overrides === 'object' ? (raw.overrides as Record<string, unknown>) : {};
   const overrides = Object.fromEntries(Object.entries(overridesRaw).filter(([index]) => teeth.includes(Number(index)))) as Record<number, unknown>;

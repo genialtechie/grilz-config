@@ -27,5 +27,5 @@ export async function GET(request: Request): Promise<Response> {
   const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Deposit</title>
 <style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#fbf7f0;color:#1b1714;font:17px/1.55 -apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif}main{max-width:420px;padding:32px 24px;text-align:center}@media(prefers-color-scheme:dark){body{background:#1b1714;color:#f3ede4}}</style>
 </head><body><main><p>${escape(message)}</p></main></body></html>`;
-  return new Response(html, { status: status === 409 ? 200 : status, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } });
+  return new Response(html, { status: status === 409 ? 200 : status, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex' } });
 }

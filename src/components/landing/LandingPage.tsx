@@ -347,6 +347,9 @@ export default function LandingPage() {
           <a href={INSTAGRAM_PROFILE} target="_blank" rel="noreferrer" onClick={dm('footer_profile')}>
             @vvslab.io
           </a>
+          <a href="/configurator">Design your grillz</a>
+          <a href="/privacy">Privacy</a>
+          <a href="/terms">Terms</a>
           <span className="vl-fnote">Prices in the builder are the demo shop’s example prices.</span>
         </div>
       </footer>

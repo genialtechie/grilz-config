@@ -154,6 +154,8 @@ const sameTooth = (a: ToothDesign, b: ToothDesign) =>
   a.setting === b.setting &&
   a.stone === b.stone &&
   (a.opal ?? 'white') === (b.opal ?? 'white') &&
+  a.gem === b.gem &&
+  (a.gemLayout ?? 'centre') === (b.gemLayout ?? 'centre') &&
   JSON.stringify(a.extras ?? []) === JSON.stringify(b.extras ?? []);
 
 /** A candidate roll: the set size, the shared tooth design, per-tooth differences, and fangs. */

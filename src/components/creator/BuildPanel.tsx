@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
-import { CUTS, ENAMELS, ICED_FINISHES, INSCRIPTION_FONTS, INSCRIPTION_MAX, INSCRIPTION_PER_TOOTH, KARATS, METALS, OPALS, PVD_COLORS, SETTINGS, STYLES, gradesForStone, isGold, label, type CharmId, type EnamelId, type InscriptionFontId, type ToothDesign } from '../../lib/renderSpec';
-import { charmPrice, extraPrice, feeLabel, gradePrice, priceHints, type VolumeHint } from '../../lib/pricing';
+import { CUTS, ENAMELS, GEM_LAYOUTS, ICED_FINISHES, INSCRIPTION_FONTS, INSCRIPTION_MAX, INSCRIPTION_PER_TOOTH, KARATS, METALS, OPALS, PVD_COLORS, SETTINGS, SHAPES, STYLES, gemOf, gradesForStone, icedBorder, isGold, label, type CharmId, type EnamelId, type InscriptionFontId, type ToothDesign } from '../../lib/renderSpec';
+import { charmPrice, extraPrice, feeLabel, gemPrice, gradePrice, priceHints, type VolumeHint } from '../../lib/pricing';
 import { SetPicture } from './SetPicture';
 import {
   PARTS,
@@ -491,6 +491,7 @@ export function PartBody(props: Props) {
   if (part === 'stones') {
     if (!catalog.types.some((t) => t.id === 'iced')) return <p className="note">{config.brand.name} doesn’t set stones in grillz.</p>;
     const on = cc.type === 'iced';
+    const gem = gemOf(cc);
     return (
       <>
         <div className="tiles">
@@ -519,6 +520,35 @@ export function PartBody(props: Props) {
             <p className="note">Per tooth, on top of the stone price. Only the tiers for this stone are shown: Grown VVS goes with lab diamonds, the Natural tiers with natural diamonds.</p>
           </>
         )}
+        {on && catalog.gems.length > 0 && (
+          <>
+            <p className="lab">Coloured stone</p>
+            <div className="chips" role="group" aria-label="Coloured stone">
+              <Chip label="None" on={!gem} onClick={() => choose({ g: 'gem', k: 'none' })} />
+              {catalog.gems.map((g) => (
+                <Chip
+                  key={g.id}
+                  label={
+                    <>
+                      <i className="dot" style={{ background: g.swatch }} />
+                      {g.label}
+                    </>
+                  }
+                  on={gem?.id === g.id}
+                  onClick={() => choose({ g: 'gem', k: g.id })}
+                />
+              ))}
+            </div>
+            {gem && !icedBorder(cc) && (
+              <div className="chips" role="group" aria-label="Where it goes">
+                {GEM_LAYOUTS.map((l) => (
+                  <Chip key={l.id} label={l.label} on={gem.layout === l.id} em={showPrices ? priceHints(config.pricing).extra(gemPrice(config.pricing, gem.id, l.id), true) : l.detail} onClick={() => choose({ g: 'gemLayout', k: l.id })} />
+                ))}
+              </div>
+            )}
+            {!picks.length && <p className="note">Want it on just a few teeth, like the canines? Tap them on the grill first.</p>}
+          </>
+        )}
         {!on && <p className="locked">Pick a setting first.</p>}
       </>
     );
@@ -540,23 +570,24 @@ export function PartBody(props: Props) {
   // Charms: on the picked teeth, else the first front tooth without one.
   const charms = catalog.charms;
   const charmCount = charmList(d).length;
-  const quote = `Quoted by ${config.brand.name}`;
   const charmCost = (id: CharmId) => {
     const n = charmPrice(hints, id);
-    return n === undefined ? 'Quoted' : showPrices ? `+${money(n)}` : '';
+    return n !== undefined && showPrices ? `+${money(n)}` : '';
   };
-  const each = charms.length ? charmPrice(hints, charms[0].id) : undefined;
+  const charmPrices = charms.flatMap((c) => charmPrice(hints, c.id) ?? []);
+  const each = charmPrices.length ? Math.min(...charmPrices) : undefined;
+  const sameCharmPrice = new Set(charmPrices).size <= 1;
   const charmSub = charmCount
-    ? `${charmCount} added · ${each === undefined ? `quoted by ${config.brand.name}` : `${price(each)} each`}`
-    : each === undefined || !showPrices
-      ? quote
-      : `${price(each)} each`;
+    ? `${charmCount} added`
+    : each !== undefined && showPrices
+      ? `${sameCharmPrice ? '' : 'From '}${price(each)} each`
+      : '';
   const charmTargets = pk.length ? pk : [];
   return (
     <>
       {catalog.extras.length > 0 && (
         <>
-          <p className="lab">Tooth decorations — designs cut into the tooth itself</p>
+          <p className="lab">Tooth designs</p>
           {targets.every((k) => d.designs[k].type === 'iced') ? (
             <p className="locked">Iced teeth are covered edge to edge in stones, so there is nowhere to put a decoration.</p>
           ) : (
@@ -573,7 +604,9 @@ export function PartBody(props: Props) {
                 ))}
               </div>
               <p className="note">
-                Per tooth, on the teeth you picked{whole ? ' (the whole set)' : ''}. These are cut into the metal — not the one-of-one charms below, which are separate pieces built onto the tooth.
+                Per tooth, on the teeth you picked{whole ? ' (the whole set)' : ''}.
+                {catalog.extras.some((extra) => (SHAPES as readonly string[]).includes(extra.id)) &&
+                  ` A heart, star or cross is cut out of the cap.${catalog.styles.some((s) => s.id === 'open-face') ? ' With an open face it sits inside the frame.' : ''}${catalog.extras.some((extra) => extra.id === '3d') ? ' Add 3D design and the shape becomes the whole piece.' : ''}`}
               </p>
             </>
           )}

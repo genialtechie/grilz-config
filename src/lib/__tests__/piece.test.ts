@@ -129,7 +129,8 @@ describe('stones on a tooth', () => {
     for (const setting of settings) {
       const { stones, spots } = stoneLayout(front, SIDE.deep, setting, false);
       expect(stones.length, setting).toBeGreaterThan(least[setting]);
-      expect(stones.length, setting).toBeLessThan(120);
+      // The gaps are packed with smaller stones (MAG-201), but never so many that a phone pays for it.
+      expect(stones.length, setting).toBeLessThan(180);
       spots.forEach((stone, i) => {
         for (const other of spots.slice(i + 1)) expect(stone.p.distanceTo(other.p) / MM, setting).toBeGreaterThan((stone.r + other.r) * 0.9);
       });
@@ -138,12 +139,13 @@ describe('stones on a tooth', () => {
 
   it('builds each setting differently', () => {
     const [honeycomb, prong, mosaic] = (['honeycomb', 'prong', 'mosaic'] as const).map((setting) => stoneLayout(front, SIDE.deep, setting, false));
-    const sizes = (layout: typeof honeycomb) => new Set(layout.spots.map((stone) => stone.r)).size;
+    const largest = (layout: typeof honeycomb) => Math.max(...layout.spots.map((stone) => stone.r));
     // Prong: a gold bead between the rows. Honeycomb and mosaic: stones edge to edge.
     expect(prong.beads.length).toBeGreaterThan(prong.stones.length * 0.5);
     expect(honeycomb.beads).toHaveLength(0);
-    expect(sizes(mosaic)).toBe(2);
-    expect(sizes(honeycomb)).toBe(1);
+    // Mosaic mixes in stones clearly larger than honeycomb's even rows, which stay most of its stones.
+    expect(largest(mosaic)).toBeGreaterThan(largest(honeycomb) * 1.4);
+    expect(honeycomb.spots.filter((stone) => stone.r === largest(honeycomb)).length).toBeGreaterThan(honeycomb.spots.length / 2);
   });
 
   it('runs one row of stones round an iced open face', () => {

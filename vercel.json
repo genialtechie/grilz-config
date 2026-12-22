@@ -45,12 +45,24 @@
       "destination": "/api/email?route=resend-webhook"
     },
     {
+      "source": "/og/configurator.png",
+      "destination": "/api/shop-page?__og=configurator"
+    },
+    {
+      "source": "/og/shop/:slug.jpg",
+      "destination": "/api/shop-page?__og=shop&__slug=:slug"
+    },
+    {
+      "source": "/og/shop/:slug.png",
+      "destination": "/api/shop-page?__og=shop-png&__slug=:slug"
+    },
+    {
       "source": "/b/:slug",
-      "destination": "/api/shop-page?slug=:slug"
+      "destination": "/api/shop-page?slug=:slug&__og="
     },
     {
       "source": "/b/:slug/:path*",
-      "destination": "/api/shop-page?slug=:slug"
+      "destination": "/api/shop-page?slug=:slug&__og="
     },
     {
       "source": "/watch",
@@ -58,11 +70,11 @@
     },
     {
       "source": "/configurator",
-      "destination": "/index.html"
+      "destination": "/api/shop-page?route=configurator&__og="
     },
     {
       "source": "/signup",
-      "destination": "/index.html"
+      "destination": "/api/shop-page?route=signup&__og="
     },
     {
       "source": "/claim/:path*",
@@ -70,11 +82,11 @@
     },
     {
       "source": "/privacy",
-      "destination": "/index.html"
+      "destination": "/api/shop-page?route=privacy&__og="
     },
     {
       "source": "/terms",
-      "destination": "/index.html"
+      "destination": "/api/shop-page?route=terms&__og="
     },
     {
       "source": "/dashboard",
@@ -91,6 +103,18 @@
     {
       "source": "/admin/:path*",
       "destination": "/index.html"
+    },
+    {
+      "source": "/sitemap.xml",
+      "destination": "/api/shop-page?route=sitemap&__og="
+    },
+    {
+      "source": "/robots.txt",
+      "destination": "/api/shop-page?route=robots&__og="
+    },
+    {
+      "source": "/llms.txt",
+      "destination": "/api/shop-page?route=llms&__og="
     }
   ],
   "headers": [
@@ -104,6 +128,10 @@
         {
           "key": "Content-Security-Policy",
           "value": "frame-ancestors 'none'"
+        },
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex, nofollow"
         }
       ]
     },
@@ -117,6 +145,10 @@
         {
           "key": "Content-Security-Policy",
           "value": "frame-ancestors 'none'"
+        },
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex, nofollow"
         }
       ]
     },
@@ -130,6 +162,10 @@
         {
           "key": "Content-Security-Policy",
           "value": "frame-ancestors 'none'"
+        },
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex, nofollow"
         }
       ]
     },
@@ -143,6 +179,10 @@
         {
           "key": "Content-Security-Policy",
           "value": "frame-ancestors 'none'"
+        },
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex, nofollow"
         }
       ]
     },
@@ -165,6 +205,46 @@
         {
           "key": "Content-Security-Policy",
           "value": "frame-ancestors *"
+        },
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex, nofollow"
+        }
+      ]
+    },
+    {
+      "source": "/claim",
+      "headers": [
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex, nofollow"
+        }
+      ]
+    },
+    {
+      "source": "/claim/:path*",
+      "headers": [
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex, nofollow"
+        }
+      ]
+    },
+    {
+      "source": "/watch",
+      "headers": [
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex, nofollow"
+        }
+      ]
+    },
+    {
+      "source": "/watch.html",
+      "headers": [
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex, nofollow"
         }
       ]
     }
