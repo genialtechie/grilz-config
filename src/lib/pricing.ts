@@ -1,4 +1,4 @@
-import { CHARMS, CUTS, DIAMOND_GRADES, fangCount, gradePairsWithStone, icedOpal, icedOpenFace, isGold, KARATS, label, METALS, MOLDS, TOOTH_EXTRAS, toothPosition, type AddOn, type CharmId, type CutId, type ExtraId, type GradeId, type GrillzType, type InscriptionStyleId, type KaratId, type MetalId, type RenderTooth, type SetOptions, type SettingId, type StoneId, type StyleId, type ToothDesign } from './renderSpec.js';
+import { CHARMS, CUTS, DIAMOND_GRADES, fangCount, gemOf, gemWords, gradePairsWithStone, icedOpal, icedOpenFace, isGold, KARATS, label, METALS, MOLDS, TOOTH_EXTRAS, toothPosition, type AddOn, type CharmId, type CutId, type ExtraId, type GemId, type GemLayoutId, type GradeId, type GrillzType, type InscriptionStyleId, type KaratId, type MetalId, type RenderTooth, type SetOptions, type SettingId, type StoneId, type StyleId, type ToothDesign } from './renderSpec.js';
 import type { CUT_UNITS, ICED_KEYS, TenantDeposit, TenantPricing } from './tenant/schema.js';
 
 type IcedKey = (typeof ICED_KEYS)[number];
@@ -60,6 +60,9 @@ export const extraPrice = (pricing: TenantPricing, extra: ExtraId) => pricing.ex
 
 /** One diamond grade tier's price per tooth (MAG-215). */
 export const gradePrice = (pricing: TenantPricing, grade: GradeId) => pricing.gradePerTooth?.[grade] ?? 0;
+
+/** A coloured stone's price per tooth, on top of the stone price (MAG-201). */
+export const gemPrice = (pricing: TenantPricing, gem: GemId, layout: GemLayoutId) => pricing.gemPerTooth?.[gem]?.[layout] ?? 0;
 
 export type CutPrice = { amount: number; per: (typeof CUT_UNITS)[number] };
 
@@ -376,6 +379,11 @@ export const priceBreakdown = (pricing: TenantPricing, teeth: RenderTooth[], set
     const grade = tooth.type === 'iced' ? tooth.grade : undefined;
     return grade && gradePairsWithStone(grade, tooth.stone) ? gradePrice(pricing, grade) * openFaceShare(tooth) : 0;
   };
+  // A coloured stone stacks like a grade: on top of everything, the border share included.
+  const gemCharge = (tooth: ToothDesign) => {
+    const gem = gemOf(tooth);
+    return gem ? gemPrice(pricing, gem.id, gem.layout) * openFaceShare(tooth) : 0;
+  };
   // Open face takes its share of the stones: the part of the all-in price above the plain metal.
   const icedOf = (tooth: ToothDesign) => {
     const price = allIn(tooth);
@@ -402,6 +410,7 @@ export const priceBreakdown = (pricing: TenantPricing, teeth: RenderTooth[], set
   const stones = Math.round(sum(stonesOf));
   const settings = Math.round(sum(settingOf));
   const grades = Math.round(sum(gradeOf));
+  const gems = Math.round(sum(gemCharge));
   const colour = sum(colourOf);
   const extras = Math.round(sum(extrasOf));
   const allInTeeth = teeth.filter((tooth) => allIn(tooth) !== undefined).length;
@@ -443,6 +452,18 @@ export const priceBreakdown = (pricing: TenantPricing, teeth: RenderTooth[], set
     gradeGroups.set(tooth.grade, group);
   });
   gradeGroups.forEach((group, grade) => add(`${label(DIAMOND_GRADES, grade)} · ${group.count} ${group.count === 1 ? 'tooth' : 'teeth'}`, group.amount));
+  // Coloured stones, per stone and layout.
+  const gemGroups = new Map<string, { count: number; amount: number }>();
+  teeth.forEach((tooth) => {
+    const gem = gemOf(tooth);
+    if (!gem) return;
+    const key = gemWords(gem);
+    const group = gemGroups.get(key) ?? { count: 0, amount: 0 };
+    group.count += 1;
+    group.amount += gemCharge(tooth);
+    gemGroups.set(key, group);
+  });
+  gemGroups.forEach((group, name) => add(`${name} · ${group.count} ${group.count === 1 ? 'tooth' : 'teeth'}`, Math.round(group.amount)));
   // Named extras, per extra (iced teeth take none — see extrasOf above).
   const extraGroups = new Map<ExtraId, { count: number; amount: number }>();
   teeth.forEach((tooth) =>
@@ -456,7 +477,7 @@ export const priceBreakdown = (pricing: TenantPricing, teeth: RenderTooth[], set
   extraGroups.forEach((group, extra) => add(`${label(TOOTH_EXTRAS, extra)} · ${group.count} ${group.count === 1 ? 'tooth' : 'teeth'}`, group.amount));
   // Back teeth at the shop's own share of the front price: the difference, on its own line.
   const back = teeth.filter((tooth) => positionFactor(pricing, tooth.index) !== 1);
-  const backDelta = (tooth: RenderTooth) => (metalOf(tooth) + icedOf(tooth) + finish(tooth) + stonesOf(tooth) + settingOf(tooth) + gradeOf(tooth) + colourOf(tooth) + extrasOf(tooth)) * (positionFactor(pricing, tooth.index) - 1);
+  const backDelta = (tooth: RenderTooth) => (metalOf(tooth) + icedOf(tooth) + finish(tooth) + stonesOf(tooth) + settingOf(tooth) + gradeOf(tooth) + gemCharge(tooth) + colourOf(tooth) + extrasOf(tooth)) * (positionFactor(pricing, tooth.index) - 1);
   // Split by whether the tooth's metal is set-priced: the % volume discount
   // never applies to set-priced metal, so the back-teeth delta on those teeth
   // must not sit in its base either — a cheaper back tooth would make the
@@ -489,7 +510,7 @@ export const priceBreakdown = (pricing: TenantPricing, teeth: RenderTooth[], set
   // the same bug class MAG-204 fixed once by excluding backSet). Clamping the
   // line, not the base, preserves the MAG-204 decision that finishes on
   // set-priced teeth sit in the % base.
-  if (percent) add(`Set discount · ${teeth.length} teeth, ${percent}% off`, Math.min(0, -Math.round(((volumeMetal + iced + finishes + baseStones + baseSettings + grades + colour + extras + backRest) * percent) / 100)));
+  if (percent) add(`Set discount · ${teeth.length} teeth, ${percent}% off`, Math.min(0, -Math.round(((volumeMetal + iced + finishes + baseStones + baseSettings + grades + gems + colour + extras + backRest) * percent) / 100)));
   if (teeth.some((tooth) => tooth.type === 'photo')) add('Photo artwork', pricing.extras.photo);
   // Fangs are built on the upper canines: none in the set, no fangs to charge for.
   const fangs = fangCount(teeth, set.fangs);

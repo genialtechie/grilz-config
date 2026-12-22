@@ -8,6 +8,12 @@ import { VVSLAB_CONFIG } from '../../src/lib/tenant/vvslab';
 import { shopEmail, type LeadForEmail } from '../emailTemplates';
 import { handleLead } from '../leads';
 
+// The own site with its charms priced: an unpriced charm isn't offered, so a lead with one is refused.
+vi.mock('../../src/lib/tenant/vvslab', async (original) => {
+  const real = await original<typeof import('../../src/lib/tenant/vvslab')>();
+  return { ...real, OWN_SITE_CONFIG: { ...real.OWN_SITE_CONFIG, catalog: real.VVSLAB_CONFIG.catalog, pricing: { ...real.OWN_SITE_PRICING, charms: { each: 150 } } } };
+});
+
 // Launch prep (Nov 24): what the new builder sends reaches the shop whole. Its
 // second line of letters (Design.second) and its charms are in the lead's
 // server-built summary and in the shop's request email; the dashboard's CSV

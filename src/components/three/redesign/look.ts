@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { PVD_COLORS, type KaratId, type MetalId, type OpalId, type PvdColorId } from '../../../lib/renderSpec';
+import { PVD_COLORS, type GemId, type KaratId, type MetalId, type OpalId, type PvdColorId } from '../../../lib/renderSpec';
 
 // Light and materials (a port of docs/redesign/prototype/src/20-three.js, the
 // approved prototype). There are no lamps: everything is lit by four rooms,
@@ -399,8 +399,13 @@ function makeLook(renderer: THREE.WebGLRenderer) {
   /** A faceted coloured stone. */
   const facetMat = (hex: number) => jewel(`f${hex}`, () => new THREE.MeshStandardMaterial({ color: lin(hex), metalness: 1, roughness: 0, envMap: sparkleEnv, envMapIntensity: 1.5 }));
 
+  /** The coloured stones set on teeth (MAG-201; linear hex, as the prototype's colours). */
+  const GEM_COLOUR: Record<GemId, number> = { ruby: 0xa80006, sapphire: 0x0418a8, emerald: 0x006a24, 'blue-diamond': 0x5fb0ea };
+  /** Dimmer than a charm's facets: the hot lights at full strength wash a deep colour out to pink or mint. */
+  const gemMat = (id: GemId) => jewel(`g${id}`, () => new THREE.MeshStandardMaterial({ color: lin(GEM_COLOUR[id]), metalness: 1, roughness: 0.04, envMap: sparkleEnv, envMapIntensity: id === 'blue-diamond' ? 1.2 : 0.85 }));
+
   setSolid(HOLDER_SOLID);
-  return { studioEnv, metalEnv, sparkleEnv, resinBack, depthOnly, resinTooth, resinGum, resinBlock, setSolid, diamondMat, matFor, opalMat, photoMat, enamelMat, cabMat, facetMat };
+  return { studioEnv, metalEnv, sparkleEnv, resinBack, depthOnly, resinTooth, resinGum, resinBlock, setSolid, diamondMat, matFor, opalMat, photoMat, enamelMat, cabMat, facetMat, gemMat };
 }
 
 /** How solid the holder looks by default (the prototype's dial starts here). */

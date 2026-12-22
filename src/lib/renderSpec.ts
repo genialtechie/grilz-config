@@ -72,9 +72,9 @@ export const SETTINGS = [
  * (STYLES), each with its own price already, so nothing is charged twice.
  */
 export const TOOTH_EXTRAS = [
-  { id: 'cross', label: 'Cross', detail: 'A small cross on the tooth', render: 'a small cross inlaid in the front of the tooth' },
-  { id: 'star', label: 'Star', detail: 'A small star on the tooth', render: 'a small star inlaid in the front of the tooth' },
-  { id: 'heart', label: 'Heart', detail: 'A small heart on the tooth', render: 'a small heart inlaid in the front of the tooth' },
+  { id: 'cross', label: 'Cross', detail: 'Cut out of the cap, or set in an open face', render: 'a plain Latin cross' },
+  { id: 'star', label: 'Star', detail: 'Cut out of the cap, or set in an open face', render: 'a five-pointed star' },
+  { id: 'heart', label: 'Heart', detail: 'Cut out of the cap, or set in an open face', render: 'a heart' },
   { id: 'lightning', label: 'Lightning bolt', detail: 'A lightning bolt on the tooth', render: 'a lightning bolt inlaid in the front of the tooth' },
   { id: '3d', label: '3D design', detail: 'A raised 3D shape on the tooth', render: 'a raised three-dimensional shape on the front of the tooth' },
   { id: 'diamond-shapes', label: 'Diamond shapes', detail: 'Diamond-shaped stones or cut-outs', render: 'diamond-shaped stones set into the front of the tooth' },
@@ -92,6 +92,23 @@ export const STONES = [
   { id: 'moissanite', label: 'Moissanite', detail: 'VVS, passes diamond tester', image: card('stone-moissanite'), render: 'moissanite stones' },
   { id: 'lab', label: 'Lab diamond', detail: 'Real diamond, lab-grown', image: card('stone-lab'), render: 'lab-grown diamonds' },
   { id: 'natural', label: 'Natural diamond', detail: 'VS clarity', image: card('stone-natural'), render: 'natural diamonds' },
+] as const;
+
+/**
+ * Coloured stones on an iced tooth (MAG-201): real pieces mix a ruby or a sapphire into white ice. The
+ * colour sits on top of the tooth's own stone (moissanite, lab, natural), which stays the white ice round it.
+ */
+export const GEMS = [
+  { id: 'ruby', label: 'Ruby', swatch: '#b0102a', render: 'deep red ruby', plural: 'deep red rubies' },
+  { id: 'sapphire', label: 'Sapphire', swatch: '#1c3fae', render: 'deep blue sapphire', plural: 'deep blue sapphires' },
+  { id: 'emerald', label: 'Emerald', swatch: '#0c7a4a', render: 'rich green emerald', plural: 'rich green emeralds' },
+  { id: 'blue-diamond', label: 'Blue diamond', swatch: '#6fb4e6', render: 'icy light blue diamond', plural: 'icy light blue diamonds' },
+] as const;
+
+/** Where a coloured stone goes: one large stone in white ice, or every stone on the tooth. */
+export const GEM_LAYOUTS = [
+  { id: 'centre', label: 'One centre stone', detail: 'White ice round it' },
+  { id: 'full', label: 'Whole tooth', detail: 'Every stone in colour' },
 ] as const;
 
 /**
@@ -137,6 +154,8 @@ export type CutId = Id<typeof CUTS>;
 export type MoldId = Id<typeof MOLDS>;
 export type OpalId = Id<typeof OPALS>;
 export type PvdColorId = Id<typeof PVD_COLORS>;
+export type GemId = Id<typeof GEMS>;
+export type GemLayoutId = Id<typeof GEM_LAYOUTS>;
 
 /** The design of one tooth. Teeth in a set can differ (e.g. front two plain, rest iced). */
 export type ToothDesign = {
@@ -148,6 +167,10 @@ export type ToothDesign = {
   stone: StoneId;
   /** Diamond grade tier, for iced teeth (absent = the stone's standard quality). */
   grade?: GradeId;
+  /** A coloured stone, for iced teeth (absent = all white ice). */
+  gem?: GemId;
+  /** Where the coloured stone goes ('centre' when absent; a border of stones has no room for one, so there it is always the whole border). */
+  gemLayout?: GemLayoutId;
   /** The opal's colour, for the opals style (white when absent). */
   opal?: OpalId;
   /**
@@ -288,8 +311,30 @@ export const gradesForStone = (stone: StoneId) => DIAMOND_GRADES.filter((item) =
 /** The grade a tooth shows (only on iced teeth, and only its stone's tiers). */
 export const gradeOf = (tooth: ToothDesign): GradeId | null => (tooth.type === 'iced' && tooth.grade && gradePairsWithStone(tooth.grade, tooth.stone) ? tooth.grade : null);
 
+/** The coloured stone a tooth shows and where (only on iced teeth). */
+export const gemOf = (tooth: ToothDesign): { id: GemId; layout: GemLayoutId } | null =>
+  tooth.type === 'iced' && tooth.gem ? { id: tooth.gem, layout: icedBorder(tooth) ? 'full' : tooth.gemLayout ?? 'centre' } : null;
+
+/** "Ruby centre stone", "Ruby stones": a coloured stone in words, for summaries, prices and emails. */
+export const gemWords = (gem: { id: GemId; layout: GemLayoutId }) => `${label(GEMS, gem.id)} ${gem.layout === 'full' ? 'stones' : 'centre stone'}`;
+
+/** The decorations the 3D builds as a real shape (MAG-201 step 4). One a tooth. */
+export const SHAPES = ['heart', 'star', 'cross'] as const satisfies readonly ExtraId[];
+export type ShapeId = (typeof SHAPES)[number];
+/**
+ * How the shape is made: a window cut through the cap; a solid shape inside an open face; the piece itself, a
+ * thick shape with no cap behind it ("3D design" picked with it); or standing on a face that can't be cut.
+ */
+export type ShapeLook = 'cutout' | 'framed' | 'piece' | 'raised';
+export const shapeOf = (tooth: ToothDesign): { id: ShapeId; look: ShapeLook } | null => {
+  const id = tooth.type === 'iced' ? undefined : SHAPES.find((shape) => tooth.extras?.includes(shape));
+  if (!id) return null;
+  if (tooth.type === 'photo' || tooth.style === 'opals') return { id, look: 'raised' };
+  return { id, look: tooth.extras!.includes('3d') ? 'piece' : tooth.style === 'open-face' ? 'framed' : 'cutout' };
+};
+
 const designKey = (tooth: ToothDesign) =>
-  [tooth.metal, isGold(tooth.metal) ? tooth.karat : '', tooth.type, tooth.type === 'iced' && !icedBorder(tooth) ? 'solid' : tooth.style, tooth.type === 'iced' ? `${tooth.setting}/${tooth.stone}${gradeOf(tooth) ? `/${tooth.grade}` : ''}` : '', opalOf(tooth) ?? '', tooth.type === 'plain' ? tooth.pvd ?? '' : '', (tooth.extras ?? []).join(',')].join('|');
+  [tooth.metal, isGold(tooth.metal) ? tooth.karat : '', tooth.type, tooth.type === 'iced' && !icedBorder(tooth) ? 'solid' : tooth.style, tooth.type === 'iced' ? `${tooth.setting}/${tooth.stone}${gradeOf(tooth) ? `/${tooth.grade}` : ''}${gemOf(tooth) ? `/${gemOf(tooth)!.id}-${gemOf(tooth)!.layout}` : ''}` : '', opalOf(tooth) ?? '', tooth.type === 'plain' ? tooth.pvd ?? '' : '', (tooth.extras ?? []).join(',')].join('|');
 
 /** Groups teeth that share a design, largest group first. */
 export const groupTeeth = <T extends ToothDesign & { index: number }>(teeth: T[]) => {
@@ -303,7 +348,7 @@ export const describeTooth = (tooth: ToothDesign) => {
   const grade = gradeOf(tooth) ? `, ${label(DIAMOND_GRADES, gradeOf(tooth)!)}` : '';
   const surface =
     tooth.type === 'iced'
-      ? `Iced${icedOpenFace(tooth) ? ' open face' : icedOpal(tooth) ? ` with ${label(OPALS, opalOf(tooth)!).toLowerCase()} opal centre` : ''} · ${label(SETTINGS, tooth.setting)} · ${label(STONES, tooth.stone)}${grade}`
+      ? `Iced${icedOpenFace(tooth) ? ' open face' : icedOpal(tooth) ? ` with ${label(OPALS, opalOf(tooth)!).toLowerCase()} opal centre` : ''} · ${label(SETTINGS, tooth.setting)} · ${label(STONES, tooth.stone)}${grade}${gemOf(tooth) ? ` · ${gemWords(gemOf(tooth)!)}` : ''}`
       : tooth.type === 'photo'
         ? 'Photo'
         : opalOf(tooth)
@@ -374,6 +419,8 @@ export type EnabledOptions = {
   pvd?: boolean;
   /** Diamond grade tiers the shop sells; absent = none. */
   grades?: readonly string[];
+  /** Coloured stones the shop sets; absent = none. */
+  gems?: readonly string[];
 };
 
 /** Most charms on one design: one a tooth, on a full set. */
@@ -386,6 +433,8 @@ const parseTooth = (value: unknown): RenderTooth | null => {
   if (!oneOf(METALS, tooth.metal) || !oneOf(KARATS, tooth.karat) || !oneOf(GRILLZ_TYPES, tooth.type)) return null;
   if (!oneOf(STYLES, tooth.style) || !oneOf(SETTINGS, tooth.setting) || !oneOf(STONES, tooth.stone)) return null;
   if (tooth.grade !== undefined && !oneOf(DIAMOND_GRADES, tooth.grade)) return null;
+  if (tooth.gem !== undefined && !oneOf(GEMS, tooth.gem)) return null;
+  if (tooth.gemLayout !== undefined && !oneOf(GEM_LAYOUTS, tooth.gemLayout)) return null;
   if (tooth.opal !== undefined && !oneOf(OPALS, tooth.opal)) return null;
   if (tooth.pvd !== undefined && !oneOf(PVD_COLORS, tooth.pvd)) return null;
   if (tooth.extras !== undefined) {
@@ -398,6 +447,9 @@ const parseTooth = (value: unknown): RenderTooth | null => {
   // one on a plain or photo tooth, is stripped — the same shape as opal,
   // which only survives on the opals style.
   const grade = tooth.type === 'iced' && tooth.grade && gradePairsWithStone(tooth.grade as GradeId, tooth.stone) ? { grade: tooth.grade as GradeId } : {};
+  // A coloured stone only lives on an iced tooth. Its layout is kept only when it says something:
+  // 'centre' is the default, and a border of stones has just the one way to wear it.
+  const gem = tooth.type === 'iced' && tooth.gem ? { gem: tooth.gem as GemId, ...(tooth.gemLayout === 'full' && !ICED_FINISHES.includes(tooth.style) ? { gemLayout: 'full' as const } : {}) } : {};
   // Extras never apply to iced teeth — same invariant as withPatch, which
   // strips them when a tooth switches to iced. The parse boundary enforces
   // it too, so a design posted straight to the server can't carry extras
@@ -408,7 +460,7 @@ const parseTooth = (value: unknown): RenderTooth | null => {
   // covered edge to edge in stones, and a coat would hide a photo. Same
   // invariant as withPatch, which strips it on any switch away from plain.
   const pvd = tooth.type === 'plain' && tooth.pvd ? { pvd: tooth.pvd as PvdColorId } : {};
-  return { index: tooth.index, metal: tooth.metal, karat: tooth.karat, type: tooth.type, style: tooth.style, setting: tooth.setting, stone: tooth.stone, ...grade, ...opal, ...pvd, ...extras };
+  return { index: tooth.index, metal: tooth.metal, karat: tooth.karat, type: tooth.type, style: tooth.style, setting: tooth.setting, stone: tooth.stone, ...grade, ...gem, ...opal, ...pvd, ...extras };
 };
 
 /** One inscription from the client, or null if it isn't valid. Accepts the old single-tooth shape. */
@@ -442,6 +494,7 @@ const sells = (tooth: RenderTooth, enabled: EnabledOptions) =>
     : enabled.styles.includes(tooth.style)) &&
   (!tooth.pvd || enabled.pvd) &&
   (tooth.grade === undefined || (enabled.grades ?? []).includes(tooth.grade)) &&
+  (tooth.gem === undefined || (enabled.gems ?? []).includes(tooth.gem)) &&
   (tooth.extras ?? []).every((extra) => (enabled.extras ?? []).includes(extra));
 
 export const parseRenderSpec = (value: unknown, enabled?: EnabledOptions): RenderSpec | null => {
@@ -518,16 +571,35 @@ const describeLocation = (indices: number[], allCount: number) => {
 
 const pick = <T extends readonly { id: string }[]>(list: T, id: string): T[number] => list.find((item) => item.id === id)!;
 
+/** A heart, star or cross as it is really made, for the render prompt. */
+const shapeRender = ({ id, look }: { id: ShapeId; look: ShapeLook }) => {
+  const name = pick(TOOTH_EXTRAS, id).render;
+  if (look === 'cutout') return `${name} cut clean through the middle of the metal cap, the natural tooth showing in the opening, with a thin raised polished lip round the cut`;
+  if (look === 'framed') return `${name} in solid rounded polished metal standing in the open window of the frame, joined to it`;
+  if (look === 'piece') return `${name} as the piece itself instead of a cap: thick rounded polished metal${id === 'cross' ? '' : ', open in the middle so the bare tooth shows through'}, standing in front of the tooth, a little wider than it, held by a slim metal band along the biting edge`;
+  return `${name} in raised rounded polished metal on the front`;
+};
+
 /** The named extras on a tooth, as render-prompt text ('' when there are none — and never on iced teeth, which take no extras). */
 const extrasSuffix = (tooth: ToothDesign) => {
   if (tooth.type === 'iced') return '';
   const extras = tooth.extras ?? [];
   if (!extras.length) return '';
-  return `, with ${extras.map((id) => pick(TOOTH_EXTRAS, id).render).join(' and ')}`;
+  const shape = shapeOf(tooth);
+  const parts = extras.flatMap((id) => {
+    if ((SHAPES as readonly string[]).includes(id)) return id === shape?.id ? [shapeRender(shape)] : [];
+    // "3D design" with a shape is how the shape is made, already said.
+    return id === '3d' && shape?.look === 'piece' ? [] : [pick(TOOTH_EXTRAS, id).render];
+  });
+  return `, with ${parts.join(' and ')}`;
 };
 
 /** The stones on an iced tooth, as render-prompt text: a grade names the exact stones when one is picked. */
-const stoneRender = (tooth: ToothDesign) => (gradeOf(tooth) ? pick(DIAMOND_GRADES, gradeOf(tooth)!).render : pick(STONES, tooth.stone).render);
+const stoneRender = (tooth: ToothDesign) => {
+  const gem = gemOf(tooth);
+  return gem?.layout === 'full' ? pick(GEMS, gem.id).plural : whiteStoneRender(tooth);
+};
+const whiteStoneRender = (tooth: ToothDesign) => (gradeOf(tooth) ? pick(DIAMOND_GRADES, gradeOf(tooth)!).render : pick(STONES, tooth.stone).render);
 
 const describeDesign = (tooth: ToothDesign) => {
   const metal = `${isGold(tooth.metal) ? `${tooth.karat.toUpperCase()} ` : ''}${pick(METALS, tooth.metal).render}`;
@@ -544,6 +616,10 @@ const describeDesign = (tooth: ToothDesign) => {
   }
   if (tooth.type === 'iced') {
     // Stones cover the whole face of an iced tooth, so other finishes (engraving…) do not apply.
+    const gem = gemOf(tooth);
+    if (gem?.layout === 'centre') {
+      return `${metal}, fully iced out with one coloured stone: a single larger round ${pick(GEMS, gem.id).render} sits in the middle of the front face of each of these teeth, held by four small prongs, and the rest of the face is covered edge to edge in sparkling colourless ${stoneRender(tooth)} set in ${pick(SETTINGS, tooth.setting).render}; solid, no openings or cut-outs${suffix}`;
+    }
     return `${metal}, fully iced out: the entire front face is covered edge to edge in sparkling ${stoneRender(tooth)} set in ${pick(SETTINGS, tooth.setting).render}; solid, no openings or cut-outs${suffix}`;
   }
   if (tooth.type === 'photo') {
@@ -571,6 +647,8 @@ const shortDesign = (tooth: ToothDesign) => {
     return `${label(OPALS, opalOf(tooth)!).toUpperCase()} OPAL inlay with a pave stone border (${label(SETTINGS, tooth.setting).toLowerCase()} setting, ${stoneRender(tooth)}) in ${metal}${suffix}`;
   }
   if (tooth.type === 'iced') {
+    const gem = gemOf(tooth);
+    if (gem?.layout === 'centre') return `ICED OUT with ONE larger ${label(GEMS, gem.id).toUpperCase()} in the middle, colourless ${stoneRender(tooth)} packed round it (${label(SETTINGS, tooth.setting).toLowerCase()} setting) in ${metal}, no openings${suffix}`;
     return `ICED OUT, the whole face covered in sparkling ${stoneRender(tooth)} (${label(SETTINGS, tooth.setting).toLowerCase()} setting) in ${metal}, no openings${suffix}`;
   }
   if (tooth.type === 'photo') return `PHOTO ENGRAVED, ${metal}${suffix}`;
@@ -652,6 +730,8 @@ const lettersLine = (inscription: Inscription) => {
 export const buildPhotoPrompt = (spec: RenderSpec): string => {
   const iced = spec.teeth.some((tooth) => tooth.type === 'iced');
   const opals = spec.teeth.some((tooth) => opalOf(tooth));
+  const gems = spec.teeth.some((tooth) => gemOf(tooth));
+  const shapes = spec.teeth.some((tooth) => shapeOf(tooth));
   return [
     'Make this image a real photograph of exactly this piece of jewelry. It is a 3D render of a custom grillz set on a jeweler\'s dental stone model; the photograph must show the same set: the same teeth with the same shapes, sizes and positions, the same camera angle and framing.',
     `The piece is ${describeSpec(spec)}`,
@@ -659,6 +739,8 @@ export const buildPhotoPrompt = (spec: RenderSpec): string => {
     'Change only how it is photographed:',
     'real polished metal with true-to-life reflections and the exact metal colour of the render;',
     iced ? 'real stones with crisp facets, fire and sparkle, one stone wherever the render has one and none anywhere else;' : '',
+    gems ? 'real coloured gemstones, transparent with deep saturated colour and crisp facets, exactly where the render shows them, in the colour it shows and no other;' : '',
+    shapes ? 'every heart, star and cross in solid polished metal with real thickness, exactly the outline, size and place the render shows, and every opening in the metal kept open with bare tooth in it;' : '',
     opals ? 'real opal with depth and play-of-colour, in the colour the render shows;' : '',
     'the model is matte dental stone with a fine plaster texture, and its uncovered teeth stay plain stone with no metal;',
     'professional jewelry photography with large soft boxes, crisp macro detail, shallow depth of field, on the same dark charcoal seamless background.',

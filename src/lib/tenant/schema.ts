@@ -4,6 +4,7 @@ import {
   CHARMS,
   CUTS,
   DIAMOND_GRADES,
+  GEMS,
   MAX_ADD_ONS,
   GRILLZ_TYPES,
   INSCRIPTION_STYLES,
@@ -31,6 +32,7 @@ export const StyleIdSchema = z.enum(ids(STYLES));
 export const SettingIdSchema = z.enum(ids(SETTINGS));
 export const StoneIdSchema = z.enum(ids(STONES));
 export const GradeIdSchema = z.enum(ids(DIAMOND_GRADES));
+export const GemIdSchema = z.enum(ids(GEMS));
 export const ExtraIdSchema = z.enum(ids(TOOTH_EXTRAS));
 export const PvdColorIdSchema = z.enum(ids(PVD_COLORS));
 export const CutIdSchema = z.enum(ids(CUTS));
@@ -87,6 +89,8 @@ export const CatalogSchema = z.object({
   pvd: z.boolean().optional(),
   /** Diamond grade tiers the shop sells (MAG-215); absent = none. */
   grades: z.array(GradeIdSchema).refine((list) => new Set(list).size === list.length, 'Each option can be listed once.').optional(),
+  /** Coloured stones the shop sets on iced teeth (MAG-201); absent = none. */
+  gems: z.array(GemIdSchema).refine((list) => new Set(list).size === list.length, 'Each option can be listed once.').optional(),
   fangs: z.boolean(),
   inscription: z.object({ enabled: z.boolean(), styles: nonEmptyUnique(InscriptionStyleIdSchema) }),
   /** The "Make it yours" step: free-text idea and inspiration upload. */
@@ -155,7 +159,7 @@ export const PricingSchema = z.object({
   inscription: priceMap(InscriptionStyleIdSchema),
   /**
    * Charms: a price for each charm (`each`), or per charm (`byId`, which wins). A charm with
-   * neither is quoted by the shop: it shows as "Quoted" and stays out of the estimate. Absent = all quoted.
+   * neither isn't offered (see offerPricedCharms). Absent = no charms offered.
    */
   charms: z.object({ each: money.optional(), byId: priceMap(CharmIdSchema).optional() }).optional(),
   /** Totals below this are raised to it; 0 = no minimum. */
@@ -249,6 +253,11 @@ export const PricingSchema = z.object({
   extraPerTooth: z.record(ExtraIdSchema, money).optional(),
   /** Diamond grade tiers, per tooth (MAG-215); absent = none offered. */
   gradePerTooth: z.record(GradeIdSchema, money).optional(),
+  /**
+   * Coloured stones, per tooth, on top of the tooth's stone price (MAG-201): one centre stone, or every
+   * stone. Both are needed for each stone on offer, like every other option's price.
+   */
+  gemPerTooth: z.record(GemIdSchema, z.object({ centre: money, full: money })).optional(),
 });
 
 export const DepositSchema = z.object({
@@ -283,6 +292,26 @@ export const pruneGradePrices = <P extends { gradePerTooth?: Partial<Record<stri
   const kept = Object.fromEntries(Object.entries(pricing.gradePerTooth).filter(([id]) => offered.includes(id)));
   const { gradePerTooth: _drop, ...rest } = pricing;
   return (Object.keys(kept).length ? { ...rest, gradePerTooth: kept } : rest) as P;
+};
+
+/** The pricing with coloured-stone prices kept only for the stones on offer (none left = no `gemPerTooth` table). */
+export const pruneGemPrices = <P extends { gemPerTooth?: Partial<Record<string, unknown>> }>(pricing: P, offered: readonly string[]): P => {
+  if (!pricing.gemPerTooth) return pricing;
+  const kept = Object.fromEntries(Object.entries(pricing.gemPerTooth).filter(([id]) => offered.includes(id)));
+  const next = { ...pricing, gemPerTooth: kept };
+  if (!Object.keys(kept).length) delete (next as { gemPerTooth?: unknown }).gemPerTooth;
+  return next as P;
+};
+
+/**
+ * Only charms with a price are offered (Haleem, Dec 22: no price, no option). Unpriced ones are dropped
+ * rather than refused, so a shop saved before this rule still loads; with none priced, charms are off.
+ */
+export const offerPricedCharms = (catalog: z.infer<typeof CatalogSchema>, pricing: z.infer<typeof PricingSchema>): z.infer<typeof CatalogSchema> => {
+  if (!catalog.charms?.enabled) return catalog;
+  const ids = catalog.charms.ids.filter((id) => (pricing.charms?.byId?.[id] ?? pricing.charms?.each) !== undefined);
+  // The list is kept when charms go off, so turning them on with a price brings the shop's own picks back.
+  return { ...catalog, charms: ids.length ? { enabled: true, ids } : { ...catalog.charms, enabled: false } };
 };
 
 export const TenantConfigSchema = z
@@ -326,6 +355,9 @@ export const TenantConfigSchema = z
     need(catalog.settings, pricing.settingPerTooth, 'settingPerTooth');
     need(catalog.extras ?? [], pricing.extraPerTooth ?? {}, 'extraPerTooth');
     need(catalog.grades ?? [], pricing.gradePerTooth ?? {}, 'gradePerTooth');
+    (catalog.gems ?? []).forEach((id) => {
+      if (!pricing.gemPerTooth?.[id]) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['pricing', 'gemPerTooth', id], message: `Add both prices for ${id}.` });
+    });
     if (catalog.inscription.enabled) need(catalog.inscription.styles, pricing.inscription, 'inscription');
     if (deposit.mode === 'link' && !deposit.link) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['deposit', 'link'], message: 'Add the payment link.' });
     if (pricing.display === 'hidden' && deposit.mode !== 'none' && deposit.rule.type !== 'fixed') {
@@ -337,7 +369,7 @@ export const TenantConfigSchema = z
   })
   // Pricing only ever charges for cuts the shop offers: drop entries left over from cuts turned off.
   // The same for named extras and diamond grade tiers.
-  .transform((config) => ({ ...config, builderVersion: config.builderVersion ?? 'v1', pricing: pruneGradePrices(pruneExtraPrices(pruneCutPrices(config.pricing, config.catalog.cuts), config.catalog.extras ?? []), config.catalog.grades ?? []) }));
+  .transform((config) => ({ ...config, builderVersion: config.builderVersion ?? 'v1', catalog: offerPricedCharms(config.catalog, config.pricing), pricing: pruneGemPrices(pruneGradePrices(pruneExtraPrices(pruneCutPrices(config.pricing, config.catalog.cuts), config.catalog.extras ?? []), config.catalog.grades ?? []), config.catalog.gems ?? []) }));
 
 export type TenantConfig = z.infer<typeof TenantConfigSchema>;
 export type TenantCatalog = TenantConfig['catalog'];

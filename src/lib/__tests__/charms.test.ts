@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { charmPrice, priceBreakdown, priceHints } from '../pricing';
 import { CHARMS, DEFAULT_SET, buildPhotoPrompt, describeSpec, parseRenderSpec, summarizeDesign, type ToothDesign } from '../renderSpec';
+import { validSnapshot } from '../savedDesign';
+import { buildTenant } from '../tenant/tenant';
 import { shopCatalog } from '../tenant/catalog';
 import { describeChanges } from '../tenant/diff';
 import { parseTenantConfig, type TenantConfig } from '../tenant/schema';
-import { VVSLAB_CONFIG } from '../tenant/vvslab';
+import { OWN_SITE_CONFIG, VVSLAB_CONFIG } from '../tenant/vvslab';
 import { TEMPLATES } from '../../admin/templates';
 
 const tooth: ToothDesign = { metal: 'yellow', karat: '10k', type: 'plain', style: 'solid', setting: 'honeycomb', stone: 'moissanite' };
@@ -34,6 +36,17 @@ describe('charms in the shop config', () => {
     expect(shopCatalog(noCharms).charms).toEqual([]);
   });
 
+  it('offers a charm only once it has a price, and still loads a shop with none priced', () => {
+    const load = (charms: TenantConfig['pricing']['charms']) => {
+      const parsed = parseTenantConfig({ ...VVSLAB_CONFIG, pricing: { ...VVSLAB_CONFIG.pricing, charms } });
+      return parsed.ok ? shopCatalog(parsed.config.catalog).charms.map((charm) => charm.id) : null;
+    };
+    expect(load(undefined)).toEqual([]);
+    expect(load({ byId: { crown: 300 } })).toEqual(['crown']);
+    expect(load({ each: 150 })).toHaveLength(CHARMS.length);
+    expect(shopCatalog(OWN_SITE_CONFIG.catalog).charms).toEqual([]);
+  });
+
   it('starts new shops with charms off', () => {
     TEMPLATES.forEach((template) => expect(template.build('New shop').catalog.charms?.enabled).toBe(false));
   });
@@ -41,7 +54,7 @@ describe('charms in the shop config', () => {
   it('says when charms are turned on or their price changes', () => {
     const off = { ...VVSLAB_CONFIG, catalog: noCharms };
     expect(describeChanges(off, VVSLAB_CONFIG).map((change) => change.text)).toContain('Charms turned on');
-    expect(describeChanges(VVSLAB_CONFIG, { ...VVSLAB_CONFIG, pricing: priced({ each: 150 }) }).map((change) => change.text)).toContain('Charms: quoted by you → $150 each');
+    expect(describeChanges(VVSLAB_CONFIG, { ...VVSLAB_CONFIG, pricing: priced({ each: 150 }) }).map((change) => change.text)).toContain('Charms: no price → $150 each');
   });
 });
 
@@ -86,6 +99,13 @@ describe('charms in a design', () => {
     expect(describeSpec(spec)).toContain('five-pointed gold crown');
     expect(buildPhotoPrompt(spec)).toContain('Keep every charm');
     expect(buildPhotoPrompt({ ...spec, charms: undefined })).not.toContain('Keep every charm');
+  });
+});
+
+describe('a saved design with a charm the shop stopped offering', () => {
+  it('keeps the design and takes only the charm off', () => {
+    const snapshot = { teeth: [7, 8], base: tooth, overrides: {}, set: { ...DEFAULT_SET, charms: [{ id: 'crown' as const, tooth: 7 }] }, drafts: [] };
+    expect(validSnapshot(snapshot as never, buildTenant('shop', OWN_SITE_CONFIG))).toMatchObject({ teeth: [7, 8], set: { charms: [] } });
   });
 });
 
