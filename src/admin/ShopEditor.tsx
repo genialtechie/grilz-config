@@ -953,24 +953,19 @@ export function ShopEditor({ mode = 'admin', slug: slugProp, role = 'admin' }: E
                 {(catalog.gems?.length ?? 0) > 0 && (
                   <>
                     <h3>Coloured stones</h3>
-                    <p className="admin-muted admin-section__hint">Per tooth, on top of the stone price. Leave blank to quote it yourself: the customer sees “Quoted”.</p>
+                    <p className="admin-muted admin-section__hint">Per tooth, on top of the stone price. Each stone needs both prices before you can save.</p>
                     <div className="admin-grid admin-grid--prices">
                       {pick(GEMS, catalog.gems ?? []).flatMap((gem) => GEM_LAYOUTS.map((layout) => (
-                        <label key={`${gem.id}-${layout.id}`} className="admin-field">
-                          <span>{gem.label} · {layout.label.toLowerCase()}</span>
-                          <input
-                            type="number"
-                            min={0}
-                            placeholder="Quoted"
-                            value={pricing.gemPerTooth?.[gem.id]?.[layout.id] ?? ''}
-                            onChange={(event) => update((next) => {
-                              const row = { ...next.pricing.gemPerTooth?.[gem.id] };
-                              if (event.target.value.trim() === '') delete row[layout.id];
-                              else row[layout.id] = Number(event.target.value);
-                              next.pricing.gemPerTooth = { ...next.pricing.gemPerTooth, [gem.id]: row };
-                            })}
-                          />
-                        </label>
+                        <Money
+                          key={`${gem.id}-${layout.id}`}
+                          label={`${gem.label} · ${layout.label.toLowerCase()}`}
+                          value={pricing.gemPerTooth?.[gem.id]?.[layout.id]}
+                          onChange={(value) => update((next) => {
+                            // Half-filled while they type the second price; saving needs both (schema.ts).
+                            const row = { ...next.pricing.gemPerTooth?.[gem.id], [layout.id]: value } as { centre: number; full: number };
+                            next.pricing.gemPerTooth = { ...next.pricing.gemPerTooth, [gem.id]: row };
+                          })}
+                        />
                       )))}
                     </div>
                   </>

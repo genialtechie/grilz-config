@@ -255,9 +255,9 @@ export const PricingSchema = z.object({
   gradePerTooth: z.record(GradeIdSchema, money).optional(),
   /**
    * Coloured stones, per tooth, on top of the tooth's stone price (MAG-201): one centre stone, or every
-   * stone. Like charms, one without a price is quoted by the shop and stays out of the estimate.
+   * stone. Both are needed for each stone on offer, like every other option's price.
    */
-  gemPerTooth: z.record(GemIdSchema, z.object({ centre: money.optional(), full: money.optional() })).optional(),
+  gemPerTooth: z.record(GemIdSchema, z.object({ centre: money, full: money })).optional(),
 });
 
 export const DepositSchema = z.object({
@@ -344,6 +344,9 @@ export const TenantConfigSchema = z
     need(catalog.settings, pricing.settingPerTooth, 'settingPerTooth');
     need(catalog.extras ?? [], pricing.extraPerTooth ?? {}, 'extraPerTooth');
     need(catalog.grades ?? [], pricing.gradePerTooth ?? {}, 'gradePerTooth');
+    (catalog.gems ?? []).forEach((id) => {
+      if (!pricing.gemPerTooth?.[id]) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['pricing', 'gemPerTooth', id], message: `Add both prices for ${id}.` });
+    });
     if (catalog.inscription.enabled) need(catalog.inscription.styles, pricing.inscription, 'inscription');
     if (deposit.mode === 'link' && !deposit.link) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['deposit', 'link'], message: 'Add the payment link.' });
     if (pricing.display === 'hidden' && deposit.mode !== 'none' && deposit.rule.type !== 'fixed') {

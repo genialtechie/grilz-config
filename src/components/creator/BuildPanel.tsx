@@ -541,10 +541,9 @@ export function PartBody(props: Props) {
             </div>
             {gem && !icedBorder(cc) && (
               <div className="chips" role="group" aria-label="Where it goes">
-                {GEM_LAYOUTS.map((l) => {
-                  const each = gemPrice(config.pricing, gem.id, l.id);
-                  return <Chip key={l.id} label={l.label} on={gem.layout === l.id} em={showPrices ? (each === undefined ? 'Quoted' : priceHints(config.pricing).extra(each, true)) : l.detail} onClick={() => choose({ g: 'gemLayout', k: l.id })} />;
-                })}
+                {GEM_LAYOUTS.map((l) => (
+                  <Chip key={l.id} label={l.label} on={gem.layout === l.id} em={showPrices ? priceHints(config.pricing).extra(gemPrice(config.pricing, gem.id, l.id), true) : l.detail} onClick={() => choose({ g: 'gemLayout', k: l.id })} />
+                ))}
               </div>
             )}
             {!picks.length && <p className="note">Want it on just a few teeth, like the canines? Tap them on the grill first.</p>}

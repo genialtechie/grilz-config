@@ -17,7 +17,7 @@ export type PriceLine = { label: string; amount: number };
 export type PriceBreakdown = {
   lines: PriceLine[];
   total: number;
-  /** Parts the shop quotes itself (charms and coloured stones it hasn't priced), left out of the total: "Crown charm". */
+  /** Parts the shop quotes itself (charms it hasn't priced), left out of the total: "Crown charm". */
   quoted?: string[];
   market?: { asOf: string; gold: number; silver: number; platinum: number };
   promo?: { code: string; amount: number; minOrder?: number };
@@ -61,8 +61,8 @@ export const extraPrice = (pricing: TenantPricing, extra: ExtraId) => pricing.ex
 /** One diamond grade tier's price per tooth (MAG-215). */
 export const gradePrice = (pricing: TenantPricing, grade: GradeId) => pricing.gradePerTooth?.[grade] ?? 0;
 
-/** A coloured stone's price per tooth, on top of the stone price; undefined = the shop quotes it (MAG-201). */
-export const gemPrice = (pricing: TenantPricing, gem: GemId, layout: GemLayoutId): number | undefined => pricing.gemPerTooth?.[gem]?.[layout];
+/** A coloured stone's price per tooth, on top of the stone price (MAG-201). */
+export const gemPrice = (pricing: TenantPricing, gem: GemId, layout: GemLayoutId) => pricing.gemPerTooth?.[gem]?.[layout] ?? 0;
 
 export type CutPrice = { amount: number; per: (typeof CUT_UNITS)[number] };
 
@@ -379,10 +379,10 @@ export const priceBreakdown = (pricing: TenantPricing, teeth: RenderTooth[], set
     const grade = tooth.type === 'iced' ? tooth.grade : undefined;
     return grade && gradePairsWithStone(grade, tooth.stone) ? gradePrice(pricing, grade) * openFaceShare(tooth) : 0;
   };
-  // A coloured stone stacks like a grade: on top of everything, the border share included. Unpriced = quoted, not charged.
+  // A coloured stone stacks like a grade: on top of everything, the border share included.
   const gemCharge = (tooth: ToothDesign) => {
     const gem = gemOf(tooth);
-    return gem ? (gemPrice(pricing, gem.id, gem.layout) ?? 0) * openFaceShare(tooth) : 0;
+    return gem ? gemPrice(pricing, gem.id, gem.layout) * openFaceShare(tooth) : 0;
   };
   // Open face takes its share of the stones: the part of the all-in price above the plain metal.
   const icedOf = (tooth: ToothDesign) => {
@@ -452,23 +452,18 @@ export const priceBreakdown = (pricing: TenantPricing, teeth: RenderTooth[], set
     gradeGroups.set(tooth.grade, group);
   });
   gradeGroups.forEach((group, grade) => add(`${label(DIAMOND_GRADES, grade)} · ${group.count} ${group.count === 1 ? 'tooth' : 'teeth'}`, group.amount));
-  // Coloured stones, per stone and layout; the ones without a price are quoted by the shop.
-  const quoted: string[] = [];
-  const gemGroups = new Map<string, { count: number; amount: number; priced: boolean }>();
+  // Coloured stones, per stone and layout.
+  const gemGroups = new Map<string, { count: number; amount: number }>();
   teeth.forEach((tooth) => {
     const gem = gemOf(tooth);
     if (!gem) return;
     const key = gemWords(gem);
-    const group = gemGroups.get(key) ?? { count: 0, amount: 0, priced: gemPrice(pricing, gem.id, gem.layout) !== undefined };
+    const group = gemGroups.get(key) ?? { count: 0, amount: 0 };
     group.count += 1;
     group.amount += gemCharge(tooth);
     gemGroups.set(key, group);
   });
-  gemGroups.forEach((group, name) => {
-    const text = `${name} · ${group.count} ${group.count === 1 ? 'tooth' : 'teeth'}`;
-    if (group.priced) add(text, Math.round(group.amount));
-    else quoted.push(text);
-  });
+  gemGroups.forEach((group, name) => add(`${name} · ${group.count} ${group.count === 1 ? 'tooth' : 'teeth'}`, Math.round(group.amount)));
   // Named extras, per extra (iced teeth take none — see extrasOf above).
   const extraGroups = new Map<ExtraId, { count: number; amount: number }>();
   teeth.forEach((tooth) =>
@@ -535,6 +530,7 @@ export const priceBreakdown = (pricing: TenantPricing, teeth: RenderTooth[], set
     add(span > 1 ? `Inscription "${inscription.text}" · ${span} teeth` : `Inscription "${inscription.text}"`, each * span);
   });
   // Charms: each at the shop's price, or quoted by the shop (kept out of the total).
+  const quoted: string[] = [];
   (set.charms ?? []).forEach((charm) => {
     if (!teeth.some((tooth) => tooth.index === charm.tooth)) return;
     const amount = charmPrice(pricing, charm.id);

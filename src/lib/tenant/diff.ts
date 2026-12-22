@@ -162,11 +162,10 @@ export function describeChanges(live: TenantConfig | null, draft: TenantConfig):
       });
     });
   }
-  // A coloured stone without a price is quoted by the shop, so compare in those words.
   GEMS.filter((gem) => draft.catalog.gems?.includes(gem.id)).forEach((gem) =>
     GEM_LAYOUTS.forEach((layout) => {
-      const text = (pricing: typeof p0) => { const value = pricing.gemPerTooth?.[gem.id]?.[layout.id]; return value === undefined ? 'quoted by you' : `${usd(value)} per tooth`; };
-      if (text(p0) !== text(p1)) add('Prices', `${gem.label}, ${layout.label.toLowerCase()}: ${text(p0)} → ${text(p1)}`);
+      const text = (pricing: typeof p0) => usd(pricing.gemPerTooth?.[gem.id]?.[layout.id]);
+      if (text(p0) !== text(p1)) add('Prices', `${gem.label}, ${layout.label.toLowerCase()}: ${text(p0)} → ${text(p1)} per tooth`);
     }),
   );
   const charmEach = (pricing: typeof p0) => (pricing.charms?.each === undefined ? 'quoted by you' : `${usd(pricing.charms.each)} each`);

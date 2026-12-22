@@ -1021,7 +1021,7 @@ export function stoneLayout(def: ToothDef, rise: number, setting: Setting, open:
         }
       }
     }
-    if (centre && setting !== 'prong') {
+    if (!open && setting !== 'prong') {
       // The gaps left by the rows, packed with smaller stones, largest first (real pavé is, and the rows
       // spread apart where the face curves away). Distances are along the face, not across the front view.
       const STEP = 0.12;
@@ -1030,7 +1030,10 @@ export function stoneLayout(def: ToothDef, rise: number, setting: Setting, open:
         for (x = -def[1] / 2 - 0.5; x <= def[1] / 2 + 0.5; x += STEP) {
           if (!onFace(R, f, x, y, RIM + TUBE + 0.2)) continue;
           facePoint(def, x, y, P, N, f);
-          if (N.z >= 0.28) spotsIn.push({ p: P.clone().multiplyScalar(MM), x, y });
+          if (N.z < 0.28) continue;
+          P.multiplyScalar(MM);
+          // Most of the face is under a stone already: not even the smallest fits there.
+          if (!spots.some((s) => s.p.distanceToSquared(P) < ((s.r + 0.2 * 0.94) * MM) ** 2)) spotsIn.push({ p: P.clone(), x, y });
         }
       }
       for (const rad of setting === 'mosaic' ? [0.5, 0.36, 0.27, 0.2] : [0.36, 0.27, 0.2]) {
