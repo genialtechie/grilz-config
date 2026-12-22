@@ -3,6 +3,7 @@ import type { TenantConfig } from '../src/lib/tenant/schema.js';
 import { nearestOffered, offered } from '../src/lib/pricing.js';
 import {
   DIAMOND_GRADES,
+  GEM_LAYOUTS,
   FANG_TEETH,
   PVD_COLORS,
   TOOTH_EXTRAS,
@@ -22,6 +23,7 @@ import {
   type Charm,
   type CharmId,
   type ExtraId,
+  type GemId,
   type GradeId,
   type Inscription,
   type KaratId,
@@ -56,6 +58,11 @@ export type DescribePlan = {
     /** A PVD colour coat on plain teeth (MAG-210). Null keeps the current one. */
     pvd: string | null;
   };
+  /**
+   * A coloured stone on iced teeth (MAG-201): which one, one centre stone or every stone, and on which
+   * teeth. 'none' takes them off. Null keeps the current ones.
+   */
+  gem: { stone: string; layout: string; teeth: string } | null;
   /** Two-tone: the front two teeth in another metal. */
   front_two_metal: string | null;
   fangs: boolean | null;
@@ -142,7 +149,7 @@ export function planSchema(catalog: Catalog) {
   return {
     type: 'object',
     additionalProperties: false,
-    required: ['teeth', 'apply_to', 'look', 'front_two_metal', 'fangs', 'cut', 'inscription', 'charms', 'extras', 'differences'],
+    required: ['teeth', 'apply_to', 'look', 'gem', 'front_two_metal', 'fangs', 'cut', 'inscription', 'charms', 'extras', 'differences'],
     properties: {
       teeth: { type: 'object', additionalProperties: false, required: ['top', 'bottom'], properties: { top: count, bottom: count } },
       apply_to: { type: 'string', enum: ['all', 'front_two', 'front_six'] },
@@ -162,6 +169,19 @@ export function planSchema(catalog: Catalog) {
           pvd: enumOrNull(shop.pvd ? ids(PVD_COLORS) : []),
         },
       },
+      gem: shop.gems.length
+        ? {
+            anyOf: [
+              { type: 'null' },
+              {
+                type: 'object',
+                additionalProperties: false,
+                required: ['stone', 'layout', 'teeth'],
+                properties: { stone: { type: 'string', enum: [...ids(shop.gems), 'none'] }, layout: { type: 'string', enum: ids(GEM_LAYOUTS) }, teeth: { type: 'string', enum: Object.keys(GEM_TEETH) } },
+              },
+            ],
+          }
+        : { type: 'null' },
       front_two_metal: enumOrNull(ids(shop.metals)),
       fangs: catalog.fangs ? { type: ['boolean', 'null'] } : { type: 'null' },
       cut: enumOrNull(ids(shop.cuts)),
@@ -200,6 +220,7 @@ export function planInstructions(catalog: Catalog, shopName: string): string {
     shop.charms.length ? `${optionLines('Charms (one-of-one pieces built onto one tooth each, quoted by the shop)', shop.charms)}\nCharm teeth: ${Object.keys(CHARM_TEETH).join(', ')}` : 'Charms: not sold',
     shop.extras.length ? optionLines('Tooth decorations (named extras, cut into plain teeth — separate from charms)', shop.extras) : 'Tooth decorations: not sold',
     shop.grades.length ? optionLines('Diamond grades (iced teeth only, per tooth on top of the stone)', shop.grades) : 'Diamond grades: not sold',
+    shop.gems.length ? optionLines('Coloured stones (iced teeth only)', shop.gems) : 'Coloured stones: not sold',
     shop.pvd ? optionLines('PVD colour coats (free, on plain teeth only)', PVD_COLORS) : 'PVD colour coat: not sold',
     '',
     'Rules:',
@@ -218,8 +239,11 @@ export function planInstructions(catalog: Catalog, shopName: string): string {
     shop.grades.length
       ? '- grade: the diamond grade on iced teeth, only the tiers for the tooth\'s stone (Grown VVS with lab diamonds, the Natural tiers with natural diamonds; moissanite takes none). Asking for a grade means iced teeth. Null keeps the current grade.'
       : '',
+    shop.gems.length
+      ? '- gem: a coloured stone on iced teeth, only when they ask for one. layout "centre" is one larger stone in the middle of each tooth with white stones round it (the usual when they name a few teeth, like "a ruby on each fang"); "full" is every stone on the tooth in that colour ("all ruby"). teeth: "canines" for fangs or canines, "front_two", "front_six" or "all". stone "none" takes coloured stones off. Null keeps the current ones. Coloured stones are not the look.stone: leave that as it is for the white stones.'
+      : '',
     shop.pvd ? '- pvd: a free colour coat on plain teeth only — never on iced teeth (covered in stones) or photo teeth (it would hide the picture). Null keeps the current coat.' : '',
-    `- Anything they ask for that is not in the catalogue (other stones like rubies or coloured stones, black gold, titanium, karats not listed, chains, ${shop.charms.length ? 'logos' : 'charms'}, enamel...): pick the closest option that is, and add one short plain sentence to differences saying what is different, like "No rubies here, so moissanite, the closest match." Do not mention ids.`,
+    `- Anything they ask for that is not in the catalogue (${shop.gems.length ? 'coloured stones not listed' : 'other stones like rubies or coloured stones'}, black gold, titanium, karats not listed, chains, ${shop.charms.length ? 'logos' : 'charms'}, enamel...): pick the closest option that is, and add one short plain sentence to differences saying what is different, like "${shop.gems.length ? 'No titanium here, so platinum, the closest match.' : 'No rubies here, so moissanite, the closest match.'}" Do not mention ids.`,
     '- With a picture: describe what you see in it using the catalogue (metal colour, iced or plain, how many teeth). If the picture is not grillz, keep everything (all null) and say so in differences.',
     '- If the request is not about grillz, keep everything (all null) and add "This builds grillz only." to differences.',
     '- differences is empty when everything asked for is sold here. Never more than 4 short sentences, in plain words, no prices, no promises.',
@@ -233,8 +257,8 @@ export function describeCurrent(current: RenderSpec | null): string {
   if (!current) return 'Current design: none yet (a new build).';
   const top = current.teeth.filter((tooth) => tooth.index < 16).length;
   const looks = groupTeeth(current.teeth).map((group) => {
-    const { metal, karat, type, style, setting, stone, opal, grade, pvd, extras } = group[0];
-    return `${group.length} teeth: ${JSON.stringify({ metal, karat, type, style, setting, stone, ...(opal ? { opal } : {}), ...(grade ? { grade } : {}), ...(pvd ? { pvd } : {}), ...(extras?.length ? { extras } : {}) })}`;
+    const { metal, karat, type, style, setting, stone, opal, grade, gem, gemLayout, pvd, extras } = group[0];
+    return `${group.length} teeth: ${JSON.stringify({ metal, karat, type, style, setting, stone, ...(opal ? { opal } : {}), ...(grade ? { grade } : {}), ...(gem ? { gem, ...(gemLayout ? { gemLayout } : {}) } : {}), ...(pvd ? { pvd } : {}), ...(extras?.length ? { extras } : {}) })}`;
   });
   const letters = current.inscriptions.map((inscription) => `letters "${inscription.text}" (${inscription.style}, ${inscription.font})`);
   const toothKey = (index: number) => Object.keys(CHARM_TEETH).find((key) => CHARM_TEETH[key] === index) ?? `tooth ${index}`;
@@ -251,6 +275,8 @@ const centred = (count: number, row: 'top' | 'bottom') => {
 };
 
 const FRONT_TWO = [7, 8, 23, 24];
+/** The teeth a coloured stone can be asked for on (null = every tooth in the set). */
+const GEM_TEETH: Record<string, readonly number[] | null> = { all: null, canines: [5, 10, 21, 26], front_two: [7, 8, 23, 24], front_six: [5, 6, 7, 8, 9, 10, 21, 22, 23, 24, 25, 26] };
 const FRONT_SIX = [5, 6, 7, 8, 9, 10, 21, 22, 23, 24, 25, 26];
 
 const has = <T extends string>(list: readonly string[], value: unknown): value is T => typeof value === 'string' && list.includes(value);
@@ -292,6 +318,11 @@ function fitTooth(tooth: ToothDesign, config: TenantConfig, notes: Set<string>):
   if (next.grade && !(next.type === 'iced' && (catalog.grades ?? []).includes(next.grade) && gradePairsWithStone(next.grade, next.stone))) {
     notes.add(next.type === 'iced' ? `${label(DIAMOND_GRADES, next.grade)} doesn't go with ${label(STONES, next.stone).toLowerCase()} here, so it came off.` : 'Diamond grades only go on iced teeth, so it came off.');
     delete next.grade;
+  }
+  // Coloured stones go on iced teeth, and only the ones the shop sets.
+  if (next.gem && !(next.type === 'iced' && (catalog.gems ?? []).includes(next.gem))) {
+    delete next.gem;
+    delete next.gemLayout;
   }
   // A PVD coat tints plain metal only (MAG-214), and only where the shop offers it.
   if (next.pvd && !(next.type === 'plain' && catalog.pvd)) {
@@ -422,6 +453,23 @@ export function planToSpec(raw: unknown, current: RenderSpec | null, config: Ten
     );
   }
 
+  // Coloured stones, on the teeth asked for (which become iced); if none of those teeth are in the set, on all of it.
+  const askedGem = plan.gem && typeof plan.gem === 'object' ? plan.gem : null;
+  const canIce = catalog.types.includes('iced');
+  if (askedGem && (askedGem.stone === 'none' || (canIce && has<GemId>(catalog.gems ?? [], askedGem.stone)))) {
+    const named = GEM_TEETH[askedGem.teeth] ?? null;
+    const on = named && indices.some((index) => named.includes(index)) ? named : null;
+    teeth = teeth.map((tooth) => {
+      if (on && !on.includes(tooth.index)) return tooth;
+      const own = stripIndex(tooth);
+      delete own.gem;
+      delete own.gemLayout;
+      if (askedGem.stone === 'none') return { index: tooth.index, ...own };
+      const style = own.style === 'solid' || icedFinishes(catalog).includes(own.style) ? own.style : 'solid';
+      return { index: tooth.index, ...fitTooth({ ...own, type: 'iced', style, gem: askedGem.stone as GemId, ...(askedGem.layout === 'full' ? { gemLayout: 'full' as const } : {}) }, config, notes) };
+    });
+  }
+
   // The whole set.
   const cut = has(catalog.cuts, plan.cut) ? (plan.cut as RenderSpec['cut']) : catalog.cuts.includes(base.cut) ? base.cut : defaultSet(catalog, config.pricing).cut;
   const fangs = catalog.fangs && (plan.fangs === null || plan.fangs === undefined ? base.fangs : plan.fangs) && FANG_TEETH.some((index) => indices.includes(index));
@@ -491,8 +539,8 @@ export function planToSpec(raw: unknown, current: RenderSpec | null, config: Ten
 }
 
 const stripIndex = (tooth: ToothDesign & { index?: number }): ToothDesign => {
-  const { metal, karat, type, style, setting, stone, opal, grade, pvd, extras } = tooth;
-  return { metal, karat, type, style, setting, stone, ...(opal ? { opal } : {}), ...(grade ? { grade } : {}), ...(pvd ? { pvd } : {}), ...(extras?.length ? { extras: [...extras] } : {}) };
+  const { metal, karat, type, style, setting, stone, opal, grade, gem, gemLayout, pvd, extras } = tooth;
+  return { metal, karat, type, style, setting, stone, ...(opal ? { opal } : {}), ...(grade ? { grade } : {}), ...(gem ? { gem, ...(gemLayout ? { gemLayout } : {}) } : {}), ...(pvd ? { pvd } : {}), ...(extras?.length ? { extras: [...extras] } : {}) };
 };
 
 /** "Built it." or "Built the closest match." plus what's different. */

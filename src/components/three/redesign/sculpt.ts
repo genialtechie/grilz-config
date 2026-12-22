@@ -816,18 +816,79 @@ export const gemGeo = (() => {
   g.computeVertexNormals();
   return g;
 })();
+/**
+ * The large stone in the middle of a tooth (MAG-201): a round brilliant's crown, girdle radius 1, table
+ * up. Sixteen-sided with a ring of kite facets, because at this size the pavé stone's eight flat sides show.
+ */
+export const centreGemGeo = (() => {
+  const seg = 8;
+  const step = (Math.PI * 2) / seg;
+  const pos: number[] = [];
+  const P = (r: number, y: number, a: number) => new THREE.Vector3(r * Math.cos(a), y, r * Math.sin(a));
+  const tri = (a: THREE.Vector3, b: THREE.Vector3, c: THREE.Vector3) => {
+    const n = new THREE.Vector3().subVectors(b, a).cross(new THREE.Vector3().subVectors(c, a));
+    const ctr = new THREE.Vector3().add(a).add(b).add(c);
+    ctr.y += 0.9;
+    if (n.dot(ctr) < 0) [b, c] = [c, b];
+    pos.push(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z);
+  };
+  const T = 0.5;
+  // The pavilion seen through the table: a shallow dish of facets, so the middle breaks up the light instead of mirroring it whole.
+  const heart = new THREE.Vector3(0, T - 0.16, 0);
+  for (let k = 0; k < seg; k++) {
+    const t0 = P(0.55, T, k * step);
+    const t1 = P(0.55, T, (k + 1) * step);
+    const m = P(0.55 * Math.cos(step / 2), T, (k + 0.5) * step);
+    const k0 = P(0.8, 0.31, (k + 0.5) * step);
+    const kp = P(0.8, 0.31, (k - 0.5) * step);
+    const g0 = P(1, 0, k * step);
+    const gh = P(1, 0, (k + 0.5) * step);
+    const g1 = P(1, 0, (k + 1) * step);
+    const inner = P(0.3, T - 0.09, (k + 0.5) * step);
+    const innerP = P(0.3, T - 0.09, (k - 0.5) * step);
+    tri(heart, innerP, inner);
+    tri(innerP, inner, t0);
+    tri(inner, t0, m);
+    tri(inner, m, t1);
+    tri(t0, t1, k0); // star
+    tri(t0, kp, k0); // bezel, upper half
+    tri(kp, k0, g0); // bezel, lower half
+    tri(k0, g0, gh); // upper girdle
+    tri(k0, gh, g1);
+    for (const [a, b] of [[g0, gh], [gh, g1]]) {
+      const a2 = a.clone().setY(-0.35);
+      const b2 = b.clone().setY(-0.35);
+      tri(a, b, b2);
+      tri(a, b2, a2);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.computeVertexNormals();
+  return g;
+})();
 /** A gold bead between prong-set stones. */
 export const beadGeo = new THREE.SphereGeometry(1, 10, 8);
 const UPY = new THREE.Vector3(0, 1, 0);
 
 /** Where a stone sits, for its glint: position (stage units), facing, radius (mm). */
 export type Spot = { p: THREE.Vector3; n: THREE.Vector3; r: number };
-export type StoneLayout = { stones: THREE.Matrix4[]; beads: THREE.Matrix4[]; spots: Spot[] };
+/** `centre`: the one large stone, when the layout leaves room for it; `beads` then ends with its prongs. */
+export type StoneLayout = { stones: THREE.Matrix4[]; beads: THREE.Matrix4[]; spots: Spot[]; centre: THREE.Matrix4 | null };
 export type Setting = 'honeycomb' | 'mosaic' | 'prong';
 
-/** Where every stone sits, worked out once per tooth shape. */
-export function stoneLayout(def: ToothDef, rise: number, setting: Setting, open: boolean): StoneLayout {
-  return memo(`s${dkey(def, rise)}${setting}${open}`, () => {
+/** The large centre stone's radius against the room between it and the cap's edge, and the most it can be (mm). */
+const CENTRE_SHARE = 0.44;
+const CENTRE_MAX = 1.6;
+/** The small stones ringed round it, radius (mm). */
+const HALO = 0.34;
+
+/**
+ * Where every stone sits, worked out once per tooth shape. `withCentre`: one large stone where the face is
+ * widest, held by four prongs, the small stones packed round it (never on an open face).
+ */
+export function stoneLayout(def: ToothDef, rise: number, setting: Setting, open: boolean, withCentre = false): StoneLayout {
+  return memo(`s${dkey(def, rise)}${setting}${open}${withCentre ? 'c' : ''}`, () => {
     const stones: THREE.Matrix4[] = [];
     const beads: THREE.Matrix4[] = [];
     const spots: Spot[] = [];
@@ -864,6 +925,38 @@ export function stoneLayout(def: ToothDef, rise: number, setting: Setting, open:
       sc.setScalar(rad * MM);
       beads.push(m4.compose(P.clone().multiplyScalar(MM), q.identity(), sc).clone());
     };
+    let centre: THREE.Matrix4 | null = null;
+    let cx = 0;
+    let cy = 0;
+    let cr = 0;
+    if (withCentre && !open) {
+      // The point furthest in from the edge: the middle of the face, or a fang's broad part rather than its point.
+      let room = 0;
+      for (y = 0; y <= h; y += 0.1) {
+        for (x = -def[1] / 4; x <= def[1] / 4; x += 0.1) {
+          const d = inFrom(R, f, x, y);
+          if (d > room + 0.01) [room, cx, cy] = [d, x, y];
+        }
+      }
+      cr = Math.min(CENTRE_MAX, room * CENTRE_SHARE);
+      facePoint(def, cx, cy, P, N, f);
+      // The face curves away under so wide a stone: it stands a little proud, its girdle just clear of the small ones.
+      P.addScaledVector(N, 0.16 * cr);
+      q.setFromUnitVectors(UPY, N);
+      centre = new THREE.Matrix4().compose(P.clone().multiplyScalar(MM), q, sc.setScalar(cr * MM));
+      spots.push({ p: P.clone().multiplyScalar(MM), n: N.clone(), r: cr });
+      // A close ring of small stones, so no bare metal shows between it and the rows.
+      const ring = cr + HALO * 0.98;
+      const count = Math.floor((Math.PI * 2 * ring) / (HALO * 2.03));
+      for (k = 0; k < count; k++) {
+        const a = (k / count) * Math.PI * 2;
+        const hx = cx + ring * Math.cos(a);
+        const hy = cy + ring * Math.sin(a);
+        if (onFace(R, f, hx, hy, RIM + TUBE + HALO + 0.04)) place(hx, hy, HALO);
+      }
+    }
+    /** Clear of the centre stone. */
+    const clear = (px: number, py: number, rad: number) => !centre || Math.hypot(px - cx, py - cy) >= cr + HALO * 1.96 + rad * 0.86;
     if (open) {
       // An iced open face: one row of stones round the frame.
       const ol = outline(def, rise, RIM + TUBE + 0.42, 220);
@@ -887,8 +980,8 @@ export function stoneLayout(def: ToothDef, rise: number, setting: Setting, open:
       for (y = -0.3 + ins, row = 0; y <= h; y += pp, row++) {
         for (k = -K; k <= K; k++) {
           x = k * pp;
-          if (onFace(R, f, x, y, ins)) place(x, y, pr);
-          if (onFace(R, f, x + pp / 2, y + pp / 2, ins + 0.1)) bead(x + pp / 2, y + pp / 2, 0.15);
+          if (onFace(R, f, x, y, ins) && clear(x, y, pr)) place(x, y, pr);
+          if (onFace(R, f, x + pp / 2, y + pp / 2, ins + 0.1) && clear(x + pp / 2, y + pp / 2, 0.15)) bead(x + pp / 2, y + pp / 2, 0.15);
         }
       }
     } else if (setting === 'mosaic') {
@@ -903,14 +996,14 @@ export function stoneLayout(def: ToothDef, rise: number, setting: Setting, open:
         for (k = -3; k <= 3; k++) {
           x = (k + (row % 2 ? 0.5 : 0)) * bp + (rnd() - 0.5) * 0.5;
           const yy = y + (rnd() - 0.5) * 0.5;
-          if (onFace(R, f, x, yy, RIM + TUBE + BR + 0.05) && place(x, yy, BR)) big.push([x, yy]);
+          if (onFace(R, f, x, yy, RIM + TUBE + BR + 0.05) && clear(x, yy, BR) && place(x, yy, BR)) big.push([x, yy]);
         }
       }
       for (y = -0.3 + RIM + TUBE + SR, row = 0; y <= h; y += sp * 0.866, row++) {
         for (k = -K2; k <= K2; k++) {
           const xx = (k + (row % 2 ? 0.5 : 0)) * sp;
           const yy = y;
-          if (!onFace(R, f, xx, yy, RIM + TUBE + SR + 0.04)) continue;
+          if (!onFace(R, f, xx, yy, RIM + TUBE + SR + 0.04) || !clear(xx, yy, SR)) continue;
           if (big.some((g) => Math.hypot(g[0] - xx, g[1] - yy) < BR + SR + 0.03)) continue;
           place(xx, yy, SR);
         }
@@ -924,10 +1017,39 @@ export function stoneLayout(def: ToothDef, rise: number, setting: Setting, open:
       for (y = -0.3 + inset, row = 0; y <= h; y += pitch * 0.866, row++) {
         for (k = -K3; k <= K3; k++) {
           x = (k + (row % 2 ? 0.5 : 0)) * pitch;
-          if (onFace(R, f, x, y, inset)) place(x, y, rad);
+          if (onFace(R, f, x, y, inset) && clear(x, y, rad)) place(x, y, rad);
         }
       }
     }
-    return { stones, beads, spots };
+    if (centre && setting !== 'prong') {
+      // The gaps left by the rows, packed with smaller stones, largest first (real pavé is, and the rows
+      // spread apart where the face curves away). Distances are along the face, not across the front view.
+      const STEP = 0.12;
+      const spotsIn: { p: THREE.Vector3; x: number; y: number }[] = [];
+      for (y = -1; y <= h; y += STEP) {
+        for (x = -def[1] / 2 - 0.5; x <= def[1] / 2 + 0.5; x += STEP) {
+          if (!onFace(R, f, x, y, RIM + TUBE + 0.2)) continue;
+          facePoint(def, x, y, P, N, f);
+          if (N.z >= 0.28) spotsIn.push({ p: P.clone().multiplyScalar(MM), x, y });
+        }
+      }
+      for (const rad of setting === 'mosaic' ? [0.5, 0.36, 0.27, 0.2] : [0.36, 0.27, 0.2]) {
+        for (const c of spotsIn) {
+          if (!onFace(R, f, c.x, c.y, RIM + TUBE + rad * 0.9)) continue;
+          if (spots.some((s) => s.p.distanceTo(c.p) < (s.r + rad * 0.94) * MM)) continue;
+          place(c.x, c.y, rad);
+        }
+      }
+    }
+    if (centre) {
+      // Four prongs over the girdle, on the diagonals.
+      const at = new THREE.Vector3();
+      for (k = 0; k < 4; k++) {
+        const a = Math.PI / 4 + (k * Math.PI) / 2;
+        at.set(Math.cos(a) * 0.97, 0.16, Math.sin(a) * 0.97).applyMatrix4(centre);
+        beads.push(m4.compose(at, q.identity(), sc.setScalar(0.27 * MM)).clone());
+      }
+    }
+    return { stones, beads, spots, centre };
   });
 }

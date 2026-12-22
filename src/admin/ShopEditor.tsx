@@ -1,7 +1,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { Archive, ArrowLeft, Eye, EyeOff, Pause, Play, Rocket, Save, Trash2, Upload, X } from 'lucide-react';
-import { CHARMS, CUTS, DIAMOND_GRADES, GRILLZ_TYPES, INSCRIPTION_STYLES, KARATS, MAX_ADD_ONS, METALS, MOLDS, SETTINGS, STONES, STYLES, TOOTH_EXTRAS, type CutId, type ExtraId, type GradeId } from '../lib/renderSpec';
+import { CHARMS, CUTS, DIAMOND_GRADES, GEM_LAYOUTS, GEMS, GRILLZ_TYPES, INSCRIPTION_STYLES, KARATS, MAX_ADD_ONS, METALS, MOLDS, SETTINGS, STONES, STYLES, TOOTH_EXTRAS, type CutId, type ExtraId, type GradeId } from '../lib/renderSpec';
 import { describeChanges } from '../lib/tenant/diff';
 import { CUT_UNITS, FONT_PAIRS, PRICE_DISPLAYS, parseTenantConfig, type ICED_KEYS, type TenantConfig, type TenantPricing } from '../lib/tenant/schema';
 import { cutPrice, feeLabel, icedOpalPrice, icedOpenFacePrice, metalPerTooth, patchIcedOpal, patchIcedOpenFace, type CutPrice } from '../lib/pricing';
@@ -792,6 +792,15 @@ export function ShopEditor({ mode = 'admin', slug: slugProp, role = 'admin' }: E
                     if (on) next.pricing.gradePerTooth = { ...next.pricing.gradePerTooth, [id]: next.pricing.gradePerTooth?.[id as GradeId] ?? GRADE_PRICES[id as GradeId] };
                   })}
                 />
+                <h3>Coloured stones</h3>
+                <Checks
+                  options={GEMS}
+                  selected={catalog.gems ?? []}
+                  onToggle={(id, on) => update((next) => {
+                    const chosen = next.catalog.gems ?? [];
+                    next.catalog.gems = GEMS.map((item) => item.id).filter((item) => (item === id ? on : chosen.includes(item)));
+                  })}
+                />
               </>
             )}
             <h3>Fit</h3><Checks options={CUTS} selected={catalog.cuts} onToggle={(id, on) => toggle('cuts', id, on)} />
@@ -938,6 +947,31 @@ export function ShopEditor({ mode = 'admin', slug: slugProp, role = 'admin' }: E
                       {pick(DIAMOND_GRADES, catalog.grades ?? []).map((grade) => (
                         <Money key={grade.id} label={grade.label} value={pricing.gradePerTooth?.[grade.id] ?? 0} onChange={(value) => update((next) => { next.pricing.gradePerTooth = { ...next.pricing.gradePerTooth, [grade.id]: value }; })} />
                       ))}
+                    </div>
+                  </>
+                )}
+                {(catalog.gems?.length ?? 0) > 0 && (
+                  <>
+                    <h3>Coloured stones</h3>
+                    <p className="admin-muted admin-section__hint">Per tooth, on top of the stone price. Leave blank to quote it yourself: the customer sees “Quoted”.</p>
+                    <div className="admin-grid admin-grid--prices">
+                      {pick(GEMS, catalog.gems ?? []).flatMap((gem) => GEM_LAYOUTS.map((layout) => (
+                        <label key={`${gem.id}-${layout.id}`} className="admin-field">
+                          <span>{gem.label} · {layout.label.toLowerCase()}</span>
+                          <input
+                            type="number"
+                            min={0}
+                            placeholder="Quoted"
+                            value={pricing.gemPerTooth?.[gem.id]?.[layout.id] ?? ''}
+                            onChange={(event) => update((next) => {
+                              const row = { ...next.pricing.gemPerTooth?.[gem.id] };
+                              if (event.target.value.trim() === '') delete row[layout.id];
+                              else row[layout.id] = Number(event.target.value);
+                              next.pricing.gemPerTooth = { ...next.pricing.gemPerTooth, [gem.id]: row };
+                            })}
+                          />
+                        </label>
+                      )))}
                     </div>
                   </>
                 )}

@@ -1,4 +1,4 @@
-import { CHARMS, CUTS, DIAMOND_GRADES, GRILLZ_TYPES, INSCRIPTION_STYLES, KARATS, METALS, MOLDS, SETTINGS, STONES, STYLES, TOOTH_EXTRAS } from '../renderSpec.js';
+import { CHARMS, CUTS, DIAMOND_GRADES, GEM_LAYOUTS, GEMS, GRILLZ_TYPES, INSCRIPTION_STYLES, KARATS, METALS, MOLDS, SETTINGS, STONES, STYLES, TOOTH_EXTRAS } from '../renderSpec.js';
 import { ICED_KEYS, type TenantConfig } from './schema.js';
 import { BUILDER_VERSION_LABEL, builderVersionOf } from './builderVersion.js';
 import { cutPrice, feeLabel, icedOpalPrice, icedOpenFacePrice, setPriceKeyLabel } from '../pricing.js';
@@ -13,7 +13,7 @@ const label = (list: readonly Option[], id: string) => list.find((item) => item.
 const usd = (value: number | undefined) => (value === undefined ? '—' : value < 0 ? `-$${Math.abs(Number(value)).toLocaleString('en-US')}` : `$${Number(value).toLocaleString('en-US')}`);
 const times = (value: number | undefined) => (value === undefined ? '—' : `${value}×`);
 
-const LISTS: { key: keyof Pick<TenantConfig['catalog'], 'metals' | 'karats' | 'types' | 'styles' | 'settings' | 'stones' | 'cuts' | 'molds' | 'extras' | 'grades'>; name: string; options: readonly Option[] }[] = [
+const LISTS: { key: keyof Pick<TenantConfig['catalog'], 'metals' | 'karats' | 'types' | 'styles' | 'settings' | 'stones' | 'cuts' | 'molds' | 'extras' | 'grades' | 'gems'>; name: string; options: readonly Option[] }[] = [
   { key: 'metals', name: 'Metals', options: METALS },
   { key: 'karats', name: 'Karats', options: KARATS },
   { key: 'types', name: 'Types', options: GRILLZ_TYPES },
@@ -24,6 +24,7 @@ const LISTS: { key: keyof Pick<TenantConfig['catalog'], 'metals' | 'karats' | 't
   { key: 'molds', name: 'Molds', options: MOLDS },
   { key: 'extras', name: 'Extras', options: TOOTH_EXTRAS },
   { key: 'grades', name: 'Diamond grades', options: DIAMOND_GRADES },
+  { key: 'gems', name: 'Coloured stones', options: GEMS },
 ];
 
 const PRICE_MAPS: { key: keyof Pick<TenantConfig['pricing'], 'metalPerTooth' | 'stylePerTooth' | 'stonePerTooth' | 'settingPerTooth' | 'inscription' | 'extraPerTooth' | 'gradePerTooth'>; options: readonly Option[]; suffix: string }[] = [
@@ -161,6 +162,13 @@ export function describeChanges(live: TenantConfig | null, draft: TenantConfig):
       });
     });
   }
+  // A coloured stone without a price is quoted by the shop, so compare in those words.
+  GEMS.filter((gem) => draft.catalog.gems?.includes(gem.id)).forEach((gem) =>
+    GEM_LAYOUTS.forEach((layout) => {
+      const text = (pricing: typeof p0) => { const value = pricing.gemPerTooth?.[gem.id]?.[layout.id]; return value === undefined ? 'quoted by you' : `${usd(value)} per tooth`; };
+      if (text(p0) !== text(p1)) add('Prices', `${gem.label}, ${layout.label.toLowerCase()}: ${text(p0)} → ${text(p1)}`);
+    }),
+  );
   const charmEach = (pricing: typeof p0) => (pricing.charms?.each === undefined ? 'quoted by you' : `${usd(pricing.charms.each)} each`);
   if (charmEach(p0) !== charmEach(p1)) add('Prices', `Charms: ${charmEach(p0)} → ${charmEach(p1)}`);
   // The fit: amount and how it's counted (permanent look's flat price included, for shops without cut prices).

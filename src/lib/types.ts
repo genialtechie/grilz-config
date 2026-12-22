@@ -1,4 +1,4 @@
-import type { CharmId, CutId, Inscription, KaratId, MetalId, OpalId, PvdColorId, SettingId, StyleId } from './renderSpec';
+import type { GemId, GemLayoutId, CharmId, CutId, Inscription, KaratId, MetalId, OpalId, PvdColorId, SettingId, StyleId } from './renderSpec';
 export type Material = 'gold' | 'silver' | 'default';
 export type DiamondType = 'moissanite' | 'lab';
 export type CutStyle = 'deep' | 'permanent';
@@ -16,6 +16,8 @@ export type ToothCustomization = {
   opal?: OpalId;
   /** A PVD colour coat on a plain tooth (MAG-214): the cap is coated in this colour. */
   pvd?: PvdColorId;
+  /** A coloured stone on an iced tooth: one in the centre, or all of them. */
+  gem?: { id: GemId; layout: GemLayoutId };
   /** A photo grillz tooth: the customer's picture goes on its face. */
   photo?: boolean;
   /** This tooth is a fang cap (an upper canine with fangs on). */

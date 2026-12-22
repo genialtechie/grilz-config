@@ -21,6 +21,9 @@ import {
   STONES,
   STYLES,
   TOOTH_EXTRAS,
+  gemOf,
+  gemWords,
+  GEMS,
   gradePairsWithStone,
   isGold,
   label,
@@ -29,6 +32,8 @@ import {
   type CharmId,
   type CutId,
   type EnamelId,
+  type GemId,
+  type GemLayoutId,
   type ExtraId,
   type GradeId,
   type Inscription,
@@ -251,7 +256,10 @@ export type Choice =
   /** A PVD colour coat, or 'none' to take it off (MAG-210): plain teeth only, free on any metal. */
   | { g: 'pvd'; k: PvdColorId | 'none' }
   /** A diamond grade tier, or 'none' for the stone's standard quality (MAG-210): iced teeth only, and only the tiers for the tooth's stone. */
-  | { g: 'grade'; k: GradeId | 'none' };
+  | { g: 'grade'; k: GradeId | 'none' }
+  /** A coloured stone, or 'none' for all white ice (MAG-201): iced teeth only. */
+  | { g: 'gem'; k: GemId | 'none' }
+  | { g: 'gemLayout'; k: GemLayoutId };
 
 /** A tooth after a choice, following the lab's rules (stones keep a solid, open or opal frame; a finish ends photo). */
 export function chosen(t: ToothDesign, c: Choice): ToothDesign {
@@ -273,6 +281,8 @@ export function chosen(t: ToothDesign, c: Choice): ToothDesign {
     if (c.k === 'none') {
       x.type = 'plain';
       delete x.grade;
+      delete x.gem;
+      delete x.gemLayout;
     } else {
       x.type = 'iced';
       x.setting = c.k;
@@ -304,6 +314,16 @@ export function chosen(t: ToothDesign, c: Choice): ToothDesign {
       if (c.k === 'none') delete x.pvd;
       else x.pvd = c.k;
     }
+  }
+  if (c.g === 'gem' && x.type === 'iced') {
+    if (c.k === 'none') {
+      delete x.gem;
+      delete x.gemLayout;
+    } else x.gem = c.k;
+  }
+  if (c.g === 'gemLayout' && x.type === 'iced' && x.gem) {
+    if (c.k === 'full') x.gemLayout = 'full';
+    else delete x.gemLayout;
   }
   if (c.g === 'grade') {
     // Iced teeth only, and only the tiers for the tooth's stone.
@@ -504,8 +524,9 @@ export const metalWords = (t: ToothDesign) => `${isGold(t.metal) ? `${label(KARA
 export function finishWords(t: ToothDesign) {
   if (t.type === 'iced') {
     const frame = t.style === 'open-face' ? ' open face' : t.style === 'opals' ? ` with ${label(OPALS, t.opal ?? 'white').toLowerCase()} opal centre` : '';
+    const gem = gemOf(t);
     const grade = t.grade ? ` · ${label(DIAMOND_GRADES, t.grade).toLowerCase()}` : '';
-    return `iced${frame} · ${label(SETTINGS, t.setting).toLowerCase()} · ${label(STONES, t.stone).toLowerCase()}${grade}`;
+    return `iced${frame} · ${label(SETTINGS, t.setting).toLowerCase()} · ${label(STONES, t.stone).toLowerCase()}${grade}${gem ? ` · ${gemWords(gem).toLowerCase()}` : ''}`;
   }
   if (t.type === 'photo') return 'photo';
   const coat = t.pvd ? ` · ${label(PVD_COLORS, t.pvd).toLowerCase()} PVD` : '';
@@ -550,7 +571,8 @@ export function partValue(d: Design, part: PartId, picks: readonly number[] = []
   if (part === 'stones') {
     const base = val((t) => (t.type === 'iced' ? `${label(SETTINGS, t.setting)}, ${label(STONES, t.stone).toLowerCase()}` : 'None'), 'settings');
     const grade = same(d, (t) => (t.type === 'iced' && t.grade ? label(DIAMOND_GRADES, t.grade) : null));
-    return grade ? `${base} · ${grade}` : base;
+    const gems = [...new Set(list.flatMap((k) => { const gem = gemOf(d.designs[k]); return gem ? [label(GEMS, gem.id)] : []; }))];
+    return [base, grade, gems.join(' + ')].filter(Boolean).join(' · ');
   }
   const e: string[] = [];
   if (setOptions(d).fangs) e.push('Fangs');

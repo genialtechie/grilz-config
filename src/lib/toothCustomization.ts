@@ -1,4 +1,4 @@
-import { FANG_TEETH, METALS, icedBorder, isGold, opalOf, type SetOptions, type ToothDesign } from './renderSpec';
+import { FANG_TEETH, METALS, gemOf, icedBorder, isGold, opalOf, type SetOptions, type ToothDesign } from './renderSpec';
 import type { ToothCustomization } from './types';
 
 /** What the 3D model draws for one tooth of the set (the builder and the /lab page share this). */
@@ -15,6 +15,7 @@ export function toothCustomization(design: ToothDesign, set: Pick<SetOptions, 'f
     // A coat only lives on a plain tooth (the parse boundary strips it
     // elsewhere), so the preview never has to coat stones or a photo.
     pvd: design.type === 'plain' ? design.pvd : undefined,
+    gem: gemOf(design) ?? undefined,
     photo: design.type === 'photo',
     fang: set.fangs && FANG_TEETH.includes(index),
     cut: set.cut,

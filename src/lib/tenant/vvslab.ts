@@ -14,6 +14,8 @@ export const VVSLAB_CONFIG: TenantConfig = {
     stones: ['moissanite', 'lab', 'natural'],
     cuts: ['deep', 'permanent'],
     molds: ['kit', 'own'],   // VVS Lab's own site: orders go to a partner jeweler picked by hand (owner, Nov 24), so no in-store fitting
+    // Coloured stones, quoted by the shop until it sets a price (no gem prices below).
+    gems: ['ruby', 'sapphire', 'emerald', 'blue-diamond'],
     fangs: true,
     inscription: { enabled: true, styles: ['cut', 'iced', 'engraved'] },
     vision: true,

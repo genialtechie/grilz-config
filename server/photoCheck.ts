@@ -1,6 +1,6 @@
 import sharp from 'sharp';
 import { labelOf } from '../src/lib/photoLabels.js';
-import { opalOf, type RenderSpec } from '../src/lib/renderSpec.js';
+import { gemOf, opalOf, type RenderSpec } from '../src/lib/renderSpec.js';
 
 // Checks an AI photo against the 3D still it was made from, before anyone
 // sees it (MAG-76). Free: no model calls. The photo stage also renders a label
@@ -126,9 +126,15 @@ export async function checkPhoto(photo: string, still: string, labels: string, s
     if (!design || pixels.length < 40) return; // hidden behind the other row
     const colour = meanColour(out, pixels);
     const opal = opalOf(design);
+    const gem = gemOf(design);
     let ok: boolean;
+    // One coloured stone in white ice shifts a tooth's mean by an amount that depends on the angle, so it says nothing either way.
+    if (gem?.layout === 'centre') ok = true;
+    else if (gem?.id === 'ruby') ok = (colour.hue <= 25 || colour.hue >= 320) && colour.sat >= 0.15;
+    else if (gem?.id === 'emerald') ok = colour.hue >= 80 && colour.hue <= 190 && colour.sat >= 0.1;
+    else if (gem) ok = colour.hue >= 170 && colour.hue <= 275 && colour.sat >= (gem.id === 'sapphire' ? 0.15 : 0.05);
     // The metal rim round an opal dilutes its colour, so the bar is lower than the stone's own.
-    if (opal === 'fire') ok = (colour.hue <= 50 || colour.hue >= 340) && colour.sat >= 0.18;
+    else if (opal === 'fire') ok = (colour.hue <= 50 || colour.hue >= 340) && colour.sat >= 0.18;
     else if (opal === 'blue') ok = colour.hue >= 180 && colour.hue <= 270 && colour.sat >= 0.15;
     else if (design.metal === 'yellow') ok = colour.hue >= 22 && colour.hue <= 62 && colour.sat >= (design.type === 'iced' ? 0.1 : 0.2);
     else if (design.metal === 'rose') ok = (colour.hue <= 45 || colour.hue >= 330) && colour.sat >= 0.1;

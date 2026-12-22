@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
-import { CUTS, ENAMELS, ICED_FINISHES, INSCRIPTION_FONTS, INSCRIPTION_MAX, INSCRIPTION_PER_TOOTH, KARATS, METALS, OPALS, PVD_COLORS, SETTINGS, STYLES, gradesForStone, isGold, label, type CharmId, type EnamelId, type InscriptionFontId, type ToothDesign } from '../../lib/renderSpec';
-import { charmPrice, extraPrice, feeLabel, gradePrice, priceHints, type VolumeHint } from '../../lib/pricing';
+import { CUTS, ENAMELS, GEM_LAYOUTS, ICED_FINISHES, INSCRIPTION_FONTS, INSCRIPTION_MAX, INSCRIPTION_PER_TOOTH, KARATS, METALS, OPALS, PVD_COLORS, SETTINGS, STYLES, gemOf, gradesForStone, icedBorder, isGold, label, type CharmId, type EnamelId, type InscriptionFontId, type ToothDesign } from '../../lib/renderSpec';
+import { charmPrice, extraPrice, feeLabel, gemPrice, gradePrice, priceHints, type VolumeHint } from '../../lib/pricing';
 import { SetPicture } from './SetPicture';
 import {
   PARTS,
@@ -491,6 +491,7 @@ export function PartBody(props: Props) {
   if (part === 'stones') {
     if (!catalog.types.some((t) => t.id === 'iced')) return <p className="note">{config.brand.name} doesn’t set stones in grillz.</p>;
     const on = cc.type === 'iced';
+    const gem = gemOf(cc);
     return (
       <>
         <div className="tiles">
@@ -517,6 +518,36 @@ export function PartBody(props: Props) {
                 ))}
             </div>
             <p className="note">Per tooth, on top of the stone price. Only the tiers for this stone are shown: Grown VVS goes with lab diamonds, the Natural tiers with natural diamonds.</p>
+          </>
+        )}
+        {on && catalog.gems.length > 0 && (
+          <>
+            <p className="lab">Coloured stone</p>
+            <div className="chips" role="group" aria-label="Coloured stone">
+              <Chip label="None" on={!gem} onClick={() => choose({ g: 'gem', k: 'none' })} />
+              {catalog.gems.map((g) => (
+                <Chip
+                  key={g.id}
+                  label={
+                    <>
+                      <i className="dot" style={{ background: g.swatch }} />
+                      {g.label}
+                    </>
+                  }
+                  on={gem?.id === g.id}
+                  onClick={() => choose({ g: 'gem', k: g.id })}
+                />
+              ))}
+            </div>
+            {gem && !icedBorder(cc) && (
+              <div className="chips" role="group" aria-label="Where it goes">
+                {GEM_LAYOUTS.map((l) => {
+                  const each = gemPrice(config.pricing, gem.id, l.id);
+                  return <Chip key={l.id} label={l.label} on={gem.layout === l.id} em={showPrices ? (each === undefined ? 'Quoted' : priceHints(config.pricing).extra(each, true)) : l.detail} onClick={() => choose({ g: 'gemLayout', k: l.id })} />;
+                })}
+              </div>
+            )}
+            {!picks.length && <p className="note">Want it on just a few teeth, like the canines? Tap them on the grill first.</p>}
           </>
         )}
         {!on && <p className="locked">Pick a setting first.</p>}

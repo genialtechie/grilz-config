@@ -14,6 +14,7 @@ const plan = (patch: Partial<DescribePlan> = {}): DescribePlan => ({
   teeth: { top: null, bottom: null },
   apply_to: 'all',
   look: { metal: null, karat: null, type: null, style: null, setting: null, stone: null, opal: null, grade: null, pvd: null },
+  gem: null,
   front_two_metal: null,
   fangs: null,
   cut: null,
@@ -454,5 +455,28 @@ describe('describe-it learns extras, grades and PVD (MAG-210)', () => {
     const built = planToSpec(plan({ teeth: { top: 8, bottom: 8 } }), current, rich)!;
     expect(built.spec.teeth).toHaveLength(16);
     expect(built.spec.teeth.every((tooth) => tooth.pvd === 'black' && tooth.extras?.includes('starburst'))).toBe(true);
+  });
+});
+
+describe('describe-it learns coloured stones (MAG-201)', () => {
+  const none: TenantConfig = { ...VVSLAB_CONFIG, catalog: { ...VVSLAB_CONFIG.catalog, gems: undefined } };
+  const gemsOf = (built: ReturnType<typeof planToSpec>) => built!.spec.teeth.filter((tooth) => tooth.gem).map((tooth) => [tooth.index, tooth.gem, tooth.gemLayout ?? 'centre']);
+
+  it('puts a ruby on each canine and leaves the rest alone', () => {
+    const built = planToSpec(plan({ teeth: { top: 8, bottom: 8 }, look: { ...plan().look, type: 'iced', metal: 'white' }, gem: { stone: 'ruby', layout: 'centre', teeth: 'canines' } }), null, VVSLAB_CONFIG);
+    expect(gemsOf(built)).toEqual([5, 10, 21, 26].map((index) => [index, 'ruby', 'centre']));
+    expect(built!.spec.teeth.every((tooth) => tooth.type === 'iced')).toBe(true);
+  });
+  it('makes a plain set iced when it asks for all rubies, and takes them off again', () => {
+    const built = planToSpec(plan({ teeth: { top: 6, bottom: 0 }, gem: { stone: 'ruby', layout: 'full', teeth: 'all' } }), null, VVSLAB_CONFIG);
+    expect(gemsOf(built)).toHaveLength(6);
+    expect(built!.spec.teeth[0]).toMatchObject({ type: 'iced', gem: 'ruby', gemLayout: 'full' });
+    expect(gemsOf(planToSpec(plan(), built!.spec, VVSLAB_CONFIG))).toHaveLength(6);
+    expect(gemsOf(planToSpec(plan({ gem: { stone: 'none', layout: 'centre', teeth: 'all' } }), built!.spec, VVSLAB_CONFIG))).toEqual([]);
+  });
+  it('never sets a stone the shop does not sell', () => {
+    expect(gemsOf(planToSpec(plan({ teeth: { top: 6, bottom: 0 }, gem: { stone: 'ruby', layout: 'full', teeth: 'all' } }), null, none))).toEqual([]);
+    expect(planInstructions(none.catalog, 'Shop')).toContain('Coloured stones: not sold');
+    expect(planInstructions(VVSLAB_CONFIG.catalog, 'Shop')).toContain('ruby');
   });
 });

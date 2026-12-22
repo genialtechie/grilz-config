@@ -95,6 +95,23 @@ export const STONES = [
 ] as const;
 
 /**
+ * Coloured stones on an iced tooth (MAG-201): real pieces mix a ruby or a sapphire into white ice. The
+ * colour sits on top of the tooth's own stone (moissanite, lab, natural), which stays the white ice round it.
+ */
+export const GEMS = [
+  { id: 'ruby', label: 'Ruby', swatch: '#b0102a', render: 'deep red ruby', plural: 'deep red rubies' },
+  { id: 'sapphire', label: 'Sapphire', swatch: '#1c3fae', render: 'deep blue sapphire', plural: 'deep blue sapphires' },
+  { id: 'emerald', label: 'Emerald', swatch: '#0c7a4a', render: 'rich green emerald', plural: 'rich green emeralds' },
+  { id: 'blue-diamond', label: 'Blue diamond', swatch: '#6fb4e6', render: 'icy light blue diamond', plural: 'icy light blue diamonds' },
+] as const;
+
+/** Where a coloured stone goes: one large stone in white ice, or every stone on the tooth. */
+export const GEM_LAYOUTS = [
+  { id: 'centre', label: 'One centre stone', detail: 'White ice round it' },
+  { id: 'full', label: 'Whole tooth', detail: 'Every stone in colour' },
+] as const;
+
+/**
  * Diamond grade tiers in the ice step (MAG-215): the quality of the stones
  * on an iced tooth, priced per tooth on top of the stone price (Trax: Grown
  * VVS +$250, Natural SI-VS +$450, Natural VS1 +$650). A tier pairs with one
@@ -137,6 +154,8 @@ export type CutId = Id<typeof CUTS>;
 export type MoldId = Id<typeof MOLDS>;
 export type OpalId = Id<typeof OPALS>;
 export type PvdColorId = Id<typeof PVD_COLORS>;
+export type GemId = Id<typeof GEMS>;
+export type GemLayoutId = Id<typeof GEM_LAYOUTS>;
 
 /** The design of one tooth. Teeth in a set can differ (e.g. front two plain, rest iced). */
 export type ToothDesign = {
@@ -148,6 +167,10 @@ export type ToothDesign = {
   stone: StoneId;
   /** Diamond grade tier, for iced teeth (absent = the stone's standard quality). */
   grade?: GradeId;
+  /** A coloured stone, for iced teeth (absent = all white ice). */
+  gem?: GemId;
+  /** Where the coloured stone goes ('centre' when absent; a border of stones has no room for one, so there it is always the whole border). */
+  gemLayout?: GemLayoutId;
   /** The opal's colour, for the opals style (white when absent). */
   opal?: OpalId;
   /**
@@ -288,8 +311,15 @@ export const gradesForStone = (stone: StoneId) => DIAMOND_GRADES.filter((item) =
 /** The grade a tooth shows (only on iced teeth, and only its stone's tiers). */
 export const gradeOf = (tooth: ToothDesign): GradeId | null => (tooth.type === 'iced' && tooth.grade && gradePairsWithStone(tooth.grade, tooth.stone) ? tooth.grade : null);
 
+/** The coloured stone a tooth shows and where (only on iced teeth). */
+export const gemOf = (tooth: ToothDesign): { id: GemId; layout: GemLayoutId } | null =>
+  tooth.type === 'iced' && tooth.gem ? { id: tooth.gem, layout: icedBorder(tooth) ? 'full' : tooth.gemLayout ?? 'centre' } : null;
+
+/** "Ruby centre stone", "Ruby stones": a coloured stone in words, for summaries, prices and emails. */
+export const gemWords = (gem: { id: GemId; layout: GemLayoutId }) => `${label(GEMS, gem.id)} ${gem.layout === 'full' ? 'stones' : 'centre stone'}`;
+
 const designKey = (tooth: ToothDesign) =>
-  [tooth.metal, isGold(tooth.metal) ? tooth.karat : '', tooth.type, tooth.type === 'iced' && !icedBorder(tooth) ? 'solid' : tooth.style, tooth.type === 'iced' ? `${tooth.setting}/${tooth.stone}${gradeOf(tooth) ? `/${tooth.grade}` : ''}` : '', opalOf(tooth) ?? '', tooth.type === 'plain' ? tooth.pvd ?? '' : '', (tooth.extras ?? []).join(',')].join('|');
+  [tooth.metal, isGold(tooth.metal) ? tooth.karat : '', tooth.type, tooth.type === 'iced' && !icedBorder(tooth) ? 'solid' : tooth.style, tooth.type === 'iced' ? `${tooth.setting}/${tooth.stone}${gradeOf(tooth) ? `/${tooth.grade}` : ''}${gemOf(tooth) ? `/${gemOf(tooth)!.id}-${gemOf(tooth)!.layout}` : ''}` : '', opalOf(tooth) ?? '', tooth.type === 'plain' ? tooth.pvd ?? '' : '', (tooth.extras ?? []).join(',')].join('|');
 
 /** Groups teeth that share a design, largest group first. */
 export const groupTeeth = <T extends ToothDesign & { index: number }>(teeth: T[]) => {
@@ -303,7 +333,7 @@ export const describeTooth = (tooth: ToothDesign) => {
   const grade = gradeOf(tooth) ? `, ${label(DIAMOND_GRADES, gradeOf(tooth)!)}` : '';
   const surface =
     tooth.type === 'iced'
-      ? `Iced${icedOpenFace(tooth) ? ' open face' : icedOpal(tooth) ? ` with ${label(OPALS, opalOf(tooth)!).toLowerCase()} opal centre` : ''} · ${label(SETTINGS, tooth.setting)} · ${label(STONES, tooth.stone)}${grade}`
+      ? `Iced${icedOpenFace(tooth) ? ' open face' : icedOpal(tooth) ? ` with ${label(OPALS, opalOf(tooth)!).toLowerCase()} opal centre` : ''} · ${label(SETTINGS, tooth.setting)} · ${label(STONES, tooth.stone)}${grade}${gemOf(tooth) ? ` · ${gemWords(gemOf(tooth)!)}` : ''}`
       : tooth.type === 'photo'
         ? 'Photo'
         : opalOf(tooth)
@@ -374,6 +404,8 @@ export type EnabledOptions = {
   pvd?: boolean;
   /** Diamond grade tiers the shop sells; absent = none. */
   grades?: readonly string[];
+  /** Coloured stones the shop sets; absent = none. */
+  gems?: readonly string[];
 };
 
 /** Most charms on one design: one a tooth, on a full set. */
@@ -386,6 +418,8 @@ const parseTooth = (value: unknown): RenderTooth | null => {
   if (!oneOf(METALS, tooth.metal) || !oneOf(KARATS, tooth.karat) || !oneOf(GRILLZ_TYPES, tooth.type)) return null;
   if (!oneOf(STYLES, tooth.style) || !oneOf(SETTINGS, tooth.setting) || !oneOf(STONES, tooth.stone)) return null;
   if (tooth.grade !== undefined && !oneOf(DIAMOND_GRADES, tooth.grade)) return null;
+  if (tooth.gem !== undefined && !oneOf(GEMS, tooth.gem)) return null;
+  if (tooth.gemLayout !== undefined && !oneOf(GEM_LAYOUTS, tooth.gemLayout)) return null;
   if (tooth.opal !== undefined && !oneOf(OPALS, tooth.opal)) return null;
   if (tooth.pvd !== undefined && !oneOf(PVD_COLORS, tooth.pvd)) return null;
   if (tooth.extras !== undefined) {
@@ -398,6 +432,9 @@ const parseTooth = (value: unknown): RenderTooth | null => {
   // one on a plain or photo tooth, is stripped — the same shape as opal,
   // which only survives on the opals style.
   const grade = tooth.type === 'iced' && tooth.grade && gradePairsWithStone(tooth.grade as GradeId, tooth.stone) ? { grade: tooth.grade as GradeId } : {};
+  // A coloured stone only lives on an iced tooth. Its layout is kept only when it says something:
+  // 'centre' is the default, and a border of stones has just the one way to wear it.
+  const gem = tooth.type === 'iced' && tooth.gem ? { gem: tooth.gem as GemId, ...(tooth.gemLayout === 'full' && !ICED_FINISHES.includes(tooth.style) ? { gemLayout: 'full' as const } : {}) } : {};
   // Extras never apply to iced teeth — same invariant as withPatch, which
   // strips them when a tooth switches to iced. The parse boundary enforces
   // it too, so a design posted straight to the server can't carry extras
@@ -408,7 +445,7 @@ const parseTooth = (value: unknown): RenderTooth | null => {
   // covered edge to edge in stones, and a coat would hide a photo. Same
   // invariant as withPatch, which strips it on any switch away from plain.
   const pvd = tooth.type === 'plain' && tooth.pvd ? { pvd: tooth.pvd as PvdColorId } : {};
-  return { index: tooth.index, metal: tooth.metal, karat: tooth.karat, type: tooth.type, style: tooth.style, setting: tooth.setting, stone: tooth.stone, ...grade, ...opal, ...pvd, ...extras };
+  return { index: tooth.index, metal: tooth.metal, karat: tooth.karat, type: tooth.type, style: tooth.style, setting: tooth.setting, stone: tooth.stone, ...grade, ...gem, ...opal, ...pvd, ...extras };
 };
 
 /** One inscription from the client, or null if it isn't valid. Accepts the old single-tooth shape. */
@@ -442,6 +479,7 @@ const sells = (tooth: RenderTooth, enabled: EnabledOptions) =>
     : enabled.styles.includes(tooth.style)) &&
   (!tooth.pvd || enabled.pvd) &&
   (tooth.grade === undefined || (enabled.grades ?? []).includes(tooth.grade)) &&
+  (tooth.gem === undefined || (enabled.gems ?? []).includes(tooth.gem)) &&
   (tooth.extras ?? []).every((extra) => (enabled.extras ?? []).includes(extra));
 
 export const parseRenderSpec = (value: unknown, enabled?: EnabledOptions): RenderSpec | null => {
@@ -527,7 +565,11 @@ const extrasSuffix = (tooth: ToothDesign) => {
 };
 
 /** The stones on an iced tooth, as render-prompt text: a grade names the exact stones when one is picked. */
-const stoneRender = (tooth: ToothDesign) => (gradeOf(tooth) ? pick(DIAMOND_GRADES, gradeOf(tooth)!).render : pick(STONES, tooth.stone).render);
+const stoneRender = (tooth: ToothDesign) => {
+  const gem = gemOf(tooth);
+  return gem?.layout === 'full' ? pick(GEMS, gem.id).plural : whiteStoneRender(tooth);
+};
+const whiteStoneRender = (tooth: ToothDesign) => (gradeOf(tooth) ? pick(DIAMOND_GRADES, gradeOf(tooth)!).render : pick(STONES, tooth.stone).render);
 
 const describeDesign = (tooth: ToothDesign) => {
   const metal = `${isGold(tooth.metal) ? `${tooth.karat.toUpperCase()} ` : ''}${pick(METALS, tooth.metal).render}`;
@@ -544,6 +586,10 @@ const describeDesign = (tooth: ToothDesign) => {
   }
   if (tooth.type === 'iced') {
     // Stones cover the whole face of an iced tooth, so other finishes (engraving…) do not apply.
+    const gem = gemOf(tooth);
+    if (gem?.layout === 'centre') {
+      return `${metal}, fully iced out with one coloured stone: a single larger round ${pick(GEMS, gem.id).render} sits in the middle of the front face of each of these teeth, held by four small prongs, and the rest of the face is covered edge to edge in sparkling colourless ${stoneRender(tooth)} set in ${pick(SETTINGS, tooth.setting).render}; solid, no openings or cut-outs${suffix}`;
+    }
     return `${metal}, fully iced out: the entire front face is covered edge to edge in sparkling ${stoneRender(tooth)} set in ${pick(SETTINGS, tooth.setting).render}; solid, no openings or cut-outs${suffix}`;
   }
   if (tooth.type === 'photo') {
@@ -571,6 +617,8 @@ const shortDesign = (tooth: ToothDesign) => {
     return `${label(OPALS, opalOf(tooth)!).toUpperCase()} OPAL inlay with a pave stone border (${label(SETTINGS, tooth.setting).toLowerCase()} setting, ${stoneRender(tooth)}) in ${metal}${suffix}`;
   }
   if (tooth.type === 'iced') {
+    const gem = gemOf(tooth);
+    if (gem?.layout === 'centre') return `ICED OUT with ONE larger ${label(GEMS, gem.id).toUpperCase()} in the middle, colourless ${stoneRender(tooth)} packed round it (${label(SETTINGS, tooth.setting).toLowerCase()} setting) in ${metal}, no openings${suffix}`;
     return `ICED OUT, the whole face covered in sparkling ${stoneRender(tooth)} (${label(SETTINGS, tooth.setting).toLowerCase()} setting) in ${metal}, no openings${suffix}`;
   }
   if (tooth.type === 'photo') return `PHOTO ENGRAVED, ${metal}${suffix}`;
@@ -652,6 +700,7 @@ const lettersLine = (inscription: Inscription) => {
 export const buildPhotoPrompt = (spec: RenderSpec): string => {
   const iced = spec.teeth.some((tooth) => tooth.type === 'iced');
   const opals = spec.teeth.some((tooth) => opalOf(tooth));
+  const gems = spec.teeth.some((tooth) => gemOf(tooth));
   return [
     'Make this image a real photograph of exactly this piece of jewelry. It is a 3D render of a custom grillz set on a jeweler\'s dental stone model; the photograph must show the same set: the same teeth with the same shapes, sizes and positions, the same camera angle and framing.',
     `The piece is ${describeSpec(spec)}`,
@@ -659,6 +708,7 @@ export const buildPhotoPrompt = (spec: RenderSpec): string => {
     'Change only how it is photographed:',
     'real polished metal with true-to-life reflections and the exact metal colour of the render;',
     iced ? 'real stones with crisp facets, fire and sparkle, one stone wherever the render has one and none anywhere else;' : '',
+    gems ? 'real coloured gemstones, transparent with deep saturated colour and crisp facets, exactly where the render shows them, in the colour it shows and no other;' : '',
     opals ? 'real opal with depth and play-of-colour, in the colour the render shows;' : '',
     'the model is matte dental stone with a fine plaster texture, and its uncovered teeth stay plain stone with no metal;',
     'professional jewelry photography with large soft boxes, crisp macro detail, shallow depth of field, on the same dark charcoal seamless background.',

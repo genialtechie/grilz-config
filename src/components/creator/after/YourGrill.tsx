@@ -51,6 +51,13 @@ export type YourGrillProps = {
 };
 
 /** Screen 1, "Here are your grillz": the price, the fitting, where to text, then Send. */
+/** What the shop quotes itself, in a word or two: charms, coloured stones, or both. */
+const quotedWords = (names: readonly string[]) => {
+  const charms = names.filter((name) => name.endsWith(' charm')).length;
+  const stones = names.length - charms;
+  return [stones ? 'coloured stones' : '', charms ? (charms === 1 ? 'charm' : 'charms') : ''].filter(Boolean).join(' and ');
+};
+
 export function YourGrill(props: YourGrillProps) {
   const id = useId();
   const { shop, error } = props;
@@ -67,7 +74,7 @@ export function YourGrill(props: YourGrillProps) {
       <div className="after-body">
         <div className="sum">
           <p className="note">
-            {props.price?.quoted?.length ? `${shop} quotes your ${props.price.quoted.length === 1 ? 'charm' : 'charms'} on top of the estimate. ` : ''}
+            {props.price?.quoted?.length ? `${shop} quotes your ${quotedWords(props.price.quoted)} on top of the estimate. ` : ''}
             {shop} confirms the {props.price ? 'exact ' : ''}price after your fitting.
           </p>
           {props.delivery && <p className="note">{props.delivery}</p>}
