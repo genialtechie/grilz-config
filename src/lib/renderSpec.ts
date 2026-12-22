@@ -333,6 +333,19 @@ export const shapeOf = (tooth: ToothDesign): { id: ShapeId; look: ShapeLook } | 
   return { id, look: tooth.extras!.includes('3d') ? 'piece' : tooth.style === 'open-face' ? 'framed' : 'cutout' };
 };
 
+/** Patterns cut into the metal itself, over the whole face (MAG-201). One a tooth, on top of whatever finish it has. */
+export const FACE_CUTS = ['princess', 'pineapple', 'nugget'] as const satisfies readonly ExtraId[];
+export type FaceCutId = (typeof FACE_CUTS)[number];
+/** The pattern cut into a tooth's cap; none on iced teeth, whose face is stones. */
+export const faceCutOf = (tooth: ToothDesign): FaceCutId | null => (tooth.type === 'iced' ? null : FACE_CUTS.find((id) => tooth.extras?.includes(id)) ?? null);
+
+/** Only one of each of these fits on a tooth: one shape, one pattern. */
+const ONE_OF: readonly (readonly ExtraId[])[] = [SHAPES, FACE_CUTS];
+/** The extras that make way when `id` is picked: the others of its kind. */
+export const rivalsOf = (id: ExtraId): readonly ExtraId[] => ONE_OF.find((kind) => kind.includes(id))?.filter((other) => other !== id) ?? [];
+/** A list with only the first shape and the first pattern kept, so nobody pays for one the tooth can't show. */
+export const onePerTooth = (extras: readonly ExtraId[]) => extras.filter((id, k) => !extras.slice(0, k).some((before) => rivalsOf(id).includes(before)));
+
 const designKey = (tooth: ToothDesign) =>
   [tooth.metal, isGold(tooth.metal) ? tooth.karat : '', tooth.type, tooth.type === 'iced' && !icedBorder(tooth) ? 'solid' : tooth.style, tooth.type === 'iced' ? `${tooth.setting}/${tooth.stone}${gradeOf(tooth) ? `/${tooth.grade}` : ''}${gemOf(tooth) ? `/${gemOf(tooth)!.id}-${gemOf(tooth)!.layout}` : ''}` : '', opalOf(tooth) ?? '', tooth.type === 'plain' ? tooth.pvd ?? '' : '', (tooth.extras ?? []).join(',')].join('|');
 
@@ -741,6 +754,7 @@ export const buildPhotoPrompt = (spec: RenderSpec): string => {
     iced ? 'real stones with crisp facets, fire and sparkle, one stone wherever the render has one and none anywhere else;' : '',
     gems ? 'real coloured gemstones, transparent with deep saturated colour and crisp facets, exactly where the render shows them, in the colour it shows and no other;' : '',
     shapes ? 'every heart, star and cross in solid polished metal with real thickness, exactly the outline, size and place the render shows, and every opening in the metal kept open with bare tooth in it;' : '',
+    spec.teeth.some((tooth) => faceCutOf(tooth)) ? 'every pattern cut into the metal kept exactly as the render shows it: the same squares, blocks or chunks, crisp polished facets and real depth in the grooves;' : '',
     opals ? 'real opal with depth and play-of-colour, in the colour the render shows;' : '',
     'the model is matte dental stone with a fine plaster texture, and its uncovered teeth stay plain stone with no metal;',
     'professional jewelry photography with large soft boxes, crisp macro detail, shallow depth of field, on the same dark charcoal seamless background.',
