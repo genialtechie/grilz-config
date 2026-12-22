@@ -80,11 +80,12 @@ export const OWN_SITE_PRICING: TenantConfig['pricing'] = {
   minimumOrder: 0,
   molds: { kit: 200, own: 200 },
   cuts: { deep: { amount: 250, per: 'order' }, permanent: { amount: 180, per: 'order' } },
-  // Coloured stones (Dec 22), on top of the tooth's stone price. A whole tooth costs what lab diamonds add
-  // over moissanite here ($310 against $150 in 10K); one centre stone is a bit under half of that.
+  // Coloured stones (Dec 22, owner), on top of the tooth's stone price: a live jeweler's ruby price, $222 all in for
+  // a whole 10K tooth, so $72 over the $150 iced tooth. Sapphires and emeralds match. She gave no price for one
+  // centre stone: it is about half the whole tooth.
   // Tooth designs (Dec 22, owner): what Vault Nine charges, the one live shop selling them. A whole 3D heart is heart + 3d.
   extraPerTooth: { cross: 40, star: 35, heart: 35, '3d': 50 },
-  gemPerTooth: { ruby: { centre: 75, full: 160 }, sapphire: { centre: 75, full: 160 }, emerald: { centre: 75, full: 160 } },
+  gemPerTooth: { ruby: { centre: 35, full: 72 }, sapphire: { centre: 35, full: 72 }, emerald: { centre: 35, full: 72 } },
   gradePerTooth: { 'grown-vvs': 250, 'natural-si-vs': 450, 'natural-vs1': 650 },
 };
 
