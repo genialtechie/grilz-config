@@ -6,7 +6,7 @@ import { buildPhotoPrompt, DEFAULT_SET, describeTooth, gemOf, groupTeeth, parseR
 import { describeChanges } from '../tenant/diff';
 import { shopCatalog } from '../tenant/catalog';
 import { TenantConfigSchema } from '../tenant/schema';
-import { VVSLAB_CONFIG } from '../tenant/vvslab';
+import { OWN_SITE_CONFIG, VVSLAB_CONFIG } from '../tenant/vvslab';
 
 const GEMS_ON = { ...VVSLAB_CONFIG, catalog: { ...VVSLAB_CONFIG.catalog, gems: ['ruby' as const] }, pricing: { ...VVSLAB_CONFIG.pricing, gemPerTooth: { ruby: { centre: 60, full: 200 } } } };
 const iced: ToothDesign = { metal: 'white', karat: '14k', type: 'iced', style: 'solid', setting: 'honeycomb', stone: 'moissanite' };
@@ -65,6 +65,16 @@ describe('coloured stone prices', () => {
     expect(TenantConfigSchema.parse(GEMS_ON).pricing.gemPerTooth).toEqual({ ruby: { centre: 60, full: 200 } });
     expect(TenantConfigSchema.parse({ ...GEMS_ON, catalog: VVSLAB_CONFIG.catalog }).pricing).not.toHaveProperty('gemPerTooth');
     expect(describeChanges(VVSLAB_CONFIG, GEMS_ON).map((change) => change.text)).toContain('Ruby, one centre stone: — → $60 per tooth');
+  });
+});
+
+describe('the own site', () => {
+  it('sells the coloured stones it prices: a whole ruby tooth costs the same as a lab diamond one', () => {
+    expect(shopCatalog(OWN_SITE_CONFIG.catalog).gems.map((gem) => gem.id)).toEqual(['ruby', 'sapphire', 'emerald']);
+    expect(TenantConfigSchema.safeParse(OWN_SITE_CONFIG).success).toBe(true);
+    const total = (patch: Partial<ToothDesign>) => priceBreakdown(OWN_SITE_CONFIG.pricing, set(() => ({ karat: '10k', ...patch })), DEFAULT_SET).total;
+    expect(total({ gem: 'ruby', gemLayout: 'full' })).toBe(total({ stone: 'lab' }));
+    expect(total({ gem: 'ruby' })).toBe(total({}) + 6 * 75);
   });
 });
 
