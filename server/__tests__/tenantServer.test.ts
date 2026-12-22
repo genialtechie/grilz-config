@@ -242,12 +242,16 @@ describe('shop link previews', () => {
   const tenant: PublishedTenant = { ...TENANT_ZERO, id: 'x', slug: 'icebox', kind: 'shop', config: shopConfig() };
   const out = shopHead(html, tenant, 'https://vvslab.magpollo.com');
 
-  it('uses the shop name, url and logo', () => {
+  it('uses the shop name and url, with its dynamic OG card as the share image', () => {
     expect(out).toContain('<title>Design your custom grillz · Ice &quot;Box&quot; &amp; Co</title>');
     expect(out).toContain('<meta property="og:url" content="https://vvslab.magpollo.com/b/icebox" />');
-    expect(out).toContain('<meta property="og:image" content="https://vvslab.magpollo.com/shops/icebox.png" />');
+    expect(out).toContain('<meta property="og:image" content="https://vvslab.magpollo.com/og/shop/icebox.jpg?v=3.0" />');
+    expect(out).toContain('<meta property="og:image:type" content="image/jpeg" />');
+    expect(out).toContain('<meta property="og:image:width" content="1200" />');
+    expect(out).toContain('<meta property="og:image:height" content="630" />');
+    expect(out).toContain('<meta name="twitter:image" content="https://vvslab.magpollo.com/og/shop/icebox.jpg?v=3.0" />');
     expect(out).toContain('<link rel="canonical" href="https://vvslab.magpollo.com/b/icebox" />');
-    expect(out).not.toMatch(/og:image:(width|height)/);
+    // The logo itself is still preloaded for the page header.
     expect(out).toContain('<link rel="preload" as="image" href="https://vvslab.magpollo.com/shops/icebox.png" fetchpriority="high" />');
   });
 
@@ -287,7 +291,10 @@ describe('shop link previews', () => {
     expect(v2Page).toContain('<meta name="vvs-builder" content="v2" />');
     // The new builder's holder is in the page's HTML, inside the root; the old builder's is not.
     expect(v2Page).toMatch(/<div id="root"><main[^>]*><img src="\/assets\/posters\/holder\.webp" alt="" aria-hidden="true" fetchpriority="high"/);
-    expect(shopHead(html, v1Zero, 'https://o.test')).toContain('<div id="root"></div>');
+    const v1Html = shopHead(html, v1Zero, 'https://o.test');
+    expect(v1Html).not.toContain('Loading the builder');
+    // Both carry the shop's own text for crawlers, beside the holder and never instead of it.
+    for (const page of [v2Page, v1Html]) expect(page.match(/<h1>Design your custom grillz with /g)).toHaveLength(1);
     expect(shopHead(html, v1Zero, 'https://o.test')).not.toContain('<img');
   });
 
@@ -295,7 +302,8 @@ describe('shop link previews', () => {
     const evil = { ...tenant, config: { ...tenant.config, brand: { ...tenant.config.brand, name: '</script><script>alert(1)</script> $& $1' } } };
     const page = shopHead(html, evil, 'https://o.test');
     expect(page).not.toContain('<script>alert(1)');
-    expect(page.split('</script>').length).toBe(html.split('</script>').length + 1);
+    // Shop head drops the home JSON-LD and adds the tenant config: same count.
+    expect(page.split('</script>').length).toBe(html.split('</script>').length);
     const inline = page.match(/<script id="vvs-tenant" type="application\/json">(.*)<\/script>/)?.[1];
     expect(JSON.parse(inline!).config.brand.name).toBe('</script><script>alert(1)</script> $& $1');
   });
