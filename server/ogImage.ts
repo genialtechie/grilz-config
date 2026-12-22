@@ -1,11 +1,17 @@
+import { randomUUID } from 'node:crypto';
+import { existsSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import sharp, { type OverlayOptions, type Sharp } from 'sharp';
 import {
   BRAND_PATCH,
-  buildShopNameSvg,
+  buildShopNameMarkup,
   isFetchableAssetUrl,
   isFetchableLogoUrl,
   isOgSlug,
+  layoutShopName,
   LOGO_MAX,
+  NAME_CAP_TOP,
   NAME_MAX_WIDTH,
   NAME_X,
   OG_HEIGHT,
@@ -15,7 +21,7 @@ import {
   shopOgImageUrl,
   STATIC_OG_PATH,
 } from './og.js';
-import { INTER_TIGHT_WOFF2_BASE64 } from './ogFont.js';
+import { INTER_TIGHT_TTF_BASE64 } from './ogFont.js';
 import type { PublishedTenant, TenantLookup } from './tenants.js';
 
 // Rendering for the shop OG card (server/og.ts has the pure parts).
@@ -27,13 +33,20 @@ import type { PublishedTenant, TenantLookup } from './tenants.js';
 // covers "VVS Lab", then the shop's transparent logo (unboxed) and name go
 // in the same spot. Headline, subcopy and model are the template's pixels,
 // re-encoded once as JPEG (the .jpg card URL; the legacy .png route gets
-// the same pixels as PNG).
+// the same pixels as PNG). The name is drawn by sharp's text input (Pango)
+// with the embedded Inter Tight SemiBold handed over as a real font file —
+// an SVG @font-face data URI is ignored by sharp's librsvg, and a Vercel
+// function has no system fonts to fall back to, so that path rendered in
+// whatever sans happened to be installed (or tofu). Glyphs the font lacks
+// (emoji, non-Latin scripts) are stripped before rendering, never tofu:
+// see cardRenderableText in server/og.ts.
 //
 // Failure policy: a logo that cannot be fetched safely, or that has no real
 // transparency (a baked background would show as a box on the dotted card),
-// just leaves the card name-only. Anything else going wrong (template
-// unreachable, sharp error, unknown shop) serves the static card instead —
-// a link preview must never be a broken image.
+// or that is near-white on the off-white card, just leaves the card
+// name-only. Anything else going wrong (template unreachable or not
+// exactly 1200x630, sharp error, unknown shop) serves the static card
+// instead — a link preview must never be a broken image.
 //
 // Tenant states: live shops get their card; paused shops get their card
 // with X-Robots-Tag: noindex (their page is noindex too); fixture and
@@ -188,61 +201,292 @@ export type OgFormat = 'jpeg' | 'png';
 
 type RenderedCard = { bytes: Buffer; retryCache: boolean };
 
-const FONT_CSS = `@font-face{font-family:'Inter Tight';src:url(data:font/woff2;base64,${INTER_TIGHT_WOFF2_BASE64}) format('woff2');font-weight:100 900;}`;
+// --- Shop name text ------------------------------------------------------------
+// The embedded Inter Tight SemiBold, written to /tmp once per function
+// instance and handed to Pango via sharp's text `fontfile`. Embedded base64
+// is the inclusion mechanism: the font travels inside the JS bundle, so
+// there is no loose .ttf for Vercel file tracing/includeFiles to drop, and
+// /tmp is the one writable path a Vercel function always has. The write is
+// atomic (unique temp + rename) so a concurrent render never reads a
+// half-written font; an existing file of the right size is reused.
+
+let fontFilePath: string | null = null;
+
+function ensureFontFile(): string {
+  if (fontFilePath) return fontFilePath;
+  const bytes = Buffer.from(INTER_TIGHT_TTF_BASE64, 'base64');
+  const path = join(tmpdir(), `vvslab-og-inter-tight-600-${bytes.length}.ttf`);
+  try {
+    if (!existsSync(path) || statSync(path).size !== bytes.length) {
+      const temp = `${path}.${randomUUID()}.tmp`;
+      writeFileSync(temp, bytes);
+      renameSync(temp, path);
+    }
+  } catch {
+    // A read-only /tmp would make every card fall back to the static one;
+    // surface it as a render failure rather than drawing in a wrong font.
+    throw new ImageError('og font file unavailable', false);
+  }
+  fontFilePath = path;
+  return path;
+}
+
+export type RenderedNameLine = {
+  png: Buffer;
+  /** Ink width in px, anchor cropped off. */
+  width: number;
+  height: number;
+  /** Px from the image top to the cap top (the anchor pins this). */
+  capOffset: number;
+};
+
+/**
+ * One name line in Inter Tight SemiBold at `fontSize`, cropped horizontally
+ * to its ink. The invisible anchor in the markup (buildShopNameMarkup)
+ * keeps the image height and baseline offset constant per size; the ink
+ * scan finds where the name itself starts so the anchor columns can be
+ * cropped and the ink placed exactly at the brand margin.
+ */
+export async function renderNameLine(line: string, fontSize: number): Promise<RenderedNameLine> {
+  const rendered = await sharp({
+    text: {
+      text: buildShopNameMarkup(line),
+      font: `Inter Tight ${fontSize}`,
+      fontfile: ensureFontFile(),
+      rgba: true,
+      dpi: 72,
+    },
+  })
+    .png()
+    .toBuffer();
+  const { data, info } = await sharp(rendered).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  let minX = info.width;
+  let maxX = -1;
+  for (let y = 0; y < info.height; y += 1)
+    for (let x = 0; x < info.width; x += 1)
+      if (data[(y * info.width + x) * info.channels + 3] > 10) {
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+      }
+  if (maxX < 0) throw new ImageError('og name rendered empty', true);
+  const png = await sharp(rendered)
+    .extract({ left: minX, top: 0, width: maxX - minX + 1, height: info.height })
+    .png()
+    .toBuffer();
+  // Calibrated against the anchor: cap ink starts ~0.2em below the image
+  // top (8px at 40px, 8px at 36px, 6px at 24px).
+  return { png, width: maxX - minX + 1, height: info.height, capOffset: Math.round(fontSize / 5) };
+}
+
+/**
+ * The shop name as one or two rendered lines fitting `maxWidth`. Layout
+ * estimates choose the size; the drawn ink is then measured, and if a line
+ * still overflows the column (a symbol-heavy name, say) both lines are
+ * re-rendered smaller until they fit — measured, not estimated.
+ */
+export async function renderShopName(
+  name: string,
+  maxWidth: number,
+): Promise<{ lines: RenderedNameLine[]; fontSize: number; lineHeight: number }> {
+  const layout = layoutShopName(name, maxWidth);
+  let fontSize = layout.fontSize;
+  for (;;) {
+    const lines = await Promise.all(layout.lines.map((line) => renderNameLine(line, fontSize)));
+    const widest = Math.max(...lines.map((line) => line.width));
+    if (widest <= maxWidth || fontSize <= 16)
+      return { lines, fontSize, lineHeight: Math.round(fontSize * 1.17) };
+    fontSize = Math.max(16, Math.floor(fontSize * (maxWidth / widest)) - 1);
+  }
+}
+
+// --- Logo preparation ----------------------------------------------------------
+
+type RawImage = { data: Buffer; width: number; height: number; channels: number };
+
+const pixelAt = (image: RawImage, x: number, y: number) => {
+  const index = (y * image.width + x) * image.channels;
+  return { r: image.data[index], g: image.data[index + 1], b: image.data[index + 2], a: image.data[index + 3] };
+};
+
+/** Alpha at or above this reads as a solid surface, not a soft edge/shadow. */
+const SOLID_ALPHA = 128;
+
+/**
+ * Whether the logo carries a baked background that would show as a box on
+ * the dotted card. Two shapes: a solid surface touching every edge of the
+ * canvas (including a semi-transparent one, alpha ~200 — still a visible
+ * tinted rectangle), and a near-uniform opaque region inset in transparent
+ * margin (a white rectangle with the artwork inside it). The inset check
+ * looks at the solid pixels' bounding box: it must be mostly filled, its
+ * perimeter mostly one colour, and that colour must surround other
+ * content. A solid badge/wordmark block has no "other content" and is
+ * drawn; a transparent wordmark's box is mostly empty and is drawn.
+ */
+function hasBakedBackground(image: RawImage): boolean {
+  let border = 0;
+  let solidBorder = 0;
+  for (let x = 0; x < image.width; x += 1)
+    for (const y of [0, image.height - 1]) {
+      border += 1;
+      if (pixelAt(image, x, y).a >= SOLID_ALPHA) solidBorder += 1;
+    }
+  for (let y = 1; y < image.height - 1; y += 1)
+    for (const x of [0, image.width - 1]) {
+      border += 1;
+      if (pixelAt(image, x, y).a >= SOLID_ALPHA) solidBorder += 1;
+    }
+  // 95% leaves room for rounded-corner baked backgrounds. A tight-cropped
+  // transparent wordmark still leaves most of the border clear.
+  if (border > 0 && solidBorder / border >= 0.95) return true;
+
+  let minX = image.width;
+  let maxX = -1;
+  let minY = image.height;
+  let maxY = -1;
+  let solid = 0;
+  for (let y = 0; y < image.height; y += 1)
+    for (let x = 0; x < image.width; x += 1)
+      if (pixelAt(image, x, y).a >= SOLID_ALPHA) {
+        solid += 1;
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+      }
+  if (maxX < 0) return false;
+  const boxWidth = maxX - minX + 1;
+  const boxHeight = maxY - minY + 1;
+  const boxArea = boxWidth * boxHeight;
+  if (solid / boxArea < 0.85) return false;
+
+  // Perimeter of the solid box: mostly solid, mostly one colour?
+  const bins = new Map<string, { count: number; r: number; g: number; b: number }>();
+  let perimeter = 0;
+  let solidPerimeter = 0;
+  const visitPerimeter = (x: number, y: number) => {
+    perimeter += 1;
+    const pixel = pixelAt(image, x, y);
+    if (pixel.a < SOLID_ALPHA) return;
+    solidPerimeter += 1;
+    const key = `${pixel.r >> 4},${pixel.g >> 4},${pixel.b >> 4}`;
+    const bin = bins.get(key) ?? { count: 0, r: 0, g: 0, b: 0 };
+    bin.count += 1;
+    bin.r += pixel.r;
+    bin.g += pixel.g;
+    bin.b += pixel.b;
+    bins.set(key, bin);
+  };
+  for (let x = minX; x <= maxX; x += 1) {
+    visitPerimeter(x, minY);
+    if (maxY > minY) visitPerimeter(x, maxY);
+  }
+  for (let y = minY + 1; y < maxY; y += 1) {
+    visitPerimeter(minX, y);
+    if (maxX > minX) visitPerimeter(maxX, y);
+  }
+  if (perimeter === 0 || solidPerimeter / perimeter < 0.9) return false;
+  const dominant = [...bins.values()].sort((a, b) => b.count - a.count)[0];
+  if (!dominant || dominant.count / solidPerimeter < 0.8) return false;
+  const background = {
+    r: dominant.r / dominant.count,
+    g: dominant.g / dominant.count,
+    b: dominant.b / dominant.count,
+  };
+  // Other content inside the uniform region: the artwork the background
+  // was baked behind. None (a solid block) or most of the box (a photo)
+  // is not a baked background we can call.
+  let other = 0;
+  for (let y = minY; y <= maxY; y += 1)
+    for (let x = minX; x <= maxX; x += 1) {
+      const pixel = pixelAt(image, x, y);
+      if (
+        pixel.a >= SOLID_ALPHA &&
+        (Math.abs(pixel.r - background.r) > 40 ||
+          Math.abs(pixel.g - background.g) > 40 ||
+          Math.abs(pixel.b - background.b) > 40)
+      )
+        other += 1;
+    }
+  return other / boxArea >= 0.01 && other / boxArea <= 0.6;
+}
+
+/**
+ * Whether the placed logo would be invisible on the off-white card
+ * (~#f8f7f3): a white/near-white mark with no contrasting outline. Pixels
+ * are judged as composited over the card, so a faint white wash counts as
+ * white. A logo with even a small share of contrasting pixels (an outline,
+ * a coloured element) is drawn.
+ */
+function isInvisibleOnCard(image: RawImage): boolean {
+  let visible = 0;
+  let contrasting = 0;
+  for (let y = 0; y < image.height; y += 1)
+    for (let x = 0; x < image.width; x += 1) {
+      const pixel = pixelAt(image, x, y);
+      if (pixel.a <= 32) continue;
+      visible += 1;
+      const alpha = pixel.a / 255;
+      const r = pixel.r * alpha + 248 * (1 - alpha);
+      const g = pixel.g * alpha + 247 * (1 - alpha);
+      const b = pixel.b * alpha + 243 * (1 - alpha);
+      const luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      const saturation = Math.max(r, g, b) - Math.min(r, g, b);
+      if (luminance < 232 || (saturation > 24 && luminance < 245)) contrasting += 1;
+    }
+  return visible === 0 || contrasting / visible < 0.02;
+}
 
 /**
  * Decodes an untrusted logo for the brand zone, or returns null when it
- * must not be drawn: no alpha channel, fully opaque, or a baked background
- * (an opaque border all the way round) would sit on the dotted card as a
- * visible box, so those shops get their name only. Transparent logos are
- * trimmed of their transparent margin and fitted unboxed at the template
- * mark's height; small logos are never enlarged into blur. EXIF orientation
+ * must not be drawn: no alpha channel, a baked background (see
+ * hasBakedBackground), fully transparent, or near-white on the off-white
+ * card — those shops get their name only. Transparent logos are trimmed of
+ * their transparent margin BEFORE fitting inside the brand zone, so a
+ * small artwork centred on a huge transparent canvas still places at full
+ * brand size; small logos are never enlarged into blur. EXIF orientation
  * is applied so a phone-photo logo does not render sideways.
  */
 async function prepareLogo(
   bytes: Buffer,
 ): Promise<{ png: Buffer; width: number; height: number } | null> {
   try {
-    const image = sharp(bytes, { limitInputPixels: 4096 * 4096 });
-    const meta = await image.metadata();
+    const meta = await sharp(bytes, { limitInputPixels: 4096 * 4096 }).metadata();
     if (!meta.format || !['png', 'jpeg', 'webp'].includes(meta.format))
       throw new ImageError('unsupported image format', true);
     if (!meta.width || !meta.height || meta.width > 8192 || meta.height > 8192)
       throw new ImageError('image dimensions', true);
     if (!meta.hasAlpha) return null;
-    // Downscale before reading raw pixels: the alpha verdict is the same at
-    // 4x card size, and a huge logo never becomes a huge raw buffer.
-    const scaled = await image
+    // Analysis copy for the baked-background verdict: bounded square, so a
+    // padded canvas keeps its artwork at a readable size and a huge logo
+    // never becomes a huge raw buffer. The verdict is scale-invariant.
+    const analysis = await sharp(bytes, { limitInputPixels: 4096 * 4096 })
       .rotate()
-      .resize({ width: LOGO_MAX.width * 4, height: LOGO_MAX.height * 4, fit: 'inside', withoutEnlargement: true })
+      .resize({ width: 560, height: 560, fit: 'inside', withoutEnlargement: true })
       .png()
       .toBuffer();
-    const { data, info } = await sharp(scaled).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
-    const alphaAt = (x: number, y: number) => data[(y * info.width + x) * info.channels + 3];
-    let border = 0;
-    let opaqueBorder = 0;
-    for (let x = 0; x < info.width; x += 1)
-      for (const y of [0, info.height - 1]) {
-        border += 1;
-        if (alphaAt(x, y) > 250) opaqueBorder += 1;
-      }
-    for (let y = 1; y < info.height - 1; y += 1)
-      for (const x of [0, info.width - 1]) {
-        border += 1;
-        if (alphaAt(x, y) > 250) opaqueBorder += 1;
-      }
-    // A baked background touches every edge; a transparent logo's artwork
-    // does not (a tight-cropped wordmark still leaves most of the border
-    // clear). 95% leaves room for rounded-corner baked backgrounds.
-    if (border > 0 && opaqueBorder / border >= 0.95) return null;
-    const png = await sharp(scaled)
+    const { data, info } = await sharp(analysis).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+    if (hasBakedBackground({ data, width: info.width, height: info.height, channels: info.channels }))
+      return null;
+    // Trim first, then fit inside the brand zone, in one pipeline from the
+    // original bytes (sharp applies trim before resize): downscaling the
+    // padded canvas first would shrink the artwork with the padding.
+    const png = await sharp(bytes, { limitInputPixels: 4096 * 4096 })
+      .rotate()
       .trim({ threshold: 10 })
       .resize({ width: LOGO_MAX.width, height: LOGO_MAX.height, fit: 'inside', withoutEnlargement: true })
       .png()
       .toBuffer();
-    const placed = await sharp(png).metadata();
-    if (!placed.width || !placed.height) return null;
-    return { png, width: placed.width, height: placed.height };
+    const placed = await sharp(png).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+    if (
+      isInvisibleOnCard({
+        data: placed.data,
+        width: placed.info.width,
+        height: placed.info.height,
+        channels: placed.info.channels,
+      })
+    )
+      return null;
+    return { png, width: placed.info.width, height: placed.info.height };
   } catch (error) {
     if (error instanceof ImageError) throw error;
     // Undecodable bytes are deterministic for this logo URL.
@@ -250,15 +494,32 @@ async function prepareLogo(
   }
 }
 
-/** The static template at card size, decoded losslessly for compositing. */
-async function templateBase(bytes: Buffer): Promise<Buffer> {
+/**
+ * The static template decoded losslessly for compositing. For the shop
+ * card the template must be exactly 1200x630: the brand patch geometry is
+ * measured on that card, and cover-cropping a different-sized template
+ * would patch and draw in the wrong places — fail to the static card
+ * instead. The static-card transcode (configurator PNG, legacy routes)
+ * may resize, since nothing is patched onto it.
+ */
+async function templateBase(bytes: Buffer, requireExactSize = false): Promise<Buffer> {
   try {
-    return await sharp(bytes, { limitInputPixels: 4096 * 4096 })
+    const image = sharp(bytes, { limitInputPixels: 4096 * 4096 });
+    if (requireExactSize) {
+      const meta = await image.metadata();
+      const swapped = meta.orientation !== undefined && meta.orientation >= 5 && meta.orientation <= 8;
+      const width = swapped ? meta.height : meta.width;
+      const height = swapped ? meta.width : meta.height;
+      if (width !== OG_WIDTH || height !== OG_HEIGHT)
+        throw new ImageError(`template is ${width}x${height}, not ${OG_WIDTH}x${OG_HEIGHT}`, true);
+    }
+    return await image
       .rotate()
       .resize(OG_WIDTH, OG_HEIGHT, { fit: 'cover' })
       .png()
       .toBuffer();
   } catch (error) {
+    if (error instanceof ImageError) throw error;
     throw new ImageError(error instanceof Error ? error.message : 'template decode failed', true);
   }
 }
@@ -290,7 +551,7 @@ export async function renderShopOg(
     ...shared,
     maxBytes: TEMPLATE_MAX_BYTES,
     validate: (url) => isFetchableAssetUrl(url, deps.origin),
-  }).then(templateBase);
+  }).then((bytes) => templateBase(bytes, true));
   const logoUrl = safeLogoUrl(brand.logo, deps.origin);
   const logoPromise: Promise<{
     logo: { png: Buffer; width: number; height: number } | null;
@@ -332,10 +593,15 @@ export async function renderShopOg(
     nameX = NAME_X + logo.width + LOGO_MAX.gap;
   }
   const nameMaxWidth = NAME_X + NAME_MAX_WIDTH - nameX;
-  composites.push({
-    input: Buffer.from(buildShopNameSvg(brand.name, nameX, nameMaxWidth, FONT_CSS)),
-    left: 0,
-    top: 0,
+  const name = await renderShopName(brand.name, nameMaxWidth);
+  name.lines.forEach((line, index) => {
+    composites.push({
+      input: line.png,
+      left: nameX,
+      // Cap top on the template brand's line, second line one line-height
+      // below; the anchor in each line image pins the baseline.
+      top: NAME_CAP_TOP - line.capOffset + index * name.lineHeight,
+    });
   });
   const bytes = await encodeCard(sharp(base).composite(composites), format);
   return { bytes, retryCache: logoResult.retryCache };
@@ -349,6 +615,10 @@ const CARD_CACHE = 'public, max-age=3600, s-maxage=86400, stale-while-revalidate
 const RETRY_CACHE = 'public, max-age=60, s-maxage=300, stale-while-revalidate=3600';
 // Canonical-version redirects are short-lived: a publish moves the target.
 const REDIRECT_CACHE = 'public, max-age=60, s-maxage=300, stale-while-revalidate=3600';
+// /og/configurator.png carries no version in its URL and no cache tag, so
+// it must not cache like a versioned shop card: if the static template is
+// replaced, this route picks it up within the hour, not the day.
+const CONFIGURATOR_CACHE = 'public, max-age=3600, s-maxage=3600, stale-while-revalidate=86400';
 
 export type OgHandlerDeps = OgRenderDeps & {
   getTenant: (slug: string) => Promise<TenantLookup>;
@@ -439,11 +709,14 @@ export async function handleOgImage(
   const versionOk = (expected: string) =>
     deps.versionParams === undefined ||
     (deps.versionParams.length === 1 && deps.versionParams[0] === expected);
+  // Set once the tenant is known, so a render failure's static fallback
+  // keeps the paused/fixture/offboarded noindex instead of dropping it.
+  let fallbackNoindex = false;
   try {
     if (route === 'og-configurator') {
       // Backward compatibility: links already shared keep getting the
       // static card (as PNG, matching the URL), whatever version they carry.
-      return staticCard(deps, 'png', CARD_CACHE, false);
+      return staticCard(deps, 'png', CONFIGURATOR_CACHE, false);
     }
 
     if (!slug || !isOgSlug(slug)) return staticFallback(deps, format, true);
@@ -454,6 +727,7 @@ export async function handleOgImage(
       return staticFallback(deps, format, lookup.reason !== 'unavailable');
     }
     const tenant = lookup.tenant;
+    fallbackNoindex = tenant.kind === 'fixture' || tenant.status !== 'live';
     // The demo canonicalises to /configurator, whose card is the static one.
     if (tenant.kind === 'demo')
       return canonicalRedirect(`${deps.origin}${STATIC_OG_PATH}`, false);
@@ -470,6 +744,6 @@ export async function handleOgImage(
     return imageResponse(rendered.bytes, format, rendered.retryCache ? RETRY_CACHE : CARD_CACHE, noindex);
   } catch (error) {
     console.error('og card render failed', route, slug, error instanceof Error ? error.message : error);
-    return staticFallback(deps, route === 'og-configurator' ? 'png' : format, false);
+    return staticFallback(deps, route === 'og-configurator' ? 'png' : format, fallbackNoindex);
   }
 }

@@ -1,10 +1,14 @@
-import { readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import sharp from 'sharp';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GET as shopPage } from '../../api/shop-page';
 import { VVSLAB_CONFIG } from '../../src/lib/tenant/vvslab';
 import {
-  buildShopNameSvg,
+  buildShopNameMarkup,
+  cardRenderableText,
   cleanCardText,
   estimateTextWidth,
   graphemes,
@@ -13,8 +17,8 @@ import {
   safeLogoUrl,
   shopOgImageUrl,
 } from '../og';
-import { INTER_TIGHT_WOFF2_BASE64 } from '../ogFont';
-import { handleOgImage } from '../ogImage';
+import { INTER_TIGHT_TTF_BASE64 } from '../ogFont';
+import { handleOgImage, renderNameLine, renderShopName } from '../ogImage';
 import { seoHead } from '../seo';
 import { shopHead } from '../shopPage';
 import { TENANT_ZERO, type PublishedTenant } from '../tenants';
@@ -157,8 +161,8 @@ afterEach(() => {
 
 describe('og card URLs', () => {
   it('are pretty JPEGs, versioned by design and published config', () => {
-    expect(OG_VERSION).toBe(2);
-    expect(shopOgImageUrl(ORIGIN, 'icebox', 7)).toBe('https://vvslab.io/og/shop/icebox.jpg?v=2.7');
+    expect(OG_VERSION).toBe(3);
+    expect(shopOgImageUrl(ORIGIN, 'icebox', 7)).toBe('https://vvslab.io/og/shop/icebox.jpg?v=3.7');
     expect(shopOgImageUrl(ORIGIN, 'icebox', 8)).not.toBe(shopOgImageUrl(ORIGIN, 'icebox', 7));
   });
 
@@ -181,12 +185,12 @@ describe('og card URLs', () => {
 describe('og heads', () => {
   it('shop head carries the dynamic JPEG card with type, size, alt and twitter image', () => {
     const out = shopHead(SHELL, shopTenant({ name: 'Gold & "Co" <Grillz>' }), ORIGIN);
-    expect(out).toContain('<meta property="og:image" content="https://vvslab.io/og/shop/icebox.jpg?v=2.7" />');
+    expect(out).toContain('<meta property="og:image" content="https://vvslab.io/og/shop/icebox.jpg?v=3.7" />');
     expect(out).toContain('<meta property="og:image:type" content="image/jpeg" />');
     expect(out).toContain('<meta property="og:image:width" content="1200" />');
     expect(out).toContain('<meta property="og:image:height" content="630" />');
     expect(out).toContain('property="og:image:alt" content="Gold &amp; &quot;Co&quot; &lt;Grillz&gt;: custom grillz in 3D.');
-    expect(out).toContain('<meta name="twitter:image" content="https://vvslab.io/og/shop/icebox.jpg?v=2.7" />');
+    expect(out).toContain('<meta name="twitter:image" content="https://vvslab.io/og/shop/icebox.jpg?v=3.7" />');
     expect(out).toContain('name="twitter:image:alt"');
     expect(out.match(/property="og:image"/g)).toHaveLength(1);
   });
@@ -207,6 +211,23 @@ describe('og heads', () => {
       expect(html, route).toContain('<meta name="twitter:image" content="https://vvslab.io/assets/vvs/og-vvslab.jpg" />');
       expect(html, route).not.toContain('/og/');
     }
+  });
+
+  it('fixture and offboarded heads point at the static card the handler serves', () => {
+    for (const tenant of [
+      shopTenant({}, { kind: 'fixture', status: 'live' }),
+      shopTenant({}, { kind: 'shop', status: 'offboarded' }),
+    ]) {
+      const out = shopHead(SHELL, tenant, ORIGIN);
+      expect(out, tenant.kind + tenant.status).toContain(
+        '<meta property="og:image" content="https://vvslab.io/assets/vvs/og-vvslab.jpg" />',
+      );
+      expect(out).toContain('property="og:image:alt" content="VVS Lab: two-tone gold grillz in 3D.');
+      expect(out).not.toContain('/og/shop/');
+    }
+    // Paused shops still preview as themselves.
+    const paused = shopHead(SHELL, shopTenant({}, { status: 'paused' }), ORIGIN);
+    expect(paused).toContain('/og/shop/icebox.jpg?v=3.7');
   });
 });
 
@@ -230,48 +251,134 @@ describe('shop name layout and escaping', () => {
       expect(estimateTextWidth(line, besideLogo.fontSize)).toBeLessThanOrEqual(278);
   });
 
-  it('measures emoji, CJK and RTL glyphs conservatively and splits by grapheme', () => {
-    expect(estimateTextWidth('✨💎👑', 100)).toBeGreaterThanOrEqual(390);
-    expect(estimateTextWidth('東京グ', 100)).toBeGreaterThanOrEqual(300);
-    expect(estimateTextWidth('مجوهرات', 100)).toBeGreaterThanOrEqual(500);
-    expect(graphemes('🇺🇸é👑')).toEqual(['🇺🇸', 'é', '👑']);
+  it('measures symbols at their real advances and splits by grapheme', () => {
+    // Inter Tight SemiBold advances: @ 0.96em, % 0.81em, & 0.63em, — 1.0em,
+    // © 0.88em, digits up to 0.63em. Factors must sit above all of them.
+    expect(estimateTextWidth('@', 100)).toBeGreaterThanOrEqual(100);
+    expect(estimateTextWidth('%', 100)).toBeGreaterThanOrEqual(85);
+    expect(estimateTextWidth('&', 100)).toBeGreaterThanOrEqual(68);
+    expect(estimateTextWidth('—', 100)).toBeGreaterThanOrEqual(104);
+    expect(estimateTextWidth('©', 100)).toBeGreaterThanOrEqual(92);
+    expect(estimateTextWidth('0123456789', 100)).toBeGreaterThanOrEqual(640);
+    expect(graphemes('🇺🇸é👑')).toEqual(['🇺🇸', 'é', '👑']);
     const names = [
-      '東京グリルズ ✨💎👑 大阪グリルズ 🔥🔥🔥',
-      'مجوهرات الذهب والفضة للمجوهرات الفاخرة',
-      'CaféCrèmeBrûléeGrillzEmporiumInternational',
+      'CaféCrèmeBrûléeGrillzEmporiumInternational',
       '🇺🇸🇺🇸🇺🇸 Grillz 👑👑👑 Kings ✨✨✨ Atlanta',
-      '한국그릴즈서울그릴즈부산그릴즈대구그릴즈',
+      '@@@@ %%%% &&&& $$$$ ####',
     ];
     for (const name of names) {
       const layout = layoutShopName(name);
       expect(layout.lines.length, name).toBeLessThanOrEqual(2);
       for (const line of layout.lines) {
         expect(estimateTextWidth(line, layout.fontSize), `${name} / ${line}`).toBeLessThanOrEqual(430);
-        // No torn clusters: a line never ends on a combining mark or a
-        // lone regional indicator / surrogate.
         expect(line, name).not.toMatch(/[\u0300-\u036f]$/u);
         expect(line, name).not.toMatch(/[\ud800-\udbff]$/u);
       }
     }
   });
 
-  it('strips bidi and zero-width controls, escapes markup, draws nothing but the name', () => {
-    expect(cleanCardText('Gold\u202eevil\u2066 Grillz\u200b\u200d\ufeff Kings\u061c')).toBe('Goldevil Grillz Kings');
-    const svg = buildShopNameSvg('</text><script>alert(1)</script> & "Co"\u202e', 72, 430);
-    expect(svg).not.toContain('<script>');
-    expect(svg).toContain('&lt;/text&gt;');
-    expect(svg).toContain('&amp; &quot;Co&quot;');
-    expect(svg).not.toMatch(/[\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/u);
-    // No pill, accent, footer or invented price/review on the card.
-    expect(svg).not.toContain('<rect');
-    expect(svg).not.toContain('$');
-    expect(svg).not.toMatch(/★|stars|reviews|powered by|instant quote/i);
+  it('keeps only glyphs the embedded font has: emoji and non-Latin omitted, accents folded', () => {
+    // The explicit safe behaviour: never tofu, never a system-font fallback.
+    expect(cardRenderableText('Vault ✨💎 Nine 👑')).toBe('Vault Nine');
+    expect(cardRenderableText('🇺🇸 Grillz 🇺🇸')).toBe('Grillz');
+    expect(cardRenderableText('東京 Grillz 大阪')).toBe('Grillz');
+    expect(cardRenderableText('مجوهرات الذهب والفضة')).toBe('');
+    expect(cardRenderableText('한국그릴즈')).toBe('');
+    expect(cardRenderableText('Золото Grillz')).toBe('Grillz');
+    // Latin-1 accents stay; Latin Extended folds to the base letter.
+    expect(cardRenderableText('Café Crème Œuvre')).toBe('Café Crème Œuvre');
+    expect(cardRenderableText('Čelik Ğrillz İce Łódź')).toBe('Celik Grillz Ice Lódz');
+    // Nothing renderable left: the generic line, beside the logo if any.
+    expect(layoutShopName('مجوهرات الذهب').lines).toEqual(['Custom grillz']);
+    expect(layoutShopName('✨💎👑').lines).toEqual(['Custom grillz']);
+    // The alt text still carries the shop's real name.
+    const out = shopHead(SHELL, shopTenant({ name: 'مجوهرات الذهب' }), ORIGIN);
+    expect(out).toContain('og:image:alt" content="مجوهرات الذهب: custom grillz in 3D.');
   });
 
-  it('embeds the exact public Inter Tight font for the name', () => {
-    const publicFont = readFileSync(new URL('../../public/fonts/inter-tight.woff2', import.meta.url));
-    expect(Buffer.from(INTER_TIGHT_WOFF2_BASE64, 'base64').equals(publicFont)).toBe(true);
+  it('strips bidi and zero-width controls, escapes markup, draws nothing but the name', () => {
+    expect(cleanCardText('Gold\u202eevil\u2066 Grillz\u200b\u200d\ufeff Kings\u061c')).toBe('Goldevil Grillz Kings');
+    const markup = buildShopNameMarkup('</span><script>alert(1)</script> & "Co"');
+    expect(markup).not.toContain('<script>');
+    expect(markup).toContain('&lt;/span&gt;');
+    expect(markup).toContain('&amp; &quot;Co&quot;');
+    // No pill, accent, footer or invented price/review on the card.
+    expect(markup).not.toContain('<rect');
+    expect(markup).not.toMatch(/★|stars|reviews|powered by|instant quote/i);
   });
+});
+
+describe('embedded Inter Tight actually renders (font proof)', () => {
+  it('embeds a static SemiBold TTF, not the variable woff2', () => {
+    const ttf = Buffer.from(INTER_TIGHT_TTF_BASE64, 'base64');
+    // TrueType magic; an SVG @font-face woff2 was the previous, ignored path.
+    expect([...ttf.subarray(0, 4)]).toEqual([0x00, 0x01, 0x00, 0x00]);
+    expect(ttf.length).toBeGreaterThan(30_000);
+    expect(ttf.length).toBeLessThan(60_000);
+    // Name table carries the family (UTF-16BE) Pango matches on.
+    expect(ttf.includes(Buffer.from('Inter Tight', 'utf16le').swap16())).toBe(true);
+  });
+
+  it('draws Vault Nine at Inter Tight metrics, not a system sans', async () => {
+    // Known Inter Tight SemiBold at 40px: 183px ink wide, ~2,600 ink px.
+    // Liberation Sans (the old silent fallback) measures 190px / ~1,990px;
+    // tofu on a fontless box measures ~98px / ~360px. Either failure mode
+    // trips these bounds.
+    const line = await renderNameLine('Vault Nine', 40);
+    expect(line.width).toBeGreaterThanOrEqual(180);
+    expect(line.width).toBeLessThanOrEqual(186);
+    const { data, info } = await sharp(line.png).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+    let ink = 0;
+    for (let i = 3; i < data.length; i += info.channels) if (data[i] > 10) ink += 1;
+    expect(ink).toBeGreaterThan(2400);
+    // A symbol-heavy name is measured after drawing and shrunk to fit.
+    const symbols = await renderShopName('@ Gold % Co & Sons — ©', 430);
+    for (const rendered of symbols.lines) expect(rendered.width).toBeLessThanOrEqual(430);
+  }, 30_000);
+
+  it('renders with an empty fontconfig, and only because of the font file', () => {
+    // A fresh process with no system fonts at all (the Vercel shape):
+    // with the embedded font file the name draws at Inter Tight metrics;
+    // without it, it collapses to tofu. This is the test that would have
+    // caught the ignored @font-face.
+    const dir = mkdtempSync(join(tmpdir(), 'og-font-proof-'));
+    const fontPath = join(dir, 'inter-tight-600.ttf');
+    writeFileSync(fontPath, Buffer.from(INTER_TIGHT_TTF_BASE64, 'base64'));
+    writeFileSync(join(dir, 'fonts.conf'), '<?xml version="1.0"?><fontconfig></fontconfig>');
+    const sharpUrl = new URL('../../node_modules/sharp/dist/index.mjs', import.meta.url).href;
+    const script = `
+      import sharp from ${JSON.stringify(sharpUrl)};
+      const [markup, fontfile] = process.argv.slice(1);
+      const text = { text: markup, font: 'Inter Tight 40', rgba: true, dpi: 72 };
+      if (fontfile) text.fontfile = fontfile;
+      const png = await sharp({ text }).png().toBuffer();
+      const { data, info } = await sharp(png).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+      let ink = 0;
+      for (let i = 3; i < data.length; i += info.channels) if (data[i] > 10) ink += 1;
+      console.log(JSON.stringify({ width: info.width, height: info.height, ink }));
+    `;
+    const run = (fontfile: string) =>
+      JSON.parse(
+        execFileSync(process.execPath, ['--input-type=module', '-e', script, buildShopNameMarkup('Vault Nine'), fontfile], {
+          encoding: 'utf8',
+          env: {
+            ...process.env,
+            FONTCONFIG_FILE: join(dir, 'fonts.conf'),
+            FONTCONFIG_PATH: dir,
+            XDG_CACHE_HOME: dir,
+            HOME: dir,
+          },
+        }),
+      ) as { width: number; height: number; ink: number };
+    const withFont = run(fontPath);
+    expect(withFont.height).toBe(48); // anchor-pinned line box at 40px
+    expect(withFont.width).toBeGreaterThanOrEqual(228);
+    expect(withFont.width).toBeLessThanOrEqual(234);
+    expect(withFont.ink).toBeGreaterThan(2400);
+    const withoutFont = run('');
+    expect(withoutFont.ink).toBeLessThan(1000);
+    expect(withoutFont.width).toBeLessThan(withFont.width - 60);
+  }, 30_000);
 });
 
 describe('template preservation (pixels)', () => {
@@ -289,11 +396,14 @@ describe('template preservation (pixels)', () => {
     // starts at the name, well inside the old brand's span).
     const name = await inkBox(bytes, { x0: 0, x1: 560, y0: 40, y1: 200 });
     expect(name.count).toBeGreaterThan(500);
-    expect(name.minX).toBeGreaterThanOrEqual(68);
-    expect(name.minX).toBeLessThanOrEqual(78);
-    expect(name.maxX).toBeLessThan(320);
-    expect(name.minY).toBeGreaterThanOrEqual(64);
-    expect(name.maxY).toBeLessThan(120);
+    // Ink at the template brand's margin and cap line, Inter Tight width.
+    expect(name.minX).toBeGreaterThanOrEqual(70);
+    expect(name.minX).toBeLessThanOrEqual(75);
+    expect(name.maxX).toBeGreaterThanOrEqual(248);
+    expect(name.maxX).toBeLessThanOrEqual(262);
+    expect(name.minY).toBeGreaterThanOrEqual(69);
+    expect(name.minY).toBeLessThanOrEqual(76);
+    expect(name.maxY).toBeLessThan(110);
   }, 30_000);
 
   it('transparent logo sits unboxed at the mark size, name after it', async () => {
@@ -380,6 +490,166 @@ describe('template preservation (pixels)', () => {
     expect(red.count).toBeGreaterThan(0);
     expect(red.maxX - red.minX + 1).toBeLessThanOrEqual(22);
     expect(red.maxY - red.minY + 1).toBeLessThanOrEqual(12);
+  }, 30_000);
+  it('padded transparent logo places at full brand size (trim before fit)', async () => {
+    // 800x200 artwork centred on a 2000x2000 transparent canvas: placed
+    // ~140x35, not shrunk with its padding to ~61x15.
+    const padded = await sharp({
+      create: { width: 2000, height: 2000, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } },
+    })
+      .composite([
+        {
+          input: Buffer.from(
+            '<svg xmlns="http://www.w3.org/2000/svg" width="2000" height="2000"><rect x="600" y="900" width="800" height="200" fill="#d92626"/></svg>',
+          ),
+        },
+      ])
+      .png()
+      .toBuffer();
+    const { bytes } = await renderShop(
+      { name: 'Vault Nine', logo: SUPABASE_LOGO },
+      {
+        'abc123.supabase.co': async () =>
+          new Response(new Uint8Array(padded), { headers: { 'content-type': 'image/png' } }),
+      },
+    );
+    const red = await redBox(bytes, { x0: 0, x1: 560, y0: 40, y1: 200 });
+    expect(red.maxX - red.minX + 1).toBeGreaterThanOrEqual(135);
+    expect(red.maxX - red.minX + 1).toBeLessThanOrEqual(142);
+    expect(red.maxY - red.minY + 1).toBeGreaterThanOrEqual(32);
+    expect(red.maxY - red.minY + 1).toBeLessThanOrEqual(38);
+  }, 30_000);
+
+  it('semi-transparent and inset baked backgrounds are skipped, not boxed', async () => {
+    const fixtures: [string, Buffer][] = [
+      // White background at alpha ~200 over the whole canvas.
+      [
+        'semi-transparent background',
+        await sharp({
+          create: { width: 400, height: 160, channels: 4, background: { r: 255, g: 255, b: 255, alpha: 0.78 } },
+        })
+          .composite([
+            {
+              input: Buffer.from(
+                '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="160"><rect x="150" y="55" width="100" height="50" fill="#d92626"/></svg>',
+              ),
+            },
+          ])
+          .png()
+          .toBuffer(),
+      ],
+      // Opaque white rectangle inset in transparent margin, artwork inside.
+      [
+        'inset white rectangle',
+        await sharp({
+          create: { width: 400, height: 160, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } },
+        })
+          .composite([
+            {
+              input: Buffer.from(
+                '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="160"><rect x="40" y="20" width="320" height="120" fill="#ffffff"/><rect x="150" y="55" width="100" height="50" fill="#d92626"/></svg>',
+              ),
+            },
+          ])
+          .png()
+          .toBuffer(),
+      ],
+    ];
+    for (const [label, logo] of fixtures) {
+      const { response, bytes } = await renderShop(
+        { name: 'Vault Nine', logo: SUPABASE_LOGO },
+        {
+          'abc123.supabase.co': async () =>
+            new Response(new Uint8Array(logo), { headers: { 'content-type': 'image/png' } }),
+        },
+      );
+      expect(response.headers.get('cache-control'), label).toContain('s-maxage=86400');
+      expect((await redBox(bytes, { x0: 0, x1: 560, y0: 40, y1: 200 })).count, label).toBe(0);
+      const name = await inkBox(bytes, { x0: 0, x1: 560, y0: 40, y1: 200 });
+      expect(name.minX, label).toBeLessThanOrEqual(78);
+    }
+  }, 30_000);
+
+  it('white and fully transparent logos are skipped; a white logo with a dark outline is drawn', async () => {
+    const white = await transparentLogo(400, 160, '#ffffff');
+    const skipped = await renderShop(
+      { name: 'Vault Nine', logo: SUPABASE_LOGO },
+      {
+        'abc123.supabase.co': async () =>
+          new Response(new Uint8Array(white), { headers: { 'content-type': 'image/png' } }),
+      },
+    );
+    // Name at the margin: the invisible logo did not push it right.
+    expect((await inkBox(skipped.bytes, { x0: 0, x1: 560, y0: 40, y1: 200 })).minX).toBeLessThanOrEqual(78);
+
+    const empty = await sharp({
+      create: { width: 400, height: 160, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } },
+    })
+      .png()
+      .toBuffer();
+    const emptyCard = await renderShop(
+      { name: 'Vault Nine', logo: SUPABASE_LOGO },
+      {
+        'abc123.supabase.co': async () =>
+          new Response(new Uint8Array(empty), { headers: { 'content-type': 'image/png' } }),
+      },
+    );
+    expect((await inkBox(emptyCard.bytes, { x0: 0, x1: 560, y0: 40, y1: 200 })).minX).toBeLessThanOrEqual(78);
+
+    const outlined = await sharp({
+      create: { width: 400, height: 160, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } },
+    })
+      .composite([
+        {
+          input: Buffer.from(
+            '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="160"><rect x="40" y="32" width="320" height="96" fill="#ffffff" stroke="#171512" stroke-width="14"/></svg>',
+          ),
+        },
+      ])
+      .png()
+      .toBuffer();
+    const drawn = await renderShop(
+      { name: 'Vault Nine', logo: SUPABASE_LOGO },
+      {
+        'abc123.supabase.co': async () =>
+          new Response(new Uint8Array(outlined), { headers: { 'content-type': 'image/png' } }),
+      },
+    );
+    // Name sits right of the ~127px logo.
+    expect((await inkBox(drawn.bytes, { x0: 190, x1: 560, y0: 40, y1: 200 })).minX).toBeGreaterThanOrEqual(195);
+  }, 30_000);
+
+  it('non-Latin and emoji names render the safe fallback, pixel-identical to it', async () => {
+    const arabic = await renderShop({ name: 'مجوهرات الذهب والفضة' });
+    const generic = await renderShop({ name: 'Custom grillz' });
+    expect(arabic.bytes.equals(generic.bytes)).toBe(true);
+    const emoji = await renderShop({ name: 'Vault ✨💎 Nine 👑' });
+    const plain = await renderShop({ name: 'Vault Nine' });
+    expect(emoji.bytes.equals(plain.bytes)).toBe(true);
+    const cjk = await renderShop({ name: '東京 Grillz 大阪' });
+    const latin = await renderShop({ name: 'Grillz' });
+    expect(cjk.bytes.equals(latin.bytes)).toBe(true);
+  }, 30_000);
+
+  it('a wrong-size template fails to the static card instead of patching blind', async () => {
+    const wrong = await sharp({
+      create: { width: 800, height: 800, channels: 3, background: '#f8f7f3' },
+    })
+      .jpeg()
+      .toBuffer();
+    const { response, bytes } = await renderShop(
+      { name: 'Vault Nine' },
+      {
+        '/assets/vvs/og-vvslab.jpg': async () =>
+          new Response(new Uint8Array(wrong), { headers: { 'content-type': 'image/jpeg' } }),
+      },
+    );
+    // Static fallback on the retry cache, transcoded to card size, with no
+    // shop name patched onto a template whose geometry does not match.
+    expect(response.headers.get('cache-control')).toContain('s-maxage=300');
+    const meta = await sharp(bytes).metadata();
+    expect([meta.width, meta.height, meta.format]).toEqual([1200, 630, 'jpeg']);
+    expect((await inkBox(bytes, { x0: 0, x1: 560, y0: 40, y1: 200 })).count).toBe(0);
   }, 30_000);
 });
 
@@ -472,7 +742,7 @@ describe('og card handler', () => {
       origin: ORIGIN,
       fetchImpl,
       format: 'png',
-      versionParams: ['2.7'],
+      versionParams: ['3.7'],
       getTenant: async () => ({ ok: true, tenant: shopTenant() }),
     });
     expect(response.headers.get('content-type')).toBe('image/png');
@@ -492,7 +762,8 @@ describe('og card handler', () => {
       });
       expect(response.status, JSON.stringify(versionParams)).toBe(200);
       expect(response.headers.get('content-type')).toBe('image/png');
-      expect(response.headers.get('cache-control')).toContain('s-maxage=86400');
+      // No version in the URL, so a shorter cache than versioned shop cards.
+      expect(response.headers.get('cache-control')).toContain('s-maxage=3600,');
       expect(getTenant).not.toHaveBeenCalled();
       const bytes = Buffer.from(await response.arrayBuffer());
       const meta = await sharp(bytes).metadata();
@@ -576,11 +847,11 @@ describe('og card handler', () => {
       versionParams: [],
       getTenant: async () => ({ ok: true, tenant: shopTenant({ logo: '/assets/logo.png' }) }),
     });
-    expect(stale.headers.get('location')).toBe('https://build.shop.example/og/shop/icebox.jpg?v=2.7');
+    expect(stale.headers.get('location')).toBe('https://build.shop.example/og/shop/icebox.jpg?v=3.7');
     const card = await handleOgImage('og-shop', 'icebox', {
       origin,
       fetchImpl,
-      versionParams: ['2.7'],
+      versionParams: ['3.7'],
       getTenant: async () => ({ ok: true, tenant: shopTenant({ logo: '/assets/logo.png' }) }),
     });
     expect(card.headers.get('content-type')).toBe('image/jpeg');
@@ -752,7 +1023,7 @@ describe('og card handler', () => {
 
   it('validates ?v= and redirects to the canonical card URL', async () => {
     const tenant = shopTenant();
-    for (const versionParams of [[], ['1.7'], ['2.6'], ['2.7', '2.7'], ['https://evil.example/x']]) {
+    for (const versionParams of [[], ['2.7'], ['3.6'], ['3.7', '3.7'], ['https://evil.example/x']]) {
       const { fetchImpl, calls } = await assetFetch();
       const response = await handleOgImage('og-shop', 'icebox', {
         origin: ORIGIN,
@@ -761,14 +1032,14 @@ describe('og card handler', () => {
         getTenant: async () => ({ ok: true, tenant }),
       });
       expect(response.status, JSON.stringify(versionParams)).toBe(308);
-      expect(response.headers.get('location')).toBe('https://vvslab.io/og/shop/icebox.jpg?v=2.7');
+      expect(response.headers.get('location')).toBe('https://vvslab.io/og/shop/icebox.jpg?v=3.7');
       expect(calls).toEqual([]);
     }
     const { fetchImpl } = await assetFetch();
     const ok = await handleOgImage('og-shop', 'icebox', {
       origin: ORIGIN,
       fetchImpl,
-      versionParams: ['2.7'],
+      versionParams: ['3.7'],
       getTenant: async () => ({ ok: true, tenant }),
     });
     expect(ok.status).toBe(200);
@@ -830,6 +1101,24 @@ describe('og card handler', () => {
     expect(fallback.headers.get('cache-control')).toContain('s-maxage=300');
     expect(fallback.headers.get('x-robots-tag')).toBeNull();
     expect(Buffer.from(await fallback.arrayBuffer()).equals(TEMPLATE)).toBe(true);
+
+    // A paused shop's render failure keeps its noindex on the fallback.
+    let pausedCalls = 0;
+    const { fetchImpl: pausedFetch } = await assetFetch({
+      '/assets/vvs/og-vvslab.jpg': async () => {
+        pausedCalls += 1;
+        return pausedCalls === 1
+          ? new Response('down', { status: 500 })
+          : new Response(new Uint8Array(TEMPLATE), { headers: { 'content-type': 'image/jpeg' } });
+      },
+    });
+    const pausedFallback = await handleOgImage('og-shop', 'icebox', {
+      origin: ORIGIN,
+      fetchImpl: pausedFetch,
+      getTenant: async () => ({ ok: true, tenant: shopTenant({}, { status: 'paused' }) }),
+    });
+    expect(pausedFallback.headers.get('x-robots-tag')).toBe('noindex');
+    expect(pausedFallback.headers.get('cache-control')).toContain('s-maxage=300');
 
     const dead = await handleOgImage('og-configurator', null, {
       origin: ORIGIN,

@@ -245,11 +245,11 @@ describe('shop link previews', () => {
   it('uses the shop name and url, with its dynamic OG card as the share image', () => {
     expect(out).toContain('<title>Design your custom grillz · Ice &quot;Box&quot; &amp; Co</title>');
     expect(out).toContain('<meta property="og:url" content="https://vvslab.magpollo.com/b/icebox" />');
-    expect(out).toContain('<meta property="og:image" content="https://vvslab.magpollo.com/og/shop/icebox.jpg?v=2.0" />');
+    expect(out).toContain('<meta property="og:image" content="https://vvslab.magpollo.com/og/shop/icebox.jpg?v=3.0" />');
     expect(out).toContain('<meta property="og:image:type" content="image/jpeg" />');
     expect(out).toContain('<meta property="og:image:width" content="1200" />');
     expect(out).toContain('<meta property="og:image:height" content="630" />');
-    expect(out).toContain('<meta name="twitter:image" content="https://vvslab.magpollo.com/og/shop/icebox.jpg?v=2.0" />');
+    expect(out).toContain('<meta name="twitter:image" content="https://vvslab.magpollo.com/og/shop/icebox.jpg?v=3.0" />');
     expect(out).toContain('<link rel="canonical" href="https://vvslab.magpollo.com/b/icebox" />');
     // The logo itself is still preloaded for the page header.
     expect(out).toContain('<link rel="preload" as="image" href="https://vvslab.magpollo.com/shops/icebox.png" fetchpriority="high" />');

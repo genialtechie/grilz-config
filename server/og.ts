@@ -11,9 +11,9 @@
 // static card itself; /og/configurator.png stays as a backward-compatible
 // route serving that same static card.
 //
-// This module is pure: URL shapes, name layout, the SVG the name is drawn
-// from, and which logo URLs may be fetched server-side. Rendering lives in
-// server/ogImage.ts (sharp), dynamically imported by api/shop-page.ts only
+// This module is pure: URL shapes, name layout, the Pango markup the name
+// is drawn from, and which logo URLs may be fetched server-side. Rendering
+// lives in server/ogImage.ts (sharp), dynamically imported by api/shop-page.ts only
 // on the /og/* routes so ordinary page loads never pay for it.
 //
 // The endpoint is slug-lookup only: the card's text comes from the shop's
@@ -23,7 +23,7 @@
 export const OG_WIDTH = 1200;
 export const OG_HEIGHT = 630;
 /** Bump when the card design changes; it is part of every card URL. */
-export const OG_VERSION = 2;
+export const OG_VERSION = 3;
 export const STATIC_OG_PATH = '/assets/vvs/og-vvslab.jpg';
 
 /** Same shape tenants.ts accepts; duplicated so this module stays pure. */
@@ -44,9 +44,8 @@ export const shopOgImageUrl = (origin: string, slug: string, version: number) =>
 
 // Bidi overrides/isolates, directional marks and zero-width controls can
 // reorder or hide parts of a shop name on the card (and in its alt text),
-// so they never reach the SVG. This also drops ZWJ/ZWNJ: an emoji sequence
-// renders as its separate emoji and is measured that way, rather than
-// trusting a joiner to keep it one glyph wide.
+// so they never reach the renderer. This also drops ZWJ/ZWNJ, so an emoji
+// sequence is stripped cluster by cluster below, never half-joined.
 const BIDI_OR_ZERO_WIDTH =
   /[\u00ad\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff]/g;
 
@@ -59,12 +58,75 @@ export const cleanCardText = (value: string) =>
     .replace(/\s+/g, ' ')
     .trim();
 
+const segmenter = new Intl.Segmenter('en', { granularity: 'grapheme' });
+
+/** Grapheme clusters: a flag, a keycap or an accented letter is one unit. */
+export const graphemes = (text: string): string[] =>
+  [...segmenter.segment(text)].map((part) => part.segment);
+
+// The embedded Inter Tight's cmap (scripts/og-font.py; keep in step): ASCII,
+// Latin-1, Œœ, ı, a few combining marks, curly quotes, dashes, €, ™, ↑↓.
+// A Vercel function has no fallback fonts worth trusting, so anything
+// outside this set must never reach Pango — it would render as tofu boxes
+// (or, locally, in whatever system font happens to exist, which is how the
+// previous card silently rendered in Liberation Sans instead of Inter).
+const RENDERABLE_RANGES: [number, number][] = [
+  [0x20, 0x7e], // ASCII
+  [0xa0, 0xff], // Latin-1
+  [0x102, 0x102], [0x131, 0x131], [0x152, 0x153], // Ă ı Œ œ
+  [0x2bb, 0x2bc], [0x2c6, 0x2c6], [0x2da, 0x2da], [0x2dc, 0x2dc],
+  [0x300, 0x301], [0x303, 0x304], [0x308, 0x308], [0x323, 0x323], [0x329, 0x329],
+  [0x2013, 0x2014], [0x2018, 0x201a], [0x201c, 0x201e], [0x2022, 0x2022],
+  [0x2026, 0x2026], [0x2032, 0x2033], [0x2039, 0x203a], [0x2044, 0x2044],
+  [0x20ac, 0x20ac], [0x2122, 0x2122], [0x2191, 0x2191], [0x2193, 0x2193],
+  [0x2212, 0x2212],
+];
+const isRenderable = (character: string) => {
+  const codePoint = character.codePointAt(0) ?? -1;
+  return RENDERABLE_RANGES.some(([low, high]) => codePoint >= low && codePoint <= high);
+};
+
+/** Latin letters the font lacks, folded to the closest letter it has. */
+const FOLD: Record<string, string> = {
+  'İ': 'I', 'Ł': 'L', 'ł': 'l', 'Đ': 'D', 'đ': 'd', 'Ħ': 'H', 'ħ': 'h',
+  'Ŋ': 'N', 'ŋ': 'n', 'ƒ': 'f', 'Ə': 'E', 'ə': 'e', 'Ŧ': 'T', 'ŧ': 't',
+};
+
+/**
+ * The part of a shop name the card can actually draw, in the embedded font.
+ * Explicit safe behaviour for everything else (emoji, Arabic, CJK, Cyrillic,
+ * Hebrew, …): the cluster is omitted, never tofu. Accented Latin beyond the
+ * font's coverage folds to its base letter (č→c, ğ→g, İ→I) instead of
+ * vanishing. The alt text keeps the full name; only the pixels are limited.
+ * A name with nothing renderable left falls back to "Custom grillz" in
+ * layoutShopName, beside its logo if it has one.
+ */
+export function cardRenderableText(value: string): string {
+  const kept: string[] = [];
+  for (const cluster of graphemes(cleanCardText(value).normalize('NFC'))) {
+    if ([...cluster].every((character) => isRenderable(character))) {
+      kept.push(cluster);
+      continue;
+    }
+    const folded = [...cluster]
+      .map((character) => FOLD[character] ?? character)
+      .join('')
+      .normalize('NFD')
+      // Drop combining marks the font cannot draw, keep the base letter.
+      .replace(/[\u0300-\u036f]/g, '');
+    if (folded && [...folded].every((character) => isRenderable(character))) kept.push(folded);
+    // Anything else (emoji, non-Latin scripts) is omitted whole-cluster, so
+    // a flag or keycap never leaves a stray half behind.
+  }
+  return kept.join('').replace(/\s+/g, ' ').trim();
+}
+
 export const shopOgAlt = (name: string) =>
   `${cleanCardText(name)}: custom grillz in 3D. Design yours and see an instant quote as you build.`;
 
 export const STATIC_OG_ALT = 'VVS Lab: two-tone gold grillz in 3D. Design your grillz in 3D.';
 
-/** Text going into the card SVG: nothing in it can start markup. */
+/** Text going into Pango markup: nothing in it can start markup. */
 export const escapeXml = (value: string) =>
   value
     .replace(/&/g, '&amp;')
@@ -100,19 +162,16 @@ const NAME_ONE_LINE_SIZE = 40;
 const NAME_TWO_LINE_SIZES = [36, 34, 32, 30, 28, 26, 24] as const;
 const NAME_MAX_LINES = 2;
 
-const segmenter = new Intl.Segmenter('en', { granularity: 'grapheme' });
-
-/** Grapheme clusters: a flag, a keycap or an accented letter is one unit. */
-export const graphemes = (text: string): string[] =>
-  [...segmenter.segment(text)].map((part) => part.segment);
-
 /**
  * Conservative advance width of one grapheme cluster, as a share of the font
- * size. The name renders in embedded Inter Tight SemiBold (narrower than
- * these factors) with Arial/Helvetica and wider system fallbacks (DejaVu
- * Sans semibold measures ~0.52em per lowercase letter, ~1.17em per emoji,
- * ~0.98em per CJK glyph) behind it, so every factor sits above the measured
- * advance of even the fallback: underestimating is what spills text.
+ * size. The name renders only in the embedded Inter Tight SemiBold (no
+ * fallback stack), so each factor sits above that font's measured advance
+ * for the cluster — @ is 0.96em, % 0.81em, W 0.97em, digits up to 0.63em —
+ * because underestimating is what spills text toward the model. The
+ * renderer also measures the drawn line and shrinks it if it still overflows
+ * the column, so these factors choose the size, they do not guarantee it.
+ * Non-Latin factors remain for estimateTextWidth callers measuring raw
+ * names; layout itself only ever sees cardRenderableText output.
  */
 const graphemeFactor = (cluster: string) => {
   if (cluster === ' ') return 0.32;
@@ -142,13 +201,21 @@ const graphemeFactor = (cluster: string) => {
   )
     return 0.88;
   const character = cluster[0];
-  if ("iljI.,'’|!;:()[]".includes(character)) return 0.34;
-  if ('mwMW'.includes(character)) return 0.98;
-  if (/\p{Lu}/u.test(character)) return 0.76;
-  if (character >= '0' && character <= '9') return 0.62;
-  if (/\p{Ll}/u.test(character)) return 0.6;
+  // Symbols first, at their real Inter Tight advances plus headroom:
+  // @ 0.96em, % 0.81em, & 0.63em, $ 0.61em, # 0.61em, +/=/< >/~ 0.64em.
+  if (character === '@' || character === '—') return 1.08;
+  if (character === '©') return 0.96;
+  if (character === '%') return 0.9;
+  if (character === '…') return 0.86;
+  if ('&$#+=<>~€£¥®±×÷™«»§¶'.includes(character)) return 0.72;
+  if ('"°¢'.includes(character)) return 0.62;
+  if ("iljI.,'’|!;:()[]ftr-_/\\".includes(character)) return 0.42;
+  if ('mwMWŒœÆæ'.includes(character)) return 1.04;
+  if (/\p{Lu}/u.test(character)) return 0.82;
+  if (character >= '0' && character <= '9') return 0.7;
+  if (/\p{Ll}/u.test(character)) return 0.66;
   // A lone combining mark or anything unrecognised: assume it takes room.
-  return 0.7;
+  return 0.78;
 };
 
 export const estimateTextWidth = (text: string, fontSize: number) =>
@@ -209,7 +276,8 @@ export type NameLayout = {
  * size still clear the headline by a wide margin (second baseline ~140).
  */
 export function layoutShopName(raw: string, maxWidth = NAME_MAX_WIDTH): NameLayout {
-  const text = cleanCardText(raw) || 'Custom grillz';
+  // Only glyphs the embedded font has; see cardRenderableText.
+  const text = cardRenderableText(raw) || 'Custom grillz';
   const width = Math.max(80, maxWidth);
   if (estimateTextWidth(text, NAME_ONE_LINE_SIZE) <= width)
     return { lines: [text], fontSize: NAME_ONE_LINE_SIZE, lineHeight: Math.round(NAME_ONE_LINE_SIZE * 1.17) };
@@ -231,28 +299,21 @@ export function layoutShopName(raw: string, maxWidth = NAME_MAX_WIDTH): NameLayo
   return { lines, fontSize, lineHeight: Math.round(fontSize * 1.17) };
 }
 
+/** The template brand's near-black; the shop name is drawn in it. */
+export const NAME_INK = '#11100e';
+
 /**
- * The transparent SVG overlay carrying only the shop name, composited over
- * the patched template. `fontCss` is the renderer's @font-face for the
- * embedded Inter Tight; without it the Arial/Helvetica fallback stack is
- * used (the layout estimates already allow for those wider faces).
+ * Pango markup for one name line, for sharp's text input (server/ogImage.ts
+ * supplies the embedded Inter Tight as `fontfile`). The invisible "Å| "
+ * anchor (fgalpha 1/65535, i.e. alpha 0 once rasterised) pins the rendered
+ * image's box to a constant height at a given size — Å is the font's
+ * tallest common glyph, | its deepest — so every line shares one baseline
+ * offset whether it is "Vault", "gypsy" or "Éclair". Without it sharp trims
+ * to each line's own ink and baselines wander by up to a cap height. The
+ * renderer crops the anchor's columns off by ink scan before compositing.
  */
-export function buildShopNameSvg(name: string, x: number, maxWidth: number, fontCss = ''): string {
-  const { lines, fontSize, lineHeight } = layoutShopName(name, maxWidth);
-  // Baseline from the template brand's cap top (cap height ~0.72em).
-  const firstBaseline = NAME_CAP_TOP + Math.round(fontSize * 0.72);
-  const text = lines
-    .map(
-      (line, index) =>
-        `<text x="${x}" y="${firstBaseline + index * lineHeight}" font-size="${fontSize}" font-weight="600" letter-spacing="-0.5" fill="#11100e">${escapeXml(line)}</text>`,
-    )
-    .join('');
-  return [
-    `<svg xmlns="http://www.w3.org/2000/svg" width="${OG_WIDTH}" height="${OG_HEIGHT}" viewBox="0 0 ${OG_WIDTH} ${OG_HEIGHT}" font-family="'Inter Tight', Arial, Helvetica, sans-serif">`,
-    fontCss ? `<style>${fontCss}</style>` : '',
-    text,
-    '</svg>',
-  ].join('');
+export function buildShopNameMarkup(line: string): string {
+  return `<span fgalpha="1">Å| </span><span foreground="${NAME_INK}">${escapeXml(line)}</span>`;
 }
 
 

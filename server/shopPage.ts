@@ -26,9 +26,13 @@ export function shopHead(html: string, tenant: PublishedTenant, origin: string, 
   // The share image is the shop's dynamic card (server/og.ts): the static
   // template with the shop's logo/name in place of the VVS Lab brand,
   // versioned by the published config. The demo canonicalises to
-  // /configurator, so it shares that page's static card exactly.
-  const image = tenant.kind === 'demo' ? `${origin}${STATIC_OG_PATH}` : shopOgImageUrl(origin, tenant.slug, tenant.version);
-  const imageAlt = tenant.kind === 'demo' ? STATIC_OG_ALT : shopOgAlt(name);
+  // /configurator, so it shares that page's static card exactly. Fixture
+  // and offboarded shops are served the static card by the card handler,
+  // so their head points at it directly with its alt — not at a dynamic
+  // URL whose pixels and alt would disagree.
+  const staticCard = tenant.kind === 'demo' || tenant.kind === 'fixture' || tenant.status === 'offboarded';
+  const image = staticCard ? `${origin}${STATIC_OG_PATH}` : shopOgImageUrl(origin, tenant.slug, tenant.version);
+  const imageAlt = staticCard ? STATIC_OG_ALT : shopOgAlt(name);
   const url = pageUrl ?? `${origin}/b/${tenant.slug}`;
   let out = html;
   // The home shell's structured data describes VVS Lab, not this shop.
