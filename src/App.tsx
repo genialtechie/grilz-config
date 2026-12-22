@@ -15,6 +15,8 @@ const ShopPage = loadable<{ slug?: string }>(() => import('./components/ShopPage
 const AdminApp = lazy(() => import('./admin/AdminApp'));
 const DashboardApp = lazy(() => import('./dashboard/DashboardApp'));
 const SignupPage = lazy(() => import('./components/signup/SignupPage'));
+const JewelersPage = lazy(() => import('./components/landing/JewelersPage'));
+const PricingPage = lazy(() => import('./components/landing/PricingPage'));
 const ClaimPage = lazy(() => import('./components/claim/ClaimPage'));
 const LabPage = import.meta.env.DEV ? lazy(() => import('./lab/LabPage')) : null;
 const AfterLab = import.meta.env.DEV ? lazy(() => import('./lab/AfterLab')) : null;
@@ -65,6 +67,8 @@ function App() {
       {AfterLab && <Route path="/lab/after" element={<Suspense fallback={null}><AfterLab /></Suspense>} />}
       <Route path="/human-check" element={<HumanCheck />} />
       <Route path="/signup" element={<Suspense fallback={null}><SignupPage /></Suspense>} />
+      <Route path="/jewelers" element={<Suspense fallback={null}><JewelersPage /></Suspense>} />
+      <Route path="/pricing" element={<Suspense fallback={null}><PricingPage /></Suspense>} />
       <Route path="/claim/*" element={<Suspense fallback={null}><ClaimPage /></Suspense>} />
       <Route path="/privacy" element={<Suspense fallback={null}><PrivacyPage /></Suspense>} />
       <Route path="/terms" element={<Suspense fallback={null}><TermsPage /></Suspense>} />

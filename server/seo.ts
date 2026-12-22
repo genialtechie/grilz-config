@@ -14,6 +14,7 @@
 // ranges are published here; the only price named is the shop plan, which
 // matches the landing page copy ($149/mo after 14 days free, no card).
 
+import { JEWELERS, PRICING, type Pair } from '../src/lib/sitePages.js';
 import { OG_HEIGHT, OG_WIDTH, STATIC_OG_ALT, STATIC_OG_PATH } from './og.js';
 
 export const SITE_ORIGIN = 'https://vvslab.io';
@@ -28,7 +29,7 @@ const inlineJson = (value: unknown) =>
 const setTag = (html: string, pattern: RegExp, tag: string) =>
   pattern.test(html) ? html.replace(pattern, () => tag) : html.replace('</head>', () => `    ${tag}\n  </head>`);
 
-export type SeoRoute = 'configurator' | 'signup' | 'privacy' | 'terms';
+export type SeoRoute = 'configurator' | 'jewelers' | 'pricing' | 'signup' | 'privacy' | 'terms';
 
 type RouteSeo = {
   path: string;
@@ -36,7 +37,11 @@ type RouteSeo = {
   description: string;
   heading: string;
   summary: string[];
-  faq: [string, string][];
+  /** Titled parts of the page, before its questions. */
+  sections?: readonly { heading: string; lede?: string; items: readonly string[] }[];
+  faq: readonly Pair[];
+  /** The page shows these questions, so they may be marked up as an FAQ. */
+  faqOnPage?: boolean;
 };
 
 const CONFIGURATOR_FAQ: [string, string][] = [
@@ -75,6 +80,35 @@ export const ROUTE_SEO: Record<SeoRoute, RouteSeo> = {
     ],
     faq: CONFIGURATOR_FAQ,
   },
+  // The words come from the pages themselves (src/lib/sitePages.ts).
+  jewelers: {
+    path: JEWELERS.path,
+    title: JEWELERS.title,
+    description: JEWELERS.description,
+    heading: JEWELERS.heading,
+    summary: [JEWELERS.lede, '14 days free, no card. Then $149 a month.'],
+    sections: [
+      { heading: JEWELERS.dms.heading, lede: JEWELERS.dms.lede, items: [] },
+      { heading: JEWELERS.steps.heading, items: JEWELERS.steps.list.map(([title, note]) => `${title}. ${note}`) },
+      { heading: JEWELERS.picks.heading, lede: JEWELERS.picks.lede, items: JEWELERS.picks.list.map(([, label]) => label) },
+    ],
+    faq: JEWELERS.faq,
+    faqOnPage: true,
+  },
+  pricing: {
+    path: PRICING.path,
+    title: PRICING.title,
+    description: PRICING.description,
+    heading: PRICING.heading,
+    summary: [PRICING.lede],
+    sections: [
+      { heading: `${PRICING.plan.name}: ${PRICING.plan.amount} ${PRICING.plan.per}`, lede: PRICING.plan.note, items: PRICING.plan.list },
+      { heading: `${PRICING.shoppers.name}: ${PRICING.shoppers.amount.toLowerCase()}`, lede: PRICING.shoppers.note, items: [] },
+      { heading: PRICING.how.heading, items: PRICING.how.list.map(([when, what]) => `${when}: ${what}`) },
+    ],
+    faq: PRICING.faq,
+    faqOnPage: true,
+  },
   signup: {
     path: '/signup',
     title: 'Sign Up for VVS Lab — Grillz Builder for Jewelers',
@@ -109,8 +143,7 @@ export const ROUTE_SEO: Record<SeoRoute, RouteSeo> = {
   },
 };
 
-export const isSeoRoute = (value: string | null): value is SeoRoute =>
-  value === 'configurator' || value === 'signup' || value === 'privacy' || value === 'terms';
+export const isSeoRoute = (value: string | null): value is SeoRoute => value !== null && Object.hasOwn(ROUTE_SEO, value);
 
 function routeJsonLd(route: SeoRoute, seo: RouteSeo) {
   const graph: unknown[] = [
@@ -123,8 +156,22 @@ function routeJsonLd(route: SeoRoute, seo: RouteSeo) {
       isPartOf: { '@id': `${SITE_ORIGIN}/#website` },
     },
   ];
-  // No FAQPage here: search engines only accept structured data for text visitors can see, and these answers
-  // are in the no-script summary alone. The home page marks up its FAQ because the landing page shows it.
+  if (route === 'jewelers' || route === 'pricing') {
+    graph.push({
+      '@type': 'SoftwareApplication',
+      name: 'VVS Lab',
+      url: `${SITE_ORIGIN}/jewelers`,
+      applicationCategory: 'BusinessApplication',
+      operatingSystem: 'Web',
+      description: JEWELERS.description,
+      offers: { '@type': 'Offer', price: '149', priceCurrency: 'USD', url: `${SITE_ORIGIN}/pricing`, description: 'Per month for jewelers, after 14 days free with no card.' },
+    });
+  }
+  // An FAQPage only where visitors can see the questions: search engines don't accept markup for hidden text, and the
+  // configurator's and signup's answers are in the no-script summary alone.
+  if (seo.faqOnPage) {
+    graph.push({ '@type': 'FAQPage', mainEntity: seo.faq.map(([name, text]) => ({ '@type': 'Question', name, acceptedAnswer: { '@type': 'Answer', text } })) });
+  }
   if (route === 'configurator') {
     graph.push({
       '@type': 'WebApplication',
@@ -142,15 +189,34 @@ function routeJsonLd(route: SeoRoute, seo: RouteSeo) {
 const navLinks = [
   ['/', 'VVS Lab home'],
   ['/configurator', 'Design custom grillz and see your price'],
-  ['/signup', 'VVS Lab for jewelers'],
+  ['/jewelers', 'Grillz builder software for jewelers'],
+  ['/pricing', 'Pricing for jewelers'],
+  ['/signup', 'Start a free trial'],
   ['/privacy', 'Privacy Policy'],
   ['/terms', 'Terms of Service'],
 ] as const;
 
-function noscriptSummary(heading: string, summary: string[], faq: [string, string][], links: readonly (readonly [string, string])[] = navLinks): string {
+function noscriptSummary(
+  heading: string,
+  summary: readonly string[],
+  faq: readonly Pair[],
+  links: readonly (readonly [string, string])[] = navLinks,
+  sections: NonNullable<RouteSeo['sections']> = [],
+): string {
   const paragraphs = summary.map((line) => `        <p>${escape(line)}</p>`).join('\n');
   const questions = faq
     .map(([question, answer]) => `        <h2>${escape(question)}</h2>\n        <p>${escape(answer)}</p>`)
+    .join('\n');
+  const parts = sections
+    .map(({ heading: title, lede, items }) =>
+      [
+        `        <h2>${escape(title)}</h2>`,
+        lede ? `        <p>${escape(lede)}</p>` : '',
+        items.length ? `        <ul>${items.map((item) => `<li>${escape(item)}</li>`).join('')}</ul>` : '',
+      ]
+        .filter(Boolean)
+        .join('\n'),
+    )
     .join('\n');
   const linkItems = links.map(([href, label]) => `          <li><a href="${href}">${escape(label)}</a></li>`).join('\n');
   return [
@@ -158,6 +224,7 @@ function noscriptSummary(heading: string, summary: string[], faq: [string, strin
     '        <main>',
     `          <h1>${escape(heading)}</h1>`,
     paragraphs,
+    parts,
     questions,
     '          <nav><ul>',
     linkItems,
@@ -204,7 +271,7 @@ export function seoHead(html: string, route: SeoRoute): string {
   out = /<script id="vvs-jsonld"[^>]*>[\s\S]*?<\/script>/.test(out)
     ? out.replace(/<script id="vvs-jsonld"[^>]*>[\s\S]*?<\/script>/, () => jsonLd)
     : out.replace('</head>', `${jsonLd}\n  </head>`);
-  const summary = noscriptSummary(seo.heading, seo.summary, seo.faq);
+  const summary = noscriptSummary(seo.heading, seo.summary, seo.faq, navLinks, seo.sections);
   return fillRoot(out, summary);
 }
 
@@ -233,6 +300,8 @@ export type SitemapEntry = { loc: string; lastmod?: string };
 export const STATIC_SITEMAP: SitemapEntry[] = [
   { loc: `${SITE_ORIGIN}/` },
   { loc: `${SITE_ORIGIN}/configurator` },
+  { loc: `${SITE_ORIGIN}/jewelers` },
+  { loc: `${SITE_ORIGIN}/pricing` },
   { loc: `${SITE_ORIGIN}/signup` },
   { loc: `${SITE_ORIGIN}/privacy` },
   { loc: `${SITE_ORIGIN}/terms` },
@@ -327,6 +396,8 @@ export function llmsTxt(): string {
     '',
     `- [VVS Lab](${SITE_ORIGIN}/): what VVS Lab is, for jewelers and customers`,
     `- [Design custom grillz](${SITE_ORIGIN}/configurator): build a set and see the price instantly, no account needed`,
+    `- [For jewelers](${SITE_ORIGIN}/jewelers): grillz builder software for jewelers, how it works and common questions`,
+    `- [Pricing](${SITE_ORIGIN}/pricing): what it costs jewelers after the free trial; free for customers`,
     `- [Sign up](${SITE_ORIGIN}/signup): jewelers create a shop with its own builder link`,
     `- [Privacy Policy](${SITE_ORIGIN}/privacy)`,
     `- [Terms of Service](${SITE_ORIGIN}/terms)`,

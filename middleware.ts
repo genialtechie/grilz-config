@@ -16,7 +16,7 @@ import { primaryDomainFor } from './server/primaryDomain.js';
 // An embed (`?embed`) keeps the vvslab.io page: embed.js frames it from our origin.
 
 /** VVS Lab's own pages. A shop's domain sends these to vvslab.io. */
-export const VVS_PAGES = ['/signup', '/claim', '/admin', '/dashboard', '/login', '/privacy', '/terms', '/configurator', '/lab', '/human-check'];
+export const VVS_PAGES = ['/signup', '/jewelers', '/pricing', '/claim', '/admin', '/dashboard', '/login', '/privacy', '/terms', '/configurator', '/lab', '/human-check'];
 const isVvsPage = (path: string) => VVS_PAGES.some((page) => path === page || path.startsWith(`${page}/`));
 const isShopPagePath = (path: string) => path === '/b' || path.startsWith('/b/');
 
