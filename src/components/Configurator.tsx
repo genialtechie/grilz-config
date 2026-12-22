@@ -50,6 +50,7 @@ import {
   isGold,
   planMasks,
   groupTeeth,
+  rivalsOf,
   sortExtras,
   summarizeDesign,
   type ExtraId,
@@ -472,7 +473,7 @@ function Configurator() {
   // A named extra on or off the teeth being styled, per tooth.
   const toggleExtra = (id: ExtraId) => {
     const current = shown.extras ?? [];
-    applyDesign({ extras: sortExtras(current.includes(id) ? current.filter((item) => item !== id) : [...current, id]) });
+    applyDesign({ extras: sortExtras(current.includes(id) ? current.filter((item) => item !== id) : [...current.filter((item) => !rivalsOf(id).includes(item)), id]) });
   };
 
   const updateSet = (patch: Partial<SetOptions>) => {
