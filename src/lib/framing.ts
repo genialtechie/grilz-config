@@ -80,11 +80,23 @@ const captureDistance = (camera: THREE.Camera) =>
 /** The square the capture crops from the middle of the canvas. */
 export const captureSide = (width: number, height: number) => Math.min(height * 0.62, width * 0.95);
 
+/**
+ * The builder slides its view sideways to leave room for the panel. A capture isn't on that screen, so it is
+ * taken without the slide (with it, the photo came out off centre with the set cut off). Returns the undo.
+ */
+export function withoutViewOffset(camera: THREE.Camera): () => void {
+  if (!(camera instanceof THREE.PerspectiveCamera) || !camera.view?.enabled) return () => {};
+  const { fullWidth, fullHeight, offsetX, offsetY, width, height } = camera.view;
+  camera.clearViewOffset();
+  return () => camera.setViewOffset(fullWidth, fullHeight, offsetX, offsetY, width, height);
+}
+
 /** Runs `draw` with the camera at the capture framing (the customer's angle kept), then puts it back. */
 export function withCaptureFraming<T>(camera: THREE.Camera, draw: () => T): T {
   const position = camera.position.clone();
   const quaternion = camera.quaternion.clone();
   const direction = camera.getWorldDirection(new THREE.Vector3());
+  const slideBack = withoutViewOffset(camera);
   camera.position.copy(MODEL_CENTRE).addScaledVector(direction, -captureDistance(camera));
   camera.lookAt(MODEL_CENTRE);
   camera.updateMatrixWorld();
@@ -93,6 +105,7 @@ export function withCaptureFraming<T>(camera: THREE.Camera, draw: () => T): T {
   } finally {
     camera.position.copy(position);
     camera.quaternion.copy(quaternion);
+    slideBack();
     camera.updateMatrixWorld();
   }
 }

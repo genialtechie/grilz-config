@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { RootState } from '@react-three/fiber';
-import { MODEL_CENTRE } from './framing';
+import { MODEL_CENTRE, withoutViewOffset } from './framing';
 import { labelColor } from './photoLabels';
 import { hidePhotoPlaceholders } from '../components/three/photoDecals';
 
@@ -95,6 +95,7 @@ function stage(state: RootState, covered: Set<number>) {
 
   const perspective = camera as THREE.PerspectiveCamera;
   const saved = { position: perspective.position.clone(), quaternion: perspective.quaternion.clone(), fov: perspective.fov, aspect: perspective.aspect };
+  const slideBack = withoutViewOffset(perspective);
   perspective.fov = CAMERA_FOV;
   perspective.aspect = aspect;
   perspective.position.copy(centre).addScaledVector(CAMERA_DIRECTION, distance);
@@ -106,6 +107,7 @@ function stage(state: RootState, covered: Set<number>) {
     perspective.quaternion.copy(saved.quaternion);
     perspective.fov = saved.fov;
     perspective.aspect = saved.aspect;
+    slideBack();
     perspective.updateProjectionMatrix();
     perspective.updateMatrixWorld();
   });
