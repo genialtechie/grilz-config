@@ -72,9 +72,9 @@ export const SETTINGS = [
  * (STYLES), each with its own price already, so nothing is charged twice.
  */
 export const TOOTH_EXTRAS = [
-  { id: 'cross', label: 'Cross', detail: 'A small cross on the tooth', render: 'a small cross inlaid in the front of the tooth' },
-  { id: 'star', label: 'Star', detail: 'A small star on the tooth', render: 'a small star inlaid in the front of the tooth' },
-  { id: 'heart', label: 'Heart', detail: 'A small heart on the tooth', render: 'a small heart inlaid in the front of the tooth' },
+  { id: 'cross', label: 'Cross', detail: 'Cut out of the cap, or set in an open face', render: 'a plain Latin cross' },
+  { id: 'star', label: 'Star', detail: 'Cut out of the cap, or set in an open face', render: 'a five-pointed star' },
+  { id: 'heart', label: 'Heart', detail: 'Cut out of the cap, or set in an open face', render: 'a heart' },
   { id: 'lightning', label: 'Lightning bolt', detail: 'A lightning bolt on the tooth', render: 'a lightning bolt inlaid in the front of the tooth' },
   { id: '3d', label: '3D design', detail: 'A raised 3D shape on the tooth', render: 'a raised three-dimensional shape on the front of the tooth' },
   { id: 'diamond-shapes', label: 'Diamond shapes', detail: 'Diamond-shaped stones or cut-outs', render: 'diamond-shaped stones set into the front of the tooth' },
@@ -318,6 +318,21 @@ export const gemOf = (tooth: ToothDesign): { id: GemId; layout: GemLayoutId } | 
 /** "Ruby centre stone", "Ruby stones": a coloured stone in words, for summaries, prices and emails. */
 export const gemWords = (gem: { id: GemId; layout: GemLayoutId }) => `${label(GEMS, gem.id)} ${gem.layout === 'full' ? 'stones' : 'centre stone'}`;
 
+/** The decorations the 3D builds as a real shape (MAG-201 step 4). One a tooth. */
+export const SHAPES = ['heart', 'star', 'cross'] as const satisfies readonly ExtraId[];
+export type ShapeId = (typeof SHAPES)[number];
+/**
+ * How the shape is made: a window cut through the cap; a solid shape inside an open face; the piece itself, a
+ * thick shape with no cap behind it ("3D design" picked with it); or standing on a face that can't be cut.
+ */
+export type ShapeLook = 'cutout' | 'framed' | 'piece' | 'raised';
+export const shapeOf = (tooth: ToothDesign): { id: ShapeId; look: ShapeLook } | null => {
+  const id = tooth.type === 'iced' ? undefined : SHAPES.find((shape) => tooth.extras?.includes(shape));
+  if (!id) return null;
+  if (tooth.type === 'photo' || tooth.style === 'opals') return { id, look: 'raised' };
+  return { id, look: tooth.extras!.includes('3d') ? 'piece' : tooth.style === 'open-face' ? 'framed' : 'cutout' };
+};
+
 const designKey = (tooth: ToothDesign) =>
   [tooth.metal, isGold(tooth.metal) ? tooth.karat : '', tooth.type, tooth.type === 'iced' && !icedBorder(tooth) ? 'solid' : tooth.style, tooth.type === 'iced' ? `${tooth.setting}/${tooth.stone}${gradeOf(tooth) ? `/${tooth.grade}` : ''}${gemOf(tooth) ? `/${gemOf(tooth)!.id}-${gemOf(tooth)!.layout}` : ''}` : '', opalOf(tooth) ?? '', tooth.type === 'plain' ? tooth.pvd ?? '' : '', (tooth.extras ?? []).join(',')].join('|');
 
@@ -556,12 +571,27 @@ const describeLocation = (indices: number[], allCount: number) => {
 
 const pick = <T extends readonly { id: string }[]>(list: T, id: string): T[number] => list.find((item) => item.id === id)!;
 
+/** A heart, star or cross as it is really made, for the render prompt. */
+const shapeRender = ({ id, look }: { id: ShapeId; look: ShapeLook }) => {
+  const name = pick(TOOTH_EXTRAS, id).render;
+  if (look === 'cutout') return `${name} cut clean through the middle of the metal cap, the natural tooth showing in the opening, with a thin raised polished lip round the cut`;
+  if (look === 'framed') return `${name} in solid rounded polished metal standing in the open window of the frame, joined to it`;
+  if (look === 'piece') return `${name} as the piece itself instead of a cap: thick rounded polished metal${id === 'cross' ? '' : ', open in the middle so the bare tooth shows through'}, standing in front of the tooth, a little wider than it, held by a slim metal band along the biting edge`;
+  return `${name} in raised rounded polished metal on the front`;
+};
+
 /** The named extras on a tooth, as render-prompt text ('' when there are none — and never on iced teeth, which take no extras). */
 const extrasSuffix = (tooth: ToothDesign) => {
   if (tooth.type === 'iced') return '';
   const extras = tooth.extras ?? [];
   if (!extras.length) return '';
-  return `, with ${extras.map((id) => pick(TOOTH_EXTRAS, id).render).join(' and ')}`;
+  const shape = shapeOf(tooth);
+  const parts = extras.flatMap((id) => {
+    if ((SHAPES as readonly string[]).includes(id)) return id === shape?.id ? [shapeRender(shape)] : [];
+    // "3D design" with a shape is how the shape is made, already said.
+    return id === '3d' && shape?.look === 'piece' ? [] : [pick(TOOTH_EXTRAS, id).render];
+  });
+  return `, with ${parts.join(' and ')}`;
 };
 
 /** The stones on an iced tooth, as render-prompt text: a grade names the exact stones when one is picked. */
@@ -701,6 +731,7 @@ export const buildPhotoPrompt = (spec: RenderSpec): string => {
   const iced = spec.teeth.some((tooth) => tooth.type === 'iced');
   const opals = spec.teeth.some((tooth) => opalOf(tooth));
   const gems = spec.teeth.some((tooth) => gemOf(tooth));
+  const shapes = spec.teeth.some((tooth) => shapeOf(tooth));
   return [
     'Make this image a real photograph of exactly this piece of jewelry. It is a 3D render of a custom grillz set on a jeweler\'s dental stone model; the photograph must show the same set: the same teeth with the same shapes, sizes and positions, the same camera angle and framing.',
     `The piece is ${describeSpec(spec)}`,
@@ -709,6 +740,7 @@ export const buildPhotoPrompt = (spec: RenderSpec): string => {
     'real polished metal with true-to-life reflections and the exact metal colour of the render;',
     iced ? 'real stones with crisp facets, fire and sparkle, one stone wherever the render has one and none anywhere else;' : '',
     gems ? 'real coloured gemstones, transparent with deep saturated colour and crisp facets, exactly where the render shows them, in the colour it shows and no other;' : '',
+    shapes ? 'every heart, star and cross in solid polished metal with real thickness, exactly the outline, size and place the render shows, and every opening in the metal kept open with bare tooth in it;' : '',
     opals ? 'real opal with depth and play-of-colour, in the colour the render shows;' : '',
     'the model is matte dental stone with a fine plaster texture, and its uncovered teeth stay plain stone with no metal;',
     'professional jewelry photography with large soft boxes, crisp macro detail, shallow depth of field, on the same dark charcoal seamless background.',
