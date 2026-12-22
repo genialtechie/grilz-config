@@ -209,7 +209,7 @@ export async function handleDeposit(payload: unknown, env: BillingEnv): Promise<
         success_url: `${back}?deposit=paid`,
         cancel_url: back,
       },
-      { account: tenant.stripe_account_id, idempotencyKey: `deposit-${lead.id}-${Math.floor(Date.now() / 600_000)}` },
+      { account: tenant.stripe_account_id, idempotencyKey: `deposit-${lead.id}-${lead.deposit}-${Math.floor(Date.now() / 600_000)}` },
     );
     await db.update('leads', { id: `eq.${lead.id}` }, { deposit_checkout_id: session.id });
     return reply(200, { url: session.url });

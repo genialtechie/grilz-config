@@ -3,6 +3,9 @@ import { CODE_LENGTH, cleanCode, formatPhone, resendState } from './afterLogic';
 
 export type CodeScreenProps = {
   shop: string;
+  /** The send button's words, as on the screen before. */
+  sendLabel: string;
+  foot: string;
   phone: string;
   code: string;
   onCode: (code: string) => void;
@@ -105,10 +108,10 @@ export function CodeScreen(props: CodeScreenProps) {
             Back
           </button>
           <button type="button" className="cta" disabled aria-busy={working}>
-            {props.busy === 'checking' || props.busy === 'sending' ? 'Sending…' : `Send to ${props.shop}`}
+            {props.busy === 'checking' || props.busy === 'sending' ? 'Sending…' : props.sendLabel}
           </button>
         </div>
-        <p className="free">It sends as soon as the code is in.</p>
+        <p className="free">{props.foot}</p>
       </div>
     </>
   );

@@ -20,6 +20,7 @@ import {
   fittingsFor,
   followHandle,
   formatPhone,
+  grillWords,
   isEmail,
   nextScreen,
   pickFitting,
@@ -42,8 +43,8 @@ const blank: FieldState = { value: '', status: 'idle', message: '' };
 const reducedMotion = () => typeof window !== 'undefined' && Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
 
 /**
- * After Done, three screens (owner, Nov 16–17): 1. Your grill (the price, the fitting, where to text) →
- * 2. the 6-digit code (skipped for a phone already verified here) → 3. Sent (the photo develops, the deposit,
+ * After Done, three screens (owner, Nov 16–17; reordered Dec 22): 1. Your grill (the photo they get, their phone, the price) →
+ * 2. the 6-digit code (skipped for a phone already verified here) → 3. Sent (the photo develops, the fitting, the deposit,
  * while it develops, what happens next). Fills its parent: the builder puts it in its panel. If the builder
  * marks part of its stage with `data-after-photo`, the photo develops there, where the piece was; otherwise
  * at the top of Sent.
@@ -62,6 +63,9 @@ export function AfterFlow({ design, onKeepEditing, onStartOver }: AfterFlowProps
 
   // ---------- screen 1 ----------
   const [mold, setMold] = useState<MoldId | undefined>(() => pickFitting(fittings, design.spec.mold));
+  const [moldMessage, setMoldMessage] = useState('');
+  const [moldBusy, setMoldBusy] = useState(false);
+  const moldTurn = useRef(0);
   const [addOns, setAddOns] = useState<string[]>(design.spec.addOns ?? []);
   const [remembered, setRemembered] = useState(rememberedPhone);
   const [changing, setChanging] = useState(false);
@@ -119,6 +123,9 @@ export function AfterFlow({ design, onKeepEditing, onStartOver }: AfterFlowProps
   );
   const total = breakdown?.total ?? design.total;
   const depositAmount = spec.teeth.length ? depositFor(tenant.config.deposit, total) : design.deposit;
+  // One rule for what screen 1 promises and what sending asks for.
+  const photoOffered = render.rendersLeft > 0 && tenant.config.ai.monthlyGenerations > 0;
+  const words = grillWords(shop, photoOffered, Boolean(verified));
   const depositOn = canTakeDeposit(depositAmount, tenant.config.deposit.mode, tenant.config.deposit.link, tenant.demo);
 
   // ---------- focus: the new screen's title (the code screen: its boxes) ----------
@@ -175,7 +182,7 @@ export function AfterFlow({ design, onKeepEditing, onStartOver }: AfterFlowProps
     setBusy('sending');
     setSendError('');
     // A photo is asked for only once the lead is stored: each costs money.
-    const photo = render.rendersLeft > 0 && tenant.config.ai.monthlyGenerations > 0;
+    const photo = photoOffered;
     const outcome = await submitLead({
       tenant: tenant.slug,
       configVersion: tenant.version,
@@ -328,7 +335,8 @@ export function AfterFlow({ design, onKeepEditing, onStartOver }: AfterFlowProps
 
   // ---------- the deposit ----------
   const pay = () => {
-    if (!receipt || depositState === 'opening') return;
+    // The deposit follows the price, so a fitting still being saved goes first.
+    if (!receipt || depositState === 'opening' || moldBusy) return;
     setDepositError('');
     setDepositNote('');
     const { mode, link } = tenant.config.deposit;
@@ -362,6 +370,25 @@ export function AfterFlow({ design, onKeepEditing, onStartOver }: AfterFlowProps
         setDepositState('skipped');
         setDepositError(error.message);
       });
+  };
+
+  // ---------- the fitting (picked after sending) ----------
+  const pickMold = async (next: MoldId) => {
+    if (!receipt || next === mold) return;
+    const before = mold;
+    const turn = ++moldTurn.current;
+    setMold(next);
+    setMoldMessage('');
+    setMoldBusy(true);
+    const result = await addToLead(receipt, { mold: next });
+    // A later tap answers for itself.
+    if (turn !== moldTurn.current) return;
+    setMoldBusy(false);
+    if (result.ok) trackAnalyticsEvent('creator_fitting_picked', { mold: next });
+    else {
+      setMold(before);
+      setMoldMessage(result.error);
+    }
   };
 
   // ---------- while the photo develops ----------
@@ -416,12 +443,10 @@ export function AfterFlow({ design, onKeepEditing, onStartOver }: AfterFlowProps
       {screen === 'grill' && (
         <YourGrill
           shop={shop}
+          photo={photoOffered}
           headRef={headRef}
           price={tenant.config.pricing.display === 'hidden' || !breakdown ? null : { lines: breakdown.lines, total, quoted: breakdown.quoted ?? [] }}
           delivery={policyAnswer(tenant.config, 'delivery')}
-          fittings={fittings}
-          mold={mold}
-          onMold={setMold}
           addOns={catalogAddOns}
           picked={addOns}
           onToggleAddOn={(id) => setAddOns((list) => (list.includes(id) ? list.filter((item) => item !== id) : [...list, id]))}
@@ -468,6 +493,8 @@ export function AfterFlow({ design, onKeepEditing, onStartOver }: AfterFlowProps
       {screen === 'code' && (
         <CodeScreen
           shop={shop}
+          sendLabel={words.send}
+          foot={words.codeFoot}
           phone={phone}
           code={code}
           onCode={onCode}
@@ -489,7 +516,13 @@ export function AfterFlow({ design, onKeepEditing, onStartOver }: AfterFlowProps
           photo={stage ? null : photo}
           still={design.preview}
           finalPhoto={render.image}
+          photoAsked={photoAsked}
+          photoReady={photoStatus === 'ready'}
           mold={mold}
+          fittings={receipt && fittings.length > 1 && (depositState === 'offer' || depositState === 'skipped') ? fittings : []}
+          fitPrice={tenant.config.pricing.display === 'hidden' ? null : (id) => tenant.config.pricing.molds?.[id] ?? 0}
+          onMold={(next) => void pickMold(next)}
+          moldMessage={moldMessage}
           deposit={depositOn && depositAmount !== null ? { amount: depositAmount, state: depositState, error: depositError, note: depositNote } : null}
           onSkip={() => setDepositState('skipped')}
           onPay={pay}

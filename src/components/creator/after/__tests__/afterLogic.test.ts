@@ -13,6 +13,8 @@ import {
   fittingsFor,
   followHandle,
   formatPhone,
+  grillWords,
+  sentWords,
   isEmail,
   nextScreen,
   phoneDigits,
@@ -187,5 +189,27 @@ describe('canSendAnyway — when a failed text can still send the lead unverifie
     for (const code of ['auth/invalid-phone-number', 'auth/missing-phone-number', 'number/invalid']) {
       expect(canSendAnyway(code), code).toBe(false);
     }
+  });
+});
+
+// Dec 22: the photo leads, the phone is a human check, and the shop's texting is still said plainly.
+describe('the words around the phone', () => {
+  it('leads with the photo when one comes with sending', () => {
+    const words = grillWords('Gold Lab', true, false);
+    expect(words.title).toBe('See your grillz in a studio photo');
+    expect(words.send).toBe('Get my free photo');
+    expect(words.contact).toBe('Quick check that you’re human');
+  });
+  it('never promises a photo the shop can’t make', () => {
+    const words = grillWords('Gold Lab', false, false);
+    expect(JSON.stringify(words)).not.toMatch(/photo/i);
+    expect(words.send).toBe('Send to Gold Lab');
+    expect(JSON.stringify(sentWords('Gold Lab', '4045550199', false).title)).not.toMatch(/photo/i);
+  });
+  it('always says the shop gets the design and may text', () => {
+    for (const photo of [true, false]) for (const verified of [true, false]) expect(grillWords('Gold Lab', photo, verified).consent).toContain('Gold Lab gets your design and may text you about it.');
+  });
+  it('asks for no code on a device that already has one', () => {
+    expect(grillWords('Gold Lab', true, true).consent).not.toMatch(/code/);
   });
 });

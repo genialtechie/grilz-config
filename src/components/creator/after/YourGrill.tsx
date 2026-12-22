@@ -1,23 +1,19 @@
-import { useId, type ReactElement, type RefObject } from 'react';
-import { CircleCheck, Package, ScanLine, Store } from 'lucide-react';
-import type { AddOn, MoldId } from '../../../lib/renderSpec';
+import { useId, type RefObject } from 'react';
+import { CircleCheck } from 'lucide-react';
+import type { AddOn } from '../../../lib/renderSpec';
 import type { PriceLine } from '../../../lib/pricing';
-import { FIT_WORDS, formatPhone, money, type ContactError } from './afterLogic';
-import { radioKeys } from './keys';
+import { formatPhone, grillWords, money, type ContactError } from './afterLogic';
 import { Row } from './parts';
-
-const FIT_ICON: Record<MoldId, ReactElement> = { kit: <Package aria-hidden />, own: <ScanLine aria-hidden />, store: <Store aria-hidden /> };
 
 export type YourGrillProps = {
   shop: string;
+  /** A studio photo comes with sending: the screen leads with it. */
+  photo: boolean;
   headRef: RefObject<HTMLHeadingElement>;
   /** The price lines and total, or null when the shop hides prices. `quoted`: parts the shop prices itself (charms). */
   price: { lines: PriceLine[]; total: number; quoted?: string[] } | null;
   /** How long till they get it (the shop's delivery answer, MAG-211). */
   delivery: string | null;
-  fittings: MoldId[];
-  mold: MoldId | undefined;
-  onMold: (mold: MoldId) => void;
   addOns: readonly AddOn[];
   picked: readonly string[];
   onToggleAddOn: (id: string) => void;
@@ -50,95 +46,29 @@ export type YourGrillProps = {
   onSend: () => void;
 };
 
-/** Screen 1, "Here are your grillz": the price, the fitting, where to text, then Send. */
+/** Screen 1: the studio photo they get, a name and phone in view without scrolling, then extras and the price. The fitting is asked on Sent. */
 export function YourGrill(props: YourGrillProps) {
   const id = useId();
   const { shop, error } = props;
   const nameErr = error?.field === 'name' ? error.message : '';
   const phoneErr = error?.field === 'phone' ? error.message : '';
   const knownName = props.verified && props.name.trim().length >= 2;
+  const words = grillWords(shop, props.photo, Boolean(props.verified));
   return (
     <>
       <div className="after-head">
         <h2 ref={props.headRef} tabIndex={-1}>
-          Here are your grillz
+          {words.title}
         </h2>
       </div>
       <div className="after-body">
-        <div className="sum">
-          <p className="note">
-            {props.price?.quoted?.length ? `${shop} quotes your ${props.price.quoted.length === 1 ? 'charm' : 'charms'} on top of the estimate. ` : ''}
-            {shop} confirms the {props.price ? 'exact ' : ''}price after your fitting.
-          </p>
-          {props.delivery && <p className="note">{props.delivery}</p>}
-          {props.price && (
-            <details className="why">
-              <summary>What’s in the price</summary>
-              <ul>
-                {props.price.lines.map((line, index) => (
-                  <li key={`${line.label}-${index}`}>
-                    <span>{line.label}</span>
-                    <span>{money(line.amount)}</span>
-                  </li>
-                ))}
-                {props.price.quoted?.map((name, index) => (
-                  <li key={`q-${name}-${index}`}>
-                    <span>{name}</span>
-                    <span>Quoted</span>
-                  </li>
-                ))}
-                <li className="total">
-                  <span>About</span>
-                  <span>{money(props.price.total)}</span>
-                </li>
-              </ul>
-            </details>
-          )}
-        </div>
-
-        {props.fittings.length > 0 && (
-          <section className="sect" aria-labelledby={`${id}-fit`}>
-            <h3 className="sec" id={`${id}-fit`}>
-              How will they get the shape of your teeth?
-            </h3>
-            <div className="rows" role="radiogroup" aria-labelledby={`${id}-fit`} onKeyDown={radioKeys}>
-              {props.fittings.map((mold) => (
-                <Row key={mold} kind="radio" checked={props.mold === mold} onSelect={() => props.onMold(mold)} title={FIT_WORDS[mold].title} hint={FIT_WORDS[mold].hint(shop)} thumb={FIT_ICON[mold]} />
-              ))}
-            </div>
-          </section>
-        )}
-
-        {props.addOns.length > 0 && (
-          <section className="sect" aria-labelledby={`${id}-extras`}>
-            <h3 className="sec" id={`${id}-extras`}>
-              Extras
-            </h3>
-            <div className="rows">
-              {props.addOns.map((addOn) => {
-                const on = props.picked.includes(addOn.id);
-                return (
-                  <div className="xrow" key={addOn.id}>
-                    <div>
-                      <b id={`${id}-x-${addOn.id}`}>{addOn.label}</b>
-                      <span>
-                        {money(addOn.price)}
-                        {addOn.per === 'tooth' ? ' a tooth' : ''}
-                        {addOn.detail ? ` · ${addOn.detail}` : ''}
-                      </span>
-                    </div>
-                    <button type="button" className="sw" role="switch" aria-checked={on} aria-labelledby={`${id}-x-${addOn.id}`} onClick={() => props.onToggleAddOn(addOn.id)} />
-                  </div>
-                );
-              })}
-            </div>
-          </section>
-        )}
+        <p className="intro">{words.intro}</p>
 
         <section className="sect" aria-labelledby={`${id}-text`}>
           <h3 className="sec" id={`${id}-text`}>
-            Where should {shop} text you?
+            {words.contact}
           </h3>
+          <div className={props.verified ? 'fgroup' : 'pair'}>
           {(!props.verified || !knownName) && (
             <div className="field">
               <label htmlFor={`${id}-name`}>First name</label>
@@ -171,7 +101,6 @@ export function YourGrill(props: YourGrillProps) {
               </button>
             </div>
           ) : (
-            <>
               <div className="field">
                 <label htmlFor={`${id}-phone`}>Phone</label>
                 <input
@@ -197,12 +126,38 @@ export function YourGrill(props: YourGrillProps) {
                   </button>
                 )}
               </div>
-              <p className="note" id={`${id}-phone-note`}>
-                {shop} texts you about this grill only. We’ll send a code first; msg &amp; data rates may apply.
-              </p>
-            </>
           )}
+          </div>
+          <p className="note" id={`${id}-phone-note`}>
+            {words.consent}
+          </p>
         </section>
+
+        {props.addOns.length > 0 && (
+          <section className="sect" aria-labelledby={`${id}-extras`}>
+            <h3 className="sec" id={`${id}-extras`}>
+              Extras
+            </h3>
+            <div className="rows">
+              {props.addOns.map((addOn) => {
+                const on = props.picked.includes(addOn.id);
+                return (
+                  <div className="xrow" key={addOn.id}>
+                    <div>
+                      <b id={`${id}-x-${addOn.id}`}>{addOn.label}</b>
+                      <span>
+                        {money(addOn.price)}
+                        {addOn.per === 'tooth' ? ' a tooth' : ''}
+                        {addOn.detail ? ` · ${addOn.detail}` : ''}
+                      </span>
+                    </div>
+                    <button type="button" className="sw" role="switch" aria-checked={on} aria-labelledby={`${id}-x-${addOn.id}`} onClick={() => props.onToggleAddOn(addOn.id)} />
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        )}
 
         {props.more ? (
           <section className="sect">
@@ -239,6 +194,37 @@ export function YourGrill(props: YourGrillProps) {
             {props.promos ? '+ Add a note or promo code' : '+ Add a note'}
           </button>
         )}
+
+        <div className="sum">
+          <p className="note">
+            {props.price?.quoted?.length ? `${shop} quotes your ${props.price.quoted.length === 1 ? 'charm' : 'charms'} on top of the estimate. ` : ''}
+            {shop} confirms the {props.price ? 'exact ' : ''}price after your fitting.
+          </p>
+          {props.delivery && <p className="note">{props.delivery}</p>}
+          {props.price && (
+            <details className="why">
+              <summary>What’s in the price</summary>
+              <ul>
+                {props.price.lines.map((line, index) => (
+                  <li key={`${line.label}-${index}`}>
+                    <span>{line.label}</span>
+                    <span>{money(line.amount)}</span>
+                  </li>
+                ))}
+                {props.price.quoted?.map((name, index) => (
+                  <li key={`q-${name}-${index}`}>
+                    <span>{name}</span>
+                    <span>Quoted</span>
+                  </li>
+                ))}
+                <li className="total">
+                  <span>About</span>
+                  <span>{money(props.price.total)}</span>
+                </li>
+              </ul>
+            </details>
+          )}
+        </div>
       </div>
       <div className="after-foot">
         <p className="err" role="alert">
@@ -249,7 +235,7 @@ export function YourGrill(props: YourGrillProps) {
             Keep editing
           </button>
           <button type="button" className="cta" onClick={props.onSend} aria-busy={props.busy !== null} disabled={props.busy !== null}>
-            {props.busy === 'texting' ? 'Texting a code…' : props.busy === 'sending' ? 'Sending…' : `Send to ${shop}`}
+            {props.busy === 'texting' ? 'Texting a code…' : props.busy === 'sending' ? 'Sending…' : words.send}
           </button>
         </div>
         <p className="free">Free. Nothing to pay yet.</p>
