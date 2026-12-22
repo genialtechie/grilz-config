@@ -45,12 +45,20 @@
       "destination": "/api/email?route=resend-webhook"
     },
     {
+      "source": "/og/configurator.png",
+      "destination": "/api/shop-page?__og=configurator"
+    },
+    {
+      "source": "/og/shop/:slug.png",
+      "destination": "/api/shop-page?__og=shop&__slug=:slug"
+    },
+    {
       "source": "/b/:slug",
-      "destination": "/api/shop-page?slug=:slug"
+      "destination": "/api/shop-page?slug=:slug&__og="
     },
     {
       "source": "/b/:slug/:path*",
-      "destination": "/api/shop-page?slug=:slug"
+      "destination": "/api/shop-page?slug=:slug&__og="
     },
     {
       "source": "/watch",
@@ -58,11 +66,11 @@
     },
     {
       "source": "/configurator",
-      "destination": "/api/shop-page?route=configurator"
+      "destination": "/api/shop-page?route=configurator&__og="
     },
     {
       "source": "/signup",
-      "destination": "/api/shop-page?route=signup"
+      "destination": "/api/shop-page?route=signup&__og="
     },
     {
       "source": "/claim/:path*",
@@ -70,11 +78,11 @@
     },
     {
       "source": "/privacy",
-      "destination": "/api/shop-page?route=privacy"
+      "destination": "/api/shop-page?route=privacy&__og="
     },
     {
       "source": "/terms",
-      "destination": "/api/shop-page?route=terms"
+      "destination": "/api/shop-page?route=terms&__og="
     },
     {
       "source": "/dashboard",
@@ -94,15 +102,15 @@
     },
     {
       "source": "/sitemap.xml",
-      "destination": "/api/shop-page?route=sitemap"
+      "destination": "/api/shop-page?route=sitemap&__og="
     },
     {
       "source": "/robots.txt",
-      "destination": "/api/shop-page?route=robots"
+      "destination": "/api/shop-page?route=robots&__og="
     },
     {
       "source": "/llms.txt",
-      "destination": "/api/shop-page?route=llms"
+      "destination": "/api/shop-page?route=llms&__og="
     }
   ],
   "headers": [

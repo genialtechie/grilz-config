@@ -36,6 +36,16 @@ describe('routing: a shop’s own domain', () => {
     expect(Object.fromEntries(to.rewrite.searchParams)).toEqual({ design: 'abc', utm_source: 'ig', domain: '1', host: 'build.genialtechie.site' });
   });
 
+  it('strips OG plumbing params from visitor queries so a page cannot become a card', async () => {
+    const to = await outcome('https://build.genialtechie.site/?__og=shop&__slug=vault-nine&domain=0&host=evil.example&utm_source=ig');
+    if (typeof to === 'string' || 'status' in to) throw new Error('not rewritten');
+    expect(Object.fromEntries(to.rewrite.searchParams)).toEqual({
+      utm_source: 'ig',
+      domain: '1',
+      host: 'build.genialtechie.site',
+    });
+  });
+
   it('serves the shop at any other page, not the VVS Lab app', async () => {
     const to = await outcome('https://goldmouth.com/design');
     if (typeof to === 'string' || 'status' in to) throw new Error('not rewritten');

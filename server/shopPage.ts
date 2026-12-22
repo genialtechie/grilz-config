@@ -1,5 +1,6 @@
 import { posterFor } from '../src/lib/poster.js';
 import { defaultSet, defaultTooth } from '../src/lib/tenant/catalog.js';
+import { configuratorOgImageUrl, OG_HEIGHT, OG_WIDTH, shopOgAlt, shopOgImageUrl, CONFIGURATOR_OG_ALT } from './og.js';
 import { shopSummary } from './seo.js';
 import { publicTenant, type PublishedTenant } from './tenants.js';
 
@@ -21,10 +22,14 @@ export function shopHead(html: string, tenant: PublishedTenant, origin: string, 
   const title = `Design your custom grillz · ${name}`;
   const description = `Build your grillz in 3D, see the price and get a studio photo of your exact set from ${name}.`;
   const logo = tenant.config.brand.logo;
-  const image = logo ? (logo.startsWith('http') ? logo : `${origin}${logo.startsWith('/') ? '' : '/'}${logo}`) : `${origin}/assets/vvs/og-vvslab.jpg`;
+  const logoUrl = logo ? (logo.startsWith('http') ? logo : `${origin}${logo.startsWith('/') ? '' : '/'}${logo}`) : null;
+  // The share image is the shop's dynamic card (server/og.ts): name, logo and
+  // grillz visual at 1200x630, versioned by the published config. The demo
+  // canonicalises to /configurator, so it shares that page's card.
+  const image = tenant.kind === 'demo' ? configuratorOgImageUrl(origin) : shopOgImageUrl(origin, tenant.slug, tenant.version);
+  const imageAlt = tenant.kind === 'demo' ? CONFIGURATOR_OG_ALT : shopOgAlt(name);
   const url = pageUrl ?? `${origin}/b/${tenant.slug}`;
-  // The default share image's size no longer applies to a shop's logo.
-  let out = html.replace(/\s*<meta\s+property="og:image:(?:width|height)"[^>]*>/g, '');
+  let out = html;
   // The home shell's structured data describes VVS Lab, not this shop.
   out = out.replace(/\s*<script id="vvs-jsonld"[^>]*>[\s\S]*?<\/script>/, '');
   out = shopSummary(out, name);
@@ -33,16 +38,19 @@ export function shopHead(html: string, tenant: PublishedTenant, origin: string, 
   out = setTag(out, /<meta\s+property="og:title"[^>]*>/, `<meta property="og:title" content="${escape(title)}" />`);
   out = setTag(out, /<meta\s+property="og:description"[^>]*>/, `<meta property="og:description" content="${escape(description)}" />`);
   out = setTag(out, /<meta\s+property="og:image"[^>]*>/, `<meta property="og:image" content="${escape(image)}" />`);
+  out = setTag(out, /<meta\s+property="og:image:type"[^>]*>/, '<meta property="og:image:type" content="image/png" />');
+  out = setTag(out, /<meta\s+property="og:image:width"[^>]*>/, `<meta property="og:image:width" content="${OG_WIDTH}" />`);
+  out = setTag(out, /<meta\s+property="og:image:height"[^>]*>/, `<meta property="og:image:height" content="${OG_HEIGHT}" />`);
+  out = setTag(out, /<meta\s+property="og:image:alt"[^>]*>/, `<meta property="og:image:alt" content="${escape(imageAlt)}" />`);
   out = setTag(out, /<meta\s+property="og:url"[^>]*>/, `<meta property="og:url" content="${escape(url)}" />`);
   out = setTag(out, /<meta\s+property="og:site_name"[^>]*>/, `<meta property="og:site_name" content="${escape(name)}" />`);
   out = setTag(out, /<meta\s+name="twitter:title"[^>]*>/, `<meta name="twitter:title" content="${escape(title)}" />`);
   out = setTag(out, /<meta\s+name="twitter:image"[^>]*>/, `<meta name="twitter:image" content="${escape(image)}" />`);
+  out = setTag(out, /<meta\s+name="twitter:image:alt"[^>]*>/, `<meta name="twitter:image:alt" content="${escape(imageAlt)}" />`);
   out = setTag(out, /<meta\s+name="twitter:description"[^>]*>/, `<meta name="twitter:description" content="${escape(description)}" />`);
-  // VVS Lab's own image description doesn't describe a shop's logo.
-  out = out.replace(/\s*<meta\s+property="og:image:alt"[^>]*>/g, '');
   out = setTag(out, /<link\s+rel="canonical"[^>]*>/, `<link rel="canonical" href="${escape(url)}" />`);
   // The logo is the largest thing in the header; fetch it alongside the JS instead of after it.
-  if (logo) out = out.replace('</head>', `    <link rel="preload" as="image" href="${escape(image)}" fetchpriority="high" />\n  </head>`);
+  if (logoUrl) out = out.replace('</head>', `    <link rel="preload" as="image" href="${escape(logoUrl)}" fetchpriority="high" />\n  </head>`);
   // The still of the set the builder opens on (src/lib/poster.ts): on screen before the 3D model is.
   // The app's loading frame reads this tag to show it straight away (BuilderShell).
   const poster = posterFor(defaultTooth(tenant.config.catalog), defaultSet(tenant.config.catalog, tenant.config.pricing));

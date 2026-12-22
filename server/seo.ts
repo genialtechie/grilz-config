@@ -14,6 +14,8 @@
 // ranges are published here; the only price named is the shop plan, which
 // matches the landing page copy ($149/mo after 14 days free, no card).
 
+import { configuratorOgImageUrl, CONFIGURATOR_OG_ALT, OG_HEIGHT, OG_WIDTH, STATIC_OG_ALT, STATIC_OG_PATH } from './og.js';
+
 export const SITE_ORIGIN = 'https://vvslab.io';
 
 const escape = (value: string) =>
@@ -185,6 +187,20 @@ export function seoHead(html: string, route: SeoRoute): string {
   out = setTag(out, /<meta\s+property="og:title"[^>]*>/, `<meta property="og:title" content="${escape(seo.title)}" />`);
   out = setTag(out, /<meta\s+property="og:description"[^>]*>/, `<meta property="og:description" content="${escape(seo.description)}" />`);
   out = setTag(out, /<meta\s+property="og:url"[^>]*>/, `<meta property="og:url" content="${escape(url)}" />`);
+  // The configurator gets its own dynamic card (server/og.ts); the other
+  // public routes keep the static one. Either way the full og:image set is
+  // written here so it never depends on what the shell happened to carry.
+  const image =
+    route === 'configurator'
+      ? { url: configuratorOgImageUrl(SITE_ORIGIN), type: 'image/png', alt: CONFIGURATOR_OG_ALT }
+      : { url: `${SITE_ORIGIN}${STATIC_OG_PATH}`, type: 'image/jpeg', alt: STATIC_OG_ALT };
+  out = setTag(out, /<meta\s+property="og:image"[^>]*>/, `<meta property="og:image" content="${escape(image.url)}" />`);
+  out = setTag(out, /<meta\s+property="og:image:type"[^>]*>/, `<meta property="og:image:type" content="${image.type}" />`);
+  out = setTag(out, /<meta\s+property="og:image:width"[^>]*>/, `<meta property="og:image:width" content="${OG_WIDTH}" />`);
+  out = setTag(out, /<meta\s+property="og:image:height"[^>]*>/, `<meta property="og:image:height" content="${OG_HEIGHT}" />`);
+  out = setTag(out, /<meta\s+property="og:image:alt"[^>]*>/, `<meta property="og:image:alt" content="${escape(image.alt)}" />`);
+  out = setTag(out, /<meta\s+name="twitter:image"[^>]*>/, `<meta name="twitter:image" content="${escape(image.url)}" />`);
+  out = setTag(out, /<meta\s+name="twitter:image:alt"[^>]*>/, `<meta name="twitter:image:alt" content="${escape(image.alt)}" />`);
   out = setTag(out, /<meta\s+name="twitter:title"[^>]*>/, `<meta name="twitter:title" content="${escape(seo.title)}" />`);
   out = setTag(out, /<meta\s+name="twitter:description"[^>]*>/, `<meta name="twitter:description" content="${escape(seo.description)}" />`);
   out = setTag(out, /<link\s+rel="canonical"[^>]*>/, `<link rel="canonical" href="${escape(url)}" />`);

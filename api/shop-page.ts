@@ -19,7 +19,9 @@ import { trialExpired } from '../src/lib/trial.js';
 // is why these share): /b/<slug> shop pages, "/" on a shop's custom domain
 // (middleware sends it here with ?domain=1), VVS Lab's own public routes
 // (?route=configurator|signup|privacy|terms, rewritten in vercel.json), and
-// /sitemap.xml, /robots.txt, /llms.txt (?route=sitemap|robots|llms).
+// /sitemap.xml, /robots.txt, /llms.txt (?route=sitemap|robots|llms), and the
+// dynamic OG cards /og/shop/<slug>.png + /og/configurator.png
+// (?__og=shop|configurator, server/ogImage.ts).
 // It serves the app's index.html with the right head and crawlable summary;
 // the client then renders the page. An unknown shop answers a real 404.
 
@@ -69,7 +71,26 @@ export async function GET(request: Request): Promise<Response> {
   const origin = `${url.protocol}//${host}`;
   // ?route= is our rewrite plumbing, never a visitor parameter: a shop URL
   // carrying it (?route=configurator shared by accident) stays a shop page.
-  const route = url.searchParams.has('slug') || url.searchParams.has('domain') ? null : url.searchParams.get('route');
+  const route =
+    url.searchParams.has('slug') || url.searchParams.has('domain') ? null : url.searchParams.get('route');
+  // The OG cards use their own plumbing names (?__og=, ?__slug=) so visitor
+  // parameters cannot collide with them, and every page rewrite pins
+  // __og= (empty): a visitor adding ?__og=shop to a shop or configurator
+  // URL produces a duplicate __og, which is not honoured — the page serves
+  // as itself instead of being hijacked into a card. The custom-domain
+  // middleware strips __og/__slug from visitor queries, and a domain=1
+  // page request is never a card. Only the /og/*.png rewrites (or a direct
+  // plumbing-shaped call for the same public card) reach the renderer.
+  const ogValues = url.searchParams.getAll('__og');
+  const ogSlugValues = url.searchParams.getAll('__slug');
+  const ogRoute =
+    ogValues.length === 1 && !url.searchParams.has('domain')
+      ? ogValues[0] === 'shop' && ogSlugValues.length === 1
+        ? ('og-shop' as const)
+        : ogValues[0] === 'configurator' && ogSlugValues.length === 0
+          ? ('og-configurator' as const)
+          : null
+      : null;
 
   if (route === 'robots') {
     // A shop's own domain points at its own sitemap, not vvslab.io's.
@@ -97,6 +118,31 @@ export async function GET(request: Request): Promise<Response> {
     const sitemap = await sitemapEntries();
     // A degraded sitemap (database trouble) must not be cached at full TTL.
     return text(sitemap.xml, 'application/xml; charset=utf-8', sitemap.degraded ? 'public, s-maxage=60' : 'public, s-maxage=3600, stale-while-revalidate=86400');
+  }
+
+  if (ogRoute) {
+    // Imported here so sharp loads only for card renders, not page loads.
+    const { handleOgImage } = await import('../server/ogImage.js');
+    const slug = ogRoute === 'og-shop' ? ogSlugValues[0].toLowerCase() || null : null;
+    const response = await handleOgImage(ogRoute, slug, {
+      origin,
+      // Preview deployments sit behind sign-in; same-origin asset fetches
+      // (poster, static fallback) carry the visitor's session, as below.
+      // ogImage attaches it per hop, same-origin only.
+      cookie: process.env.VERCEL_ENV === 'preview' ? (request.headers.get('cookie') ?? undefined) : undefined,
+      // ?v= is validated against the canonical card version in ogImage.
+      versionParams: url.searchParams.getAll('v'),
+      getTenant: (shopSlug) => getPublishedTenant(shopSlug, process.env),
+    });
+    // Publishing purges the shop's cached card along with its page.
+    if (ogRoute === 'og-shop' && slug) {
+      try {
+        await addCacheTag(tenantCacheTag(slug));
+      } catch {
+        // Outside Vercel (tests, local): no edge cache to tag.
+      }
+    }
+    return response;
   }
 
   // A preview deployment sits behind Vercel's sign-in, so this function's own request for

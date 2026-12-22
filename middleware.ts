@@ -36,7 +36,10 @@ export function customDomainRoute(url: URL, host: string): Response {
   // domain even if the edge cache key ever left the host out.
   const destination = new URL('/api/shop-page', url);
   url.searchParams.forEach((value, key) => {
-    if (key !== 'domain' && key !== 'host') destination.searchParams.append(key, value);
+    // __og/__slug are the OG card rewrites' plumbing (api/shop-page.ts);
+    // a visitor copy on a page URL must not turn the page into a card.
+    if (key !== 'domain' && key !== 'host' && key !== '__og' && key !== '__slug')
+      destination.searchParams.append(key, value);
   });
   destination.searchParams.set('domain', '1');
   destination.searchParams.set('host', host);
