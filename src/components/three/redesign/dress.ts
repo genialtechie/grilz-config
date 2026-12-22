@@ -1,9 +1,10 @@
 import * as THREE from 'three';
-import { DEFAULT_TOOTH, type CharmId, type GemId, type GemLayoutId, type KaratId, type MetalId, type OpalId, type PvdColorId, type SettingId, type StyleId } from '../../../lib/renderSpec';
+import { DEFAULT_TOOTH, type CharmId, type GemId, type GemLayoutId, type KaratId, type MetalId, type OpalId, type PvdColorId, type SettingId, type ShapeId, type ShapeLook, type StyleId } from '../../../lib/renderSpec';
 import type { ToothCustomization } from '../../../lib/types';
 import { buildCharm } from './charms';
 import type { Finish, Look } from './look';
 import { noRaycast, type ToothSlot } from './piece';
+import { buildShape, shapeCapMask } from './shapes';
 import { beadGeo, capGeo, centreGemGeo, fangOf, gemGeo, maskTex, RIM, rimGeo, SIDE, sharedPatch, stoneLayout, TUBE, WIN, type ToothDef } from './sculpt';
 
 // Dressing a tooth (a port of dress() in docs/redesign/prototype/src/40-scene.js):
@@ -29,6 +30,8 @@ export type ToothLook = {
   setting: SettingId;
   /** A coloured stone on an iced tooth: one in the centre, or every stone. */
   gem: { id: GemId; layout: GemLayoutId } | null;
+  /** A heart, star or cross, and how it is made. */
+  shape: { id: ShapeId; look: ShapeLook } | null;
   fang: boolean;
   cut: 'deep' | 'permanent';
   /** A one-of-one charm on the face. */
@@ -59,6 +62,7 @@ export function toothLook(customization: ToothCustomization | undefined): ToothL
     pvd: customization.pvd ?? null,
     setting: customization.setting ?? 'honeycomb',
     gem: type === 'iced' ? customization.gem ?? null : null,
+    shape: type === 'iced' ? null : customization.shape ?? null,
     fang: Boolean(customization.fang),
     cut: customization.cut === 'permanent' ? 'permanent' : 'deep',
     charm: customization.charm ?? null,
@@ -106,7 +110,7 @@ export function dressTooth(slot: ToothSlot, look: Look, t: ToothLook | null): bo
     return true;
   }
   const { def, rise } = capShape(slot, t);
-  const key = [def.join('_'), rise, t.metal, t.karat, t.type, t.style, t.opal, t.pvd ?? '', t.setting, t.gem ? `${t.gem.id}-${t.gem.layout}` : '', t.charm ?? ''].join('|');
+  const key = [def.join('_'), rise, t.metal, t.karat, t.type, t.style, t.opal, t.pvd ?? '', t.setting, t.gem ? `${t.gem.id}-${t.gem.layout}` : '', t.shape ? `${t.shape.id}-${t.shape.look}` : '', t.charm ?? ''].join('|');
   if (slot.key === key) return false;
   slot.key = key;
   clearDeco(slot);
@@ -119,7 +123,8 @@ export function dressTooth(slot: ToothSlot, look: Look, t: ToothLook | null): bo
   const gold = look.matFor(t.metal, t.karat, 'solid');
   const plain = t.type === 'plain';
   const iced = t.type === 'iced';
-  const open = t.style === 'open' && t.type !== 'photo';
+  // A standalone shape has no cap behind it, so no frame either.
+  const open = t.style === 'open' && t.type !== 'photo' && t.shape?.look !== 'piece';
   // Iced opal: a solid cap, one ring of stones round the frame as on an iced open face, the opal in the window.
   const icedOpal = iced && t.style === 'opal';
   const deco = new THREE.Group();
@@ -131,7 +136,7 @@ export function dressTooth(slot: ToothSlot, look: Look, t: ToothLook | null): bo
     return x;
   };
   const finish: Finish = plain && (t.style === 'cut' || t.style === 'dust' || t.style === 'engr') ? t.style : 'solid';
-  cap.material = look.matFor(t.metal, t.karat, finish, open ? maskTex(def, rise) : null, t.pvd);
+  cap.material = look.matFor(t.metal, t.karat, finish, (t.shape && shapeCapMask(def, rise, slot.upper, t.shape.id, t.shape.look)) ?? (open ? maskTex(def, rise) : null), t.pvd);
   // Kept, to put back after the tooth has shown as picked.
   cap.userData.dressed = cap.material;
   if (open) mesh(rimGeo(def, rise, WIN, 0.15), gold);
@@ -157,6 +162,13 @@ export function dressTooth(slot: ToothSlot, look: Look, t: ToothLook | null): bo
   }
   // The picture itself is laid across the whole run of photo teeth (overlays.ts); the rim is the tooth's own.
   if (t.type === 'photo') mesh(rimGeo(def, rise, PHOTO_INSET, 0.13), gold);
+  if (t.shape) {
+    const metal = look.matFor(t.metal, t.karat, 'solid', null, t.pvd);
+    buildShape(def, rise, slot.upper, t.shape.id, t.shape.look, metal).forEach((part) => {
+      part.raycast = noRaycast;
+      deco.add(part);
+    });
+  }
   if (t.charm) deco.add(buildCharm(def, slot.upper, t.charm, look, gold));
   cap.add(deco);
   slot.deco = deco;

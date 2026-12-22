@@ -539,6 +539,16 @@ export function facePoint(def: ToothDef, x: number, y: number, P: THREE.Vector3,
 const inFrom = (R: ArrayLike<number>, f: Face, x: number, y: number) => samp(R, f, x, y) * CELL;
 const onFace = (R: ArrayLike<number>, f: Face, x: number, y: number, inset: number) => inFrom(R, f, x, y) >= inset;
 
+/** A tooth's face with its maps fetched once: how far in from the cap's edge a point is (mm; 0 off the face), and facePoint. */
+export function toFace(def: ToothDef, rise: number) {
+  const f = face(def);
+  const R = reach(def, rise);
+  return {
+    inset: (x: number, y: number) => inFrom(R, f, x, y),
+    point: (x: number, y: number, P: THREE.Vector3, N: THREE.Vector3) => facePoint(def, x, y, P, N, f),
+  };
+}
+
 /** The face's outline, `inset` in from its edge, as points round its centre. */
 export function outline(def: ToothDef, rise: number, inset: number, n: number): [number, number][] {
   return memo(`ol${dkey(def, rise)}${inset}|${n}`, () => {
