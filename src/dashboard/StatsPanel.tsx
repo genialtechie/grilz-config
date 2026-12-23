@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { shopStats, viewStats, type MyShop, type ShopStats } from '../admin/data';
+import { shopStats, viewStats, type MyShop, type ShopStats, type ViewStats } from '../admin/data';
 
-// The week at a glance: design requests and how they're moving, popular
-// options, and (when analytics is connected) how many people opened the builder.
+// The week at a glance: who viewed the shop, stopped halfway and finished a set
+// (when analytics is connected), then design requests and how they're moving.
 
 const RANGES = [
   [7, 'Last 7 days'],
@@ -27,11 +27,12 @@ function Tile({ label, value, sub }: { label: string; value: string | number; su
 export function StatsPanel({ shop }: { shop: MyShop }) {
   const [days, setDays] = useState<number>(7);
   const [stats, setStats] = useState<{ now: ShopStats; before: ShopStats } | null>(null);
-  const [views, setViews] = useState<Awaited<ReturnType<typeof viewStats>> | null>(null);
+  const [views, setViews] = useState<ViewStats | null>(null);
   const [error, setError] = useState('');
 
   useEffect(() => {
     setStats(null);
+    setViews(null);
     const now = new Date();
     const since = new Date(now.getTime() - days * 864e5);
     const prior = new Date(now.getTime() - 2 * days * 864e5);
@@ -56,20 +57,26 @@ export function StatsPanel({ shop }: { shop: MyShop }) {
         </select>
       </div>
       {error && <p className="admin-error" role="alert">{error}</p>}
-      {!stats ? (
+      {!stats || !views ? (
         <p className="admin-muted">Loading…</p>
-      ) : !stats.now.leads && !views?.views ? (
+      ) : !stats.now.leads && !views.views ? (
         <section className="admin-card admin-section dash-stats-empty">
           <h2 className="dash-serif">Nothing to count <em>yet</em></h2>
-          <p>No one has opened your builder or sent a design in the {RANGES.find(([value]) => value === days)?.[1].toLowerCase()}. Once they do, you’ll see requests, their value, how many you’ve contacted and what customers pick.</p>
+          <p>{views.available ? 'No one has viewed your shop or sent a design' : 'No one has sent a design'} in the {RANGES.find(([value]) => value === days)?.[1].toLowerCase()}. Once they do, you’ll see requests, their value, how many you’ve contacted and what customers pick.</p>
           <Link className="admin-button" to={`/dashboard/${shop.slug}/website`}>Share your link</Link>
         </section>
       ) : (
         <>
           <div className="dash-tiles">
-            {views?.available && <Tile label="Opened your builder" value={views.views ?? 0} sub={`${views.started ?? 0} started a design`} />}
+            {views.available && (
+              <>
+                <Tile label="Viewed your shop" value={views.views ?? 0} sub="people who opened your link" />
+                <Tile label="Half finished" value={views.halfway ?? 0} sub="started a set and stopped" />
+                <Tile label="Finished a set" value={views.finished ?? 0} sub={`${pct(views.finished ?? 0, views.views ?? 0)} of the people who viewed`} />
+              </>
+            )}
             <Tile label="Design requests" value={stats.now.leads} sub={delta(stats.now.leads, stats.before.leads)} />
-            {views?.available && <Tile label="Builder → request" value={pct(stats.now.leads, views.views ?? 0)} sub="of people who opened it sent a design" />}
+            {views.available && <Tile label="Views → request" value={pct(stats.now.leads, views.views ?? 0)} sub="of people who viewed sent a design" />}
             <Tile label="Requested value" value={usd(stats.now.value)} sub="total of the estimates sent" />
             <Tile label="Contacted" value={pct(stats.now.contacted, stats.now.leads)} sub={`${stats.now.contacted} of ${stats.now.leads} requests`} />
             <Tile label="Deposits" value={stats.now.deposits} sub={`${stats.now.won} won · ${usd(stats.now.wonValue)}`} />

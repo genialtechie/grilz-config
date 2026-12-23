@@ -149,6 +149,27 @@ async function invite(db: Db, user: { id: string; email?: string }, payload: Rec
   return done;
 }
 
+// The new builder (creator_*) and the five-step one (sample_*) name the same moments differently; a shop can have used both.
+const FINISHED_EVENTS = "'creator_done', 'sample_configuration_completed'";
+const STARTED_EVENTS = `'creator_build_started', 'sample_design_started', ${FINISHED_EVENTS}`;
+const SHOP_EVENTS = `'creator_opened', 'sample_configurator_opened', ${STARTED_EVENTS}`;
+
+/**
+ * People, not page loads: who viewed the shop, started a set and finished one. Each step includes the ones after it,
+ * so started - finished is the people who stopped halfway. Browsers that have opened a dashboard or the admin are
+ * left out: that's the shop (or us) looking at its own page.
+ */
+export const SHOP_VIEWS_QUERY = `select uniq(person_id) as views,
+              uniqIf(person_id, event in (${STARTED_EVENTS})) as started,
+              uniqIf(person_id, event in (${FINISHED_EVENTS})) as finished
+            from events
+            where properties.tenant = {slug} and event in (${SHOP_EVENTS}) and timestamp > now() - interval {days} day
+              and person_id not in (
+                select person_id from events
+                where event = '$pageview' and (properties.$pathname like '/dashboard/%' or properties.$pathname like '/admin%')
+                  and timestamp > now() - interval 180 day
+              )`;
+
 async function stats(db: Db, userId: string, payload: Record<string, unknown>, env: DashboardEnv): Promise<ApiResult> {
   const tenantId = String(payload.tenantId ?? '');
   const days = Math.min(90, Math.max(1, Number(payload.days) || 7));
@@ -159,22 +180,19 @@ async function stats(db: Db, userId: string, payload: Record<string, unknown>, e
   const host = (env.POSTHOG_HOST || 'https://us.posthog.com').replace(/\/$/, '');
   // Slugs are validated on creation (lowercase letters, digits, hyphens), so the
   // literal can't break out of the query; it's still passed as a placeholder.
-  const query = {
-    kind: 'HogQLQuery',
-    query: `select countIf(event = 'sample_configurator_opened') as views, countIf(event = 'sample_design_started') as started, countIf(event = 'sample_deposit_clicked') as deposit_clicks
-            from events where properties.tenant = {slug} and timestamp > now() - interval {days} day`,
-    values: { slug: tenant.slug, days },
-  };
+  const query = { kind: 'HogQLQuery', query: SHOP_VIEWS_QUERY, values: { slug: tenant.slug, days } };
   try {
     const response = await fetch(`${host}/api/projects/${encodeURIComponent(env.POSTHOG_PROJECT_ID)}/query/`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${env.POSTHOG_PERSONAL_API_KEY}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ query }),
+      // The Stats tab waits for this, so a slow PostHog falls back to lead numbers only.
+      signal: AbortSignal.timeout(8000),
     });
     if (!response.ok) return reply(200, { available: false });
     const body = (await response.json()) as { results?: number[][] };
-    const [views = 0, started = 0, depositClicks = 0] = body.results?.[0] ?? [];
-    return reply(200, { available: true, views, started, depositClicks, days });
+    const [views = 0, started = 0, finished = 0] = body.results?.[0] ?? [];
+    return reply(200, { available: true, views, halfway: Math.max(0, started - finished), finished, days });
   } catch {
     return reply(200, { available: false });
   }
