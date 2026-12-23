@@ -242,7 +242,9 @@ export async function pendingInvites(tenantId: string) {
 export async function revokeInvite(id: string) {
   must(await supabase().from('member_invites').update({ revoked_at: new Date().toISOString() }).eq('id', id).select('id'));
 }
-export const viewStats = (tenantId: string, days: number) => api<{ available: boolean; views?: number; started?: number; depositClicks?: number }>('stats', { tenantId, days });
+/** People who opened the shop's builder, stopped halfway, and finished a set (from PostHog; absent when it can't be reached). */
+export type ViewStats = { available: boolean; views?: number; halfway?: number; finished?: number };
+export const viewStats = (tenantId: string, days: number) => api<ViewStats>('stats', { tenantId, days });
 
 export type TeamMember = { user_id: string; email: string; role: MemberRole; created_at: string; last_sign_in_at: string | null };
 
