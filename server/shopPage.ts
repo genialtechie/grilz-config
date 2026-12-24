@@ -70,7 +70,7 @@ export function shopHead(html: string, tenant: PublishedTenant, origin: string, 
   if (logoUrl) out = out.replace('</head>', `    <link rel="preload" as="image" href="${escape(logoUrl)}" fetchpriority="high" />\n  </head>`);
   // The still the builder opens on (src/lib/poster.ts): on screen before the 3D model is. The new builder
   // opens on the empty holder; the old one on a still of the shop's default set, which the app's loading
-  // frame reads from this tag to show straight away (BuilderShell).
+  // frame reads from this tag to show straight away.
   const builder = builderVersionOf(tenant.config);
   // Which builder the page will open (the loading frame reads it before any code runs: CreatorShell).
   out = out.replace('</head>', `    <meta name="vvs-builder" content="${builder}" />\n  </head>`);
