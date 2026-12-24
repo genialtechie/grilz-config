@@ -1,4 +1,4 @@
-import type { TenantConfig } from './schema';
+import type { TenantConfig } from './schema.js';
 
 /** Which builder a shop's customers get (MAG-212, per-shop opt-in). */
 export const BUILDER_VERSIONS = ['v1', 'v2'] as const;
