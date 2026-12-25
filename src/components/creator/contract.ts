@@ -15,7 +15,7 @@ export type CreatorDesign = {
   deposit: number | null;
   /** A still of the 3D (data URL) for the lead and the studio photo. */
   preview: string;
-  /** Tooth masks for mixed designs (one per tooth group that differs), for the studio photo. */
+  /** Tooth masks for mixed designs (one per tooth group that differs), for a studio photo made without `photo`. */
   masks?: { kind: string; indices: number[]; mask: string }[];
   /** The photo stage's still (the exact piece, posed and lit), for the studio photo. */
   photo?: PhotoStill | null;

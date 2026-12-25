@@ -24,6 +24,7 @@ import { BuildPanel, type BuildAct } from './BuildPanel';
 import { JawIcon, SparkIcon, TapIcon, ToothIcon, TurnIcon, UndoIcon } from './icons';
 import { QuickQuestion, type Bubble } from './QuickQuestion';
 import { StartPanel } from './StartPanel';
+import { inRestPose } from './restPose';
 import { useGrab } from './useGrab';
 import { loadable } from '../../lib/loadable';
 import { HOLDER_POSTER } from '../../lib/poster';
@@ -425,7 +426,7 @@ export default function CreatorApp() {
     const spec = toSpec(design);
     if (!spec) return;
     let preview = '';
-    let masks: { kind: string; indices: number[]; mask: string }[] = [];
+    let masks: CreatorDesign['masks'];
     let photo: PhotoStill | null = null;
     try {
       // The capture code comes with three.js, so it loads with the 3D, not with the panel.
@@ -433,19 +434,23 @@ export default function CreatorApp() {
       const { capturePhotoStill } = await import('../../lib/photoStage');
       if (three.current) {
         const state = three.current;
-        preview = capturePreview(state, spec.teeth.map((t) => t.index), groupSpecTeeth(spec.teeth).length > 1);
-        // Mixed designs: one mask per tooth group that differs (the old builder's capture, MAG-76).
-        masks = planMasks(spec).map((plan) => ({
-          kind: plan.kind,
-          indices: plan.indices,
-          mask: captureToothMask(state, plan.indices, plan.kind === 'fangs' ? 90 : 0),
-        }));
-        // The photo stage's still: the exact piece, posed and lit for the AI photo.
-        try {
-          photo = capturePhotoStill(state, spec.teeth.map((t) => t.index));
-        } catch {
-          photo = null;
-        }
+        inRestPose(state.scene, () => {
+          preview = capturePreview(state, spec.teeth.map((t) => t.index), groupSpecTeeth(spec.teeth).length > 1);
+          // The photo stage's still: the exact piece, posed and lit for the AI photo.
+          try {
+            photo = capturePhotoStill(state, spec.teeth.map((t) => t.index));
+          } catch {
+            photo = null;
+          }
+          // Only the photo made without a still uses masks: one per tooth group that differs (MAG-76). Each is slow to draw.
+          if (!photo)
+            masks = planMasks(spec).map((plan) => ({
+              kind: plan.kind,
+              indices: plan.indices,
+              mask: captureToothMask(state, plan.indices, plan.kind === 'fangs' ? 90 : 0),
+            }));
+        });
+        state.invalidate();
       }
     } catch {
       // no 3D (WebGL off): the design still goes on without a still
