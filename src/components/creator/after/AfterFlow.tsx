@@ -6,7 +6,7 @@ import { addToLead, checkPromo, submitLead, type LeadReceipt } from '../../../li
 import { confirmPhoneCode, forgetPhone, freshPhoneToken, rememberedPhone, startPhoneCode } from '../../../lib/phoneAuth';
 import { depositFor, priceBreakdown } from '../../../lib/pricing';
 import { promoTerms, type Promo } from '../../../lib/promo';
-import { VISION_MAX, type MoldId, type RenderSpec } from '../../../lib/renderSpec';
+import type { MoldId, RenderSpec } from '../../../lib/renderSpec';
 import { useAiRender } from '../../../lib/hooks/useAiRender';
 import { policyAnswer } from '../../../lib/tenant/policies';
 import { useTenant } from '../../../lib/tenant/useTenant';
@@ -28,6 +28,7 @@ import {
   canSendAnyway,
   shopNameFor,
   studioPhotoArgs,
+  wordsForShop,
   type ContactError,
   type DepositState,
   type Screen,
@@ -112,10 +113,14 @@ export function AfterFlow({ design, onTotal, onKeepEditing, onStartOver }: After
   const codeRef = useRef<HTMLInputElement>(null);
   const root = useRef<HTMLDivElement>(null);
 
-  // The design as it goes to the shop: the fitting and add-ons picked here, their own words as "their idea".
+  // The design as it goes to the shop: the fitting and add-ons picked here, their own words as "their idea"
+  // (or in the note, at a shop that doesn't take ideas).
+  const takesIdeas = tenant.config.catalog.vision;
+  const typedIdea = design.spec.vision;
+  const ideaWords = design.idea?.words ?? '';
   const spec: RenderSpec = useMemo(
-    () => ({ ...design.spec, mold, addOns, vision: design.spec.vision || (design.idea?.words ?? '').slice(0, VISION_MAX) }),
-    [design.spec, design.idea?.words, mold, addOns],
+    () => ({ ...design.spec, mold, addOns, vision: wordsForShop(typedIdea, ideaWords, '', takesIdeas).vision }),
+    [design.spec, typedIdea, ideaWords, takesIdeas, mold, addOns],
   );
   const breakdown = useMemo(
     () => (spec.teeth.length ? priceBreakdown(tenant.config.pricing, spec.teeth, spec, catalogAddOns, promo) : null),
@@ -190,7 +195,7 @@ export function AfterFlow({ design, onTotal, onKeepEditing, onStartOver }: After
       configVersion: tenant.version,
       name: name.trim(),
       contact: to,
-      note: note.trim() || undefined,
+      note: wordsForShop(typedIdea, ideaWords, note, takesIdeas).note || undefined,
       spec,
       preview: design.preview,
       photo,
