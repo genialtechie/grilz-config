@@ -264,6 +264,7 @@ function Configurator() {
   const [depositError, setDepositError] = useState('');
   const [showPhoto, setShowPhoto] = useState(false);
   // "Roll it" (MAG-213): null until the customer types, then their budget in
+  const [depositBusy, setDepositBusy] = useState(false);
   // whole dollars; the roll message holds the nothing-fits note when no set fits.
   const [budgetInput, setBudgetInput] = useState<string | null>(null);
   const [rollMessage, setRollMessage] = useState<string | null>(null);
@@ -798,12 +799,17 @@ function Configurator() {
         })
         .catch((error: Error) => {
           tab?.close();
+      setDepositBusy(true);
           setDepositError(error.message);
-        });
+        })
+        .finally(() => setDepositBusy(false));
+      // The button stays until Stripe's page opens, so a failure shows and can be tried again.
+      return;
     }
     setDepositReached(true);
   };
 
+          setDepositReached(true);
   const handleInspiration = async (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     event.target.value = '';
@@ -1620,7 +1626,7 @@ function Configurator() {
                   {lead && !depositReached && (
                     <>
                       {deposit !== null && (tenant.demo || tenant.config.deposit.mode === 'link' || (tenant.config.deposit.mode === 'stripe' && receipt)) && (
-                        <button className="primary-button" type="button" onClick={reserveDeposit}>
+                        <button className="primary-button" type="button" onClick={reserveDeposit} disabled={depositBusy}>
                           <CreditCard size={17} />
                           {priceHidden ? 'Hold your spot' : 'Reserve with deposit'}
                           <span>{formatPrice(deposit)}</span>
