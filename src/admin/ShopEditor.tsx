@@ -33,8 +33,8 @@ import { logoFile } from '../dashboard/shrinkImage';
 // controls (status, AI allowance, footer, test-shop notes) are hidden.
 
 type Mode = 'admin' | 'shop';
-/** `unsaved` holds the save for edits typed in the last moment, for the cards above the editor (see ShopTab). */
-type EditorProps = { mode?: Mode; slug?: string; role?: 'admin' | 'owner' | 'staff'; unsaved?: MutableRefObject<(() => Promise<unknown>) | null> };
+/** `unsaved` holds the save for edits typed in the last moment, for the cards above the editor (see ShopTab). It answers with the reason when they can't be saved. */
+type EditorProps = { mode?: Mode; slug?: string; role?: 'admin' | 'owner' | 'staff'; unsaved?: MutableRefObject<(() => Promise<string | void>) | null> };
 
 type Option = { id: string; label: string };
 type Loaded = { tenant: TenantRow; configs: ConfigRow[] };
@@ -330,7 +330,7 @@ export function ShopEditor({ mode = 'admin', slug: slugProp, role = 'admin', uns
   const [extendDate, setExtendDate] = useState('');
   const [lastExtension, setLastExtension] = useState<TrialExtension | null>(null);
   const [lastFlip, setLastFlip] = useState<BuilderFlip | null>(null);
-  const ownUnsaved = useRef<(() => Promise<unknown>) | null>(null);
+  const ownUnsaved = useRef<(() => Promise<string | void>) | null>(null);
   const pending = unsaved ?? ownUnsaved;
 
   const reload = useCallback(async () => {
@@ -376,8 +376,15 @@ export function ShopEditor({ mode = 'admin', slug: slugProp, role = 'admin', uns
   // Shop mode: save the draft a moment after they stop typing, then refresh the
   // preview. The form keeps what they typed meanwhile.
   useEffect(() => {
-    if (!shop || !dirty || !loaded || !config || !parsed?.ok) return;
-    let work: Promise<unknown> | null = null;
+    if (!shop || !dirty || !loaded || !config || !parsed) return;
+    if (!parsed.ok) {
+      // Nothing to save until it's fixed, and a card's save must not throw these edits away.
+      pending.current = async () => parsed.issues[0]?.message ?? 'The config has errors.';
+      return () => {
+        pending.current = null;
+      };
+    }
+    let work: Promise<string | void> | null = null;
     const save = () => {
       window.clearTimeout(timer);
       if (work) return work;
@@ -398,7 +405,9 @@ export function ShopEditor({ mode = 'admin', slug: slugProp, role = 'admin', uns
         setPreviewKey((key) => key + 1);
       })().catch((reason: Error) => {
         work = null;
-        setNotice({ kind: 'error', text: `Couldn't save: ${reason.message}` });
+        const text = `Couldn't save: ${reason.message}`;
+        setNotice({ kind: 'error', text });
+        return text;
       });
       saves.set(slug, work);
       return work;

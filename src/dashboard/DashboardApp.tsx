@@ -146,8 +146,12 @@ export function ShopTab({ shop, reload }: { shop: MyShop; reload: () => void }) 
   const [editorKey, setEditorKey] = useState(0);
   // The editor's save for what was typed in the last moment. A card runs it before its own save. After that save
   // it's dropped with the editor, which still holds the config from before the card and loads again.
-  const unsaved = useRef<(() => Promise<unknown>) | null>(null);
-  const beforeSave = async () => unsaved.current?.();
+  const unsaved = useRef<(() => Promise<string | void>) | null>(null);
+  const beforeSave = async () => {
+    const failed = await unsaved.current?.();
+    // The card stops here: going on would drop those edits with the editor.
+    if (failed) throw new Error(failed);
+  };
   const onSaved = () => {
     unsaved.current = null;
     setEditorKey((key) => key + 1);

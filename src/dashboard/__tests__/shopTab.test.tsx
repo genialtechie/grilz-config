@@ -68,6 +68,32 @@ describe('the Shop tab', () => {
     expect(draft()?.brand.logo).toBe(live().brand.logo);
   });
 
+  it('keeps edits that cannot be saved when a logo is uploaded', async () => {
+    start();
+    const page = await open();
+    await setFee(page, '77');
+    // Only the editor's save fails: the connection is back for everything after it.
+    let down = true;
+    Object.defineProperty(db.state, 'fail', { get: () => (down ? ((down = false), 'tenant_configs') : null) });
+    await uploadLogo(page);
+    expect(page.text()).toContain("Couldn't save: Failed to fetch");
+    expect(live().brand.logo).toBeUndefined();
+    await uploadLogo(page);
+    expect(draft()?.pricing.base).toBe(77);
+    expect(live().brand.logo).toMatch(/^https:/);
+  });
+
+  it('does not reload the editor over a field that still needs fixing', async () => {
+    start();
+    const page = await open();
+    const name = () => page.find('input', (node) => node.props.value === VVSLAB_CONFIG.brand.name || node.props.value === '')[0];
+    await page.fire(name(), 'onChange', { target: { value: '' } });
+    await setFee(page, '77');
+    await uploadLogo(page);
+    expect(live().brand.logo).toBeUndefined();
+    expect(page.find('input', (node) => node.props.value === '77')).toHaveLength(1);
+  });
+
   it('shows the load error when the request fails, not an empty tab', async () => {
     start();
     db.state.fail = 'tenant_configs';

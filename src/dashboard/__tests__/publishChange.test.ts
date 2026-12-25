@@ -51,6 +51,12 @@ describe('publishChange', () => {
     await expect(publishChange('shop', addLogo)).rejects.toThrow('Down');
     expect(configs('published')[0].brand.logo).toBeUndefined();
     expect(configs('draft').map((config) => config.pricing.metalPerTooth.yellow)).toEqual([1, 1]);
+    // Trying again uses up the second draft, so no old copy of the edits stays behind.
+    publishFails = false;
+    await publishChange('shop', addLogo);
+    expect(configs('draft').map((config) => config.pricing.metalPerTooth.yellow)).toEqual([1]);
+    expect(configs('published')[0].pricing.metalPerTooth.yellow).toBe(VVSLAB_CONFIG.pricing.metalPerTooth.yellow);
+    expect(configs('published')[0].brand.logo).toBe('https://files.test/logo.png');
   });
 
   it('works as before with no draft, a draft that changes nothing, or nothing published yet', async () => {

@@ -48,7 +48,9 @@ export async function publishChange(slug: string, change: (config: TenantConfig)
     await publishAsMember(saved.id);
     return { ...fresh, config };
   }
-  const row = await insertDraft(tenant.id, change(live));
+  // A second draft is left from a publish that failed: it's used up here, or it would come back as unpublished changes later.
+  const spare = configs.filter((item) => item.status === 'draft')[1];
+  const row = spare ? await saveDraft(tenant, [spare], change(live), false) : await insertDraft(tenant.id, change(live));
   try {
     await publishAsMember(row.id);
   } catch (reason) {
