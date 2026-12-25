@@ -12,8 +12,8 @@ const fakeLook = () => {
     diamondMat: std(),
     metalEnv: new THREE.Texture(),
     sparkleEnv: new THREE.Texture(),
-    matFor: (m: string, k: string, f: string, mask: THREE.Texture | null = null, _pvd: null = null, cut: { id: string } | null = null) => {
-      const key = `${m}${k}${f}${mask ? 'mask' : ''}${cut?.id ?? ''}`;
+    matFor: (m: string, k: string, f: string, mask: THREE.Texture | null = null, pvd: string | null = null, cut: { id: string } | null = null) => {
+      const key = `${m}${k}${f}${mask ? 'mask' : ''}${pvd ?? ''}${cut?.id ?? ''}`;
       if (!gold.has(key)) gold.set(key, std());
       return gold.get(key)!;
     },
