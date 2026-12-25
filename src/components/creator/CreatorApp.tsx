@@ -841,19 +841,19 @@ export default function CreatorApp() {
     void fileToUrl(file).then((url) => url && setAi((a) => ({ ...a, picture: url, error: '' })));
   };
 
+  // What is on screen when the AI answers: they can leave its screen and carry on while it works.
+  const latest = useRef({ design, visited, picks, mode });
+  latest.current = { design, visited, picks, mode };
+  /** A code or a build is being asked for: set at once, where `ai.busy` waits for a render. */
+  const asking = useRef(false);
+  /** Counts "start over": an answer for the design before it is dropped. */
+  const aiRun = useRef(0);
+
   const runAI = async (token: string, phone: string, from: 'door' | 'build') => {
     const text = ai.text.trim();
     const pic = ai.picture;
     const fromStart = from === 'door';
-    // MAG-211: an AI build from the start page undoes to the build that was
-    // waiting there (restored from this device), not to a blank set — the
-    // undo stack and the "AI built it" bubble both restore `before`. Before
-    // this, a restored build was lost from Undo the moment AI rebuilt it.
-    const before = fromStart
-      ? design.teeth.length
-        ? snap()
-        : { design: blankDesign(shop), visited: {}, picks: [] }
-      : snap();
+    const run = aiRun.current;
     setAi((a) => ({ ...a, busy: true, error: '', step: 'talk' }));
     const result = await describeBuild({ tenant: tenant.slug, words: text || undefined, picture: pic ?? undefined, phoneToken: token, current: fromStart ? undefined : toSpec(design) ?? undefined });
     if (!result.ok) {
@@ -872,16 +872,27 @@ export default function CreatorApp() {
       trackAnalyticsEvent('creator_ai_failed', { code: result.code });
       return;
     }
-    const next = fromSpec(shop, result.spec, fromStart ? blankDesign(shop) : design);
+    setLeft(result.buildsLeft);
+    writeLeft(phone, result.buildsLeft);
+    const now = latest.current;
+    // They finished, or started over, while it worked: that design and what they typed after it stay.
+    if (now.mode === 'after' || run !== aiRun.current) {
+      setAi((a) => ({ ...a, busy: false }));
+      return;
+    }
+    // MAG-211: an AI build undoes to the build it replaces, as it is when the answer
+    // lands (from the start page: the one waiting there, or a blank set) — the undo
+    // stack and the "AI built it" bubble both restore `before`.
+    const wasBuilding = now.mode === 'build';
+    const before: Snap = now.design.teeth.length || !fromStart ? { design: now.design, visited: now.visited, picks: now.picks } : { design: blankDesign(shop), visited: {}, picks: [] };
+    const next = fromSpec(shop, result.spec, fromStart ? blankDesign(shop) : now.design);
     const note = result.note.replace(/^Built (it|the closest match)[.:]?\s*/i, '').trim();
     const [t, b] = counts(next);
     const allIced = next.teeth.every((k) => next.designs[k].type === 'iced');
-    setLeft(result.buildsLeft);
-    writeLeft(phone, result.buildsLeft);
     // From the start page it's a new build: the words for the last one go.
     if (text || fromStart) setIdeaWords((w) => [...(fromStart ? [] : w), ...(text ? [text] : [])]);
     if (pic || fromStart) setIdeaPicture(pic);
-    if (fromStart) {
+    if (fromStart && !wasBuilding) {
       // Seed the undo stack with what the AI build replaces, so the tracking
       // effect (a design change in build mode) pushes it onto `past` and the
       // Undo tool steps back over the AI build to it.
@@ -898,9 +909,12 @@ export default function CreatorApp() {
     }));
     setDesign(next);
     setPicked(null);
-    setPart('teeth');
+    // Already back in the builder: they stay on the part they have open.
+    if (!wasBuilding) {
+      setPart('teeth');
+      setPicks([]);
+    }
     setVisited((v) => ({ ...v, teeth: true }));
-    setPicks([]);
     setWaiting(false);
     touch();
     setMode('build');
@@ -908,28 +922,40 @@ export default function CreatorApp() {
     trackAnalyticsEvent('creator_ai_built', { closest: result.closest, left: result.buildsLeft, picture: Boolean(pic) });
   };
 
-  const aiSend = (from: 'door' | 'build' = ai.from) => {
+  const aiSend = async (from: 'door' | 'build' = ai.from) => {
     touch();
-    if (!ai.text.trim() && !ai.picture) return;
+    if (asking.current || (!ai.text.trim() && !ai.picture)) return;
     if (verified) {
       if (left === 0) return;
-      const v = verified;
-      void freshPhoneToken().then((token) => runAI(token ?? v.token, v.phone, from));
+      asking.current = true;
+      setAi((a) => ({ ...a, busy: true, error: '' }));
+      try {
+        const token = await freshPhoneToken();
+        await runAI(token ?? verified.token, verified.phone, from);
+      } finally {
+        asking.current = false;
+      }
       return;
     }
     setContactErr(null);
     setAi((a) => ({ ...a, from, step: 'contact', error: '' }));
   };
   const sendCode = async (again = false) => {
+    if (asking.current) return;
     const e = contactError(contact.name, contact.phone);
     setContactErr(e);
     if (e) {
       document.getElementById(e.field === 'name' ? 'aname' : 'aphone')?.focus();
       return;
     }
+    asking.current = true;
     setAi((a) => ({ ...a, busy: true, error: '' }));
+    setCodeErr('');
     const r = await startPhoneCode(digits(contact.phone));
-    setAi((a) => ({ ...a, busy: false, ...(r.ok ? { step: 'code' as const } : { error: r.error }) }));
+    asking.current = false;
+    // The code screen shows its own error, so a new code that couldn't be sent says so there.
+    setAi((a) => ({ ...a, busy: false, ...(r.ok ? { step: 'code' as const } : again ? {} : { error: r.error }) }));
+    if (!r.ok && again) setCodeErr(r.error);
     if (r.ok) {
       setCode('');
       setCodeErr('');
@@ -940,10 +966,12 @@ export default function CreatorApp() {
   const enterCode = async (value: string) => {
     setCode(value);
     setCodeErr('');
-    if (value.length < 6) return;
+    if (value.length < 6 || asking.current) return;
+    asking.current = true;
     setAi((a) => ({ ...a, busy: true }));
     const r = await confirmPhoneCode(digits(contact.phone), value);
     if (!r.ok) {
+      asking.current = false;
       setAi((a) => ({ ...a, busy: false }));
       setCodeErr(r.error);
       return;
@@ -953,7 +981,7 @@ export default function CreatorApp() {
     setVerified(v);
     setLeft(readLeft(r.phone));
     rememberName(contact.name);
-    void runAI(r.token, r.phone, ai.from);
+    await runAI(r.token, r.phone, ai.from).finally(() => (asking.current = false));
   };
   useEffect(() => {
     if (ai.step !== 'code' || mode !== 'ai') return;
@@ -1226,7 +1254,7 @@ export default function CreatorApp() {
             onAiPicture={aiPicture}
             onAiSend={() => {
               openAI('door');
-              aiSend('door');
+              void aiSend('door');
             }}
             rollBudget={rollBudget}
             rollMsg={rollMsg}
@@ -1288,7 +1316,7 @@ export default function CreatorApp() {
                 grab={grabButton}
                 onText={(text) => setAi((a) => ({ ...a, text }))}
                 onPicture={aiPicture}
-                onSend={() => aiSend()}
+                onSend={() => void aiSend()}
                 onBack={() => {
                   if (ai.step === 'talk' || (ai.from === 'door' && ai.step === 'contact')) leaveAI();
                   else setAi((a) => ({ ...a, step: 'talk' }));
@@ -1317,6 +1345,7 @@ export default function CreatorApp() {
                 onTotal={setAfterTotal}
                 onKeepEditing={() => setMode('build')}
                 onStartOver={() => {
+                  aiRun.current += 1;
                   setAfter(null);
                   setDesign(blankDesign(shop));
                   setPicked(null);

@@ -7,7 +7,7 @@ import { OWN_SITE_CONFIG } from '../../../lib/tenant/vvslab';
 import type { SceneProps } from '../../../lib/types';
 import type { AfterFlowProps } from '../contract';
 import { blankDesign, setRange, toSpec } from '../model';
-import { mount, settle } from './mount';
+import { mount, settle, type Node } from './mount';
 
 const mocks = vi.hoisted(() => ({
   capturePreview: vi.fn(),
@@ -79,6 +79,7 @@ afterEach(async () => {
   app?.unmount();
   await settle();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 let app: ReturnType<typeof mount>;
@@ -89,6 +90,10 @@ const open = async () => {
     </MemoryRouter>,
   );
   await settle();
+};
+const askAI = async (field: string, text: string) => {
+  await app.type(field, text);
+  await app.tap('Build it with AI');
 };
 const after = () => seen.after as AfterFlowProps;
 
@@ -117,10 +122,6 @@ describe('CreatorApp — Done', () => {
 });
 
 describe('CreatorApp — the idea the shop gets', () => {
-  const askAI = async (field: string, text: string) => {
-    await app.type(field, text);
-    await app.tap('Build it with AI');
-  };
   const finish = async () => {
     await app.tap('Extras:');
     await app.tap('Done');
@@ -145,5 +146,84 @@ describe('CreatorApp — the idea the shop gets', () => {
     const design = await finish();
     expect(design.idea).toBeUndefined();
     expect(design.spec.vision).toBe('');
+  });
+});
+
+describe('CreatorApp — an AI answer that comes late', () => {
+  /** Asks from the builder, goes back to it, and returns the way to let the answer in. */
+  const askAndLeave = async () => {
+    let land: (result: DescribeResult) => void = () => undefined;
+    mocks.describeBuild.mockReturnValue(new Promise<DescribeResult>((resolve) => (land = resolve)));
+    await open();
+    await app.tap('Gold 6 top');
+    await app.tap('Describe it');
+    await askAI('aitext', 'eight teeth');
+    await app.tap('Back');
+    return async () => {
+      land(built(8, 0, 1));
+      await settle();
+    };
+  };
+  it('leaves the screens after Done alone', async () => {
+    const land = await askAndLeave();
+    await app.tap('Extras:');
+    await app.tap('Done');
+    const sent = after().design;
+    await land();
+    expect(app.text()).toContain('after done');
+    expect(after().design).toBe(sent);
+    // The build was spent all the same.
+    expect(store.get('vvs-ai-left:5550123456')).toBe('1');
+  });
+  it('undoes to the design as it was when the answer came', async () => {
+    const land = await askAndLeave();
+    await app.tap('8 bottom');
+    await app.tap('Metal:');
+    await land();
+    expect(app.text()).toContain('AI built it');
+    // The bubble's own Undo.
+    const bubble = app.find((node) => node.props.className === 'undo')!;
+    ((bubble.children.find((node) => typeof node !== 'string' && node.type === 'button') as Node).props.onClick as () => void)();
+    await settle();
+    await app.tap('Extras:');
+    await app.tap('Done');
+    expect(after().design.spec.teeth.map((t) => t.index)).toEqual([20, 21, 22, 23, 24, 25, 26, 27]);
+  });
+});
+
+describe('CreatorApp — asking the AI', () => {
+  it('a second tap while the phone is checked asks once', async () => {
+    let fresh: (token: string) => void = () => undefined;
+    mocks.freshPhoneToken.mockReturnValue(new Promise<string>((resolve) => (fresh = resolve)));
+    await open();
+    await app.type('doortext', 'iced fangs');
+    const send = app.find((node) => node.props['aria-label'] === 'Build it with AI')!.props.onClick as () => void;
+    send();
+    send();
+    fresh('proof');
+    await settle();
+    expect(mocks.describeBuild).toHaveBeenCalledTimes(1);
+    // And it can be asked again after.
+    await app.tap('Describe it');
+    await askAI('aitext', 'gold instead');
+    expect(mocks.describeBuild).toHaveBeenCalledTimes(2);
+  });
+  it('texts one code for two presses, and says why a new one could not be sent', async () => {
+    mocks.rememberedPhone.mockReturnValue(null);
+    mocks.startPhoneCode.mockResolvedValueOnce({ ok: true }).mockResolvedValue({ ok: false, error: 'Too many tries. Wait a few minutes.' });
+    await open();
+    await askAI('doortext', 'iced fangs');
+    await app.type('aname', 'Marcus');
+    await app.type('aphone', '5550123456');
+    const text = app.find((node) => node.type === 'button' && node.props.className === 'cta')!.props.onClick as () => void;
+    text();
+    text();
+    await settle();
+    expect(mocks.startPhoneCode).toHaveBeenCalledTimes(1);
+    // Half a minute later the link to send another is there.
+    vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 31_000);
+    await settle(600);
+    await app.tap('Send a new code');
+    expect(app.text()).toContain('Too many tries. Wait a few minutes.');
   });
 });
