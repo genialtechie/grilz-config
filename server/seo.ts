@@ -15,11 +15,11 @@
 // matches the landing page copy ($149/mo after 14 days free, no card).
 
 import { JEWELERS, PRICING, type Pair } from '../src/lib/sitePages.js';
-import { OG_HEIGHT, OG_WIDTH, STATIC_OG_ALT, STATIC_OG_PATH } from './og.js';
+import { escapeXml, OG_HEIGHT, OG_WIDTH, STATIC_OG_ALT, STATIC_OG_PATH } from './og.js';
 
 export const SITE_ORIGIN = 'https://vvslab.io';
 
-const escape = (value: string) =>
+export const escape = (value: string) =>
   value.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 /** JSON for an inline <script>: nothing in it can close the tag or start markup. */
@@ -307,14 +307,11 @@ export const STATIC_SITEMAP: SitemapEntry[] = [
   { loc: `${SITE_ORIGIN}/terms` },
 ];
 
-const xmlEscape = (value: string) =>
-  value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;');
-
 export function sitemapXml(entries: SitemapEntry[]): string {
   const urls = entries
     .map((entry) => {
-      const lastmod = entry.lastmod ? `\n    <lastmod>${xmlEscape(entry.lastmod)}</lastmod>` : '';
-      return `  <url>\n    <loc>${xmlEscape(entry.loc)}</loc>${lastmod}\n  </url>`;
+      const lastmod = entry.lastmod ? `\n    <lastmod>${escapeXml(entry.lastmod)}</lastmod>` : '';
+      return `  <url>\n    <loc>${escapeXml(entry.loc)}</loc>${lastmod}\n  </url>`;
     })
     .join('\n');
   return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls}\n</urlset>\n`;

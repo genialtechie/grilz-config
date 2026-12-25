@@ -2,15 +2,12 @@ import { HOLDER_POSTER, posterFor } from '../src/lib/poster.js';
 import { builderVersionOf } from '../src/lib/tenant/builderVersion.js';
 import { defaultSet, defaultTooth } from '../src/lib/tenant/catalog.js';
 import { OG_HEIGHT, OG_WIDTH, shopOgAlt, shopOgImageUrl, STATIC_OG_ALT, STATIC_OG_PATH } from './og.js';
-import { shopSummary } from './seo.js';
-import { publicTenant, type PublishedTenant } from './tenants.js';
+import { escape, seoHead, shopSummary } from './seo.js';
+import { publicTenant, TENANT_ZERO, type PublishedTenant } from './tenants.js';
 
 // Shop pages are client-rendered, so link previews (iMessage, IG, WhatsApp)
 // would all show VVS Lab. This rewrites the head of index.html for /b/<slug>
 // with the shop's own title, description and image.
-
-const escape = (value: string) =>
-  value.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 /** JSON for an inline <script>: nothing in it can close the tag or start markup. */
 const inlineJson = (value: unknown) =>
@@ -28,6 +25,25 @@ const HOLDER_STYLE =
 /** The holder goes in front of whatever the root holds (the crawlers' summary): React clears both when it starts. */
 const holderShell = (src: string) =>
   `<div id="root"><main aria-busy="true" aria-label="Loading the builder" style="${SHELL_STYLE}"><img src="${src}" alt="" aria-hidden="true" fetchpriority="high" decoding="async" style="${HOLDER_STYLE}" /></main>`;
+
+/** The opening still, fetched with the page. */
+const preloadStill = (html: string, src: string) => html.replace('</head>', `    <link rel="preload" as="image" href="${src}" fetchpriority="high" />\n  </head>`);
+
+/**
+ * The shop's public config, so the builder starts without waiting on /api/tenant.
+ * This page is cached for minutes; the app still asks /api/tenant and takes its answer if it differs.
+ */
+const inlineConfig = (html: string, tenant: PublishedTenant) =>
+  html.replace('</head>', () => `    <script id="vvs-tenant" type="application/json">${inlineJson(publicTenant(tenant))}</script>\n  </head>`);
+
+/**
+ * /configurator: VVS Lab's own page, opening like a shop's: the holder on screen and the published prices in the
+ * page. The bundled demo is what the app starts from anyway, so it isn't repeated here.
+ */
+export function configuratorPage(html: string, tenant: PublishedTenant | null): string {
+  const out = preloadStill(seoHead(html, 'configurator').replace('<div id="root">', () => holderShell(HOLDER_POSTER)), HOLDER_POSTER);
+  return tenant && tenant !== TENANT_ZERO ? inlineConfig(out, tenant) : out;
+}
 
 export function shopHead(html: string, tenant: PublishedTenant, origin: string, pageUrl?: string): string {
   const name = tenant.config.brand.name;
@@ -76,11 +92,8 @@ export function shopHead(html: string, tenant: PublishedTenant, origin: string, 
   out = out.replace('</head>', `    <meta name="vvs-builder" content="${builder}" />\n  </head>`);
   const poster = builder === 'v2' ? HOLDER_POSTER : posterFor(defaultTooth(tenant.config.catalog), defaultSet(tenant.config.catalog, tenant.config.pricing));
   if (builder === 'v2') out = out.replace('<div id="root">', () => holderShell(HOLDER_POSTER));
-  if (poster) out = out.replace('</head>', `    <link rel="preload" as="image" href="${poster}" fetchpriority="high" />\n  </head>`);
-  // The shop's public config, so the builder starts without waiting on /api/tenant.
-  // This page is cached for minutes; the app still asks /api/tenant and takes its answer if it differs.
-  out = out.replace('</head>', () => `    <script id="vvs-tenant" type="application/json">${inlineJson(publicTenant(tenant))}</script>\n  </head>`);
-  return out;
+  if (poster) out = preloadStill(out, poster);
+  return inlineConfig(out, tenant);
 }
 
 /**
