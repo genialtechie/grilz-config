@@ -48,11 +48,13 @@ const TOKEN_WAIT_MS = 8_000;
 export function useTurnstile() {
   const [widget, setWidget] = useState(0);
   const token = useRef<string | null>(null);
-  const taken = useRef(false);
+  // This widget's token was used, or it couldn't make one: only a new widget helps.
+  const spent = useRef(false);
   const waiting = useRef<((token: string) => void) | null>(null);
 
   const onToken = useCallback((next: string | null) => {
     token.current = next;
+    spent.current = !next;
     if (next) waiting.current?.(next);
   }, []);
 
@@ -69,14 +71,14 @@ export function useTurnstile() {
       }));
     waiting.current = null;
     token.current = null;
-    taken.current = Boolean(got);
+    if (got) spent.current = true;
     return got;
   }, []);
 
   const renew = useCallback(() => {
-    // Nothing was sent: the widget is still making its token, or asking them to tick a box.
-    if (!taken.current) return;
-    taken.current = false;
+    // Still making its token, asking them to tick a box, or a new token is already here: leave it.
+    if (!spent.current) return;
+    spent.current = false;
     token.current = null;
     setWidget((n) => n + 1);
   }, []);

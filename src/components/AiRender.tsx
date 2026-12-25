@@ -123,6 +123,7 @@ export function LeadCapture({
     setSending(true);
     const turnstile = (await human.take()) ?? null;
     if (TURNSTILE_SITE_KEY && !turnstile) {
+      human.renew();
       setSending(false);
       return setFormError('One moment, checking you are human…');
     }

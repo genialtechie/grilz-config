@@ -153,11 +153,14 @@ describe('AfterFlow — sending', () => {
     mocks.submitLead.mockResolvedValue(accepted);
     const flow = open();
     await settle();
-    flow.tap(send);
+    const tap = flow.button(send)!.props.onClick as () => void;
+    tap();
+    tap(); // before the button has changed
     await settle(5);
     expect(flow.button('Sending…')?.props.disabled).toBe(true);
     (flow.button('Sending…')!.props.onClick as () => void)();
     await settle(80);
+    expect(mocks.freshPhoneToken).toHaveBeenCalledTimes(1);
     expect(sent()).toHaveLength(1);
   });
 });

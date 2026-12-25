@@ -14,14 +14,18 @@ import SignupPage from '../signup/SignupPage';
 
 // Cloudflare takes each token once: a form that failed must send a new one.
 let issued = 0;
+/** The first widget can't make a token (the script or Cloudflare failed). */
+let broken = false;
 beforeEach(() => {
   issued = 0;
+  broken = false;
   vi.stubGlobal('document', { title: '' });
   vi.stubGlobal('window', {
     location: { host: 'vvslab.io', origin: 'https://vvslab.io' },
-    setTimeout,
+    // The wait for a token is seconds long: shortened here.
+    setTimeout: (run: () => void, ms: number) => setTimeout(run, ms > 1000 ? 5 : ms),
     clearTimeout,
-    turnstile: { render: (_: unknown, options: { callback: (token: string) => void }) => void setTimeout(() => options.callback(`token-${++issued}`), 0), remove: () => undefined },
+    turnstile: { render: (_: unknown, options: Record<string, (token?: string) => void>) => void setTimeout(() => (broken ? ((broken = false), options['error-callback']()) : options.callback(`token-${++issued}`)), 0), remove: () => undefined },
   });
 });
 afterEach(() => {
@@ -51,6 +55,16 @@ describe('a form sent again after a failure', () => {
     await submit(page);
     await submit(page);
     expect(posted.map((body) => body.turnstile)).toEqual(['token-1', 'token-2']);
+  });
+
+  it('makes a new widget when the first one couldn’t load', async () => {
+    const posted = refusingServer();
+    broken = true;
+    const signup = mount(<SignupPage />);
+    await settle();
+    await submit(signup);
+    await submit(signup);
+    expect(posted.map((body) => body.turnstile)).toEqual([undefined, 'token-1']);
   });
 
   it('claiming a shop sends a new human check', async () => {
