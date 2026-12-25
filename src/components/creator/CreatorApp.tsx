@@ -377,6 +377,8 @@ export default function CreatorApp() {
     // A new build: what they told the AI about the last one doesn't go to the shop with it.
     setIdeaWords([]);
     setIdeaPicture(null);
+    // Nor does their inspiration photo. A rolled set starts from the design they had, so it keeps its idea.
+    if (buildId || !d.teeth.length) setInspo(null);
     afterDraft.current = null;
     touch();
     setMode('build');
@@ -904,6 +906,8 @@ export default function CreatorApp() {
       // Undo tool steps back over the AI build to it.
       setHistory({ past: [], last: JSON.stringify(before.design) });
       setNav([]);
+      // The last build's photo would go to the shop in place of the one the AI built from.
+      setInspo(null);
     }
     setAi((a) => ({
       ...a,

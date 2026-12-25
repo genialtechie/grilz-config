@@ -30,6 +30,7 @@ vi.mock('../../../lib/phoneAuth', () => ({
   rememberedPhone: mocks.rememberedPhone,
   forgetPhone: mocks.forgetPhone,
 }));
+vi.mock('../../../lib/downscaleImage', () => ({ downscaleImage: async (file: unknown) => file }));
 vi.mock('../../../lib/analytics', () => ({ trackAnalyticsEvent: vi.fn(), identifyShopper: vi.fn() }));
 
 /** What the builder last handed to the 3D and to the screens after Done. */
@@ -147,6 +148,36 @@ describe('CreatorApp — the idea the shop gets', () => {
     expect(design.idea).toBeUndefined();
     expect(design.spec.vision).toBe('');
   });
+  /** Adds a photo at the file field on screen. */
+  const addPicture = async (picture: string) => {
+    const field = app.find((node) => node.props.type === 'file')!;
+    (field.props.onChange as (event: unknown) => void)({ target: { files: [picture], value: '' } });
+    await settle();
+  };
+  const withInspiration = async () => {
+    await open();
+    await app.tap('Gold 6 top');
+    await app.tap('Extras:');
+    await app.tap('Your idea');
+    await addPicture('data:inspiration');
+    await app.tap('Done');
+    expect(after().design.idea?.picture).toBe('data:inspiration');
+    after().onKeepEditing();
+    await settle();
+    await app.tap('Back');
+    await app.tap('Back');
+  };
+  it('drops the inspiration photo when a new build is started', async () => {
+    await withInspiration();
+    await app.tap('Iced 8 bottom');
+    expect((await finish()).idea).toBeUndefined();
+  });
+  it('sends the photo the AI built from, not the last build’s', async () => {
+    await withInspiration();
+    await addPicture('data:for-the-ai');
+    await askAI('doortext', 'like this');
+    expect((await finish()).idea).toEqual({ words: 'like this', picture: 'data:for-the-ai' });
+  });
 });
 
 describe('CreatorApp — an AI answer that comes late', () => {
@@ -174,6 +205,16 @@ describe('CreatorApp — an AI answer that comes late', () => {
     expect(after().design).toBe(sent);
     // The build was spent all the same.
     expect(store.get('vvs-ai-left:5550123456')).toBe('1');
+  });
+  it('is dropped after Start over', async () => {
+    const land = await askAndLeave();
+    await app.tap('Extras:');
+    await app.tap('Done');
+    after().onStartOver();
+    await settle();
+    await land();
+    expect(app.text()).not.toContain('AI built it');
+    expect(app.find((node) => node.props.id === 'doortext')).toBeTruthy();
   });
   it('undoes to the design as it was when the answer came', async () => {
     const land = await askAndLeave();
