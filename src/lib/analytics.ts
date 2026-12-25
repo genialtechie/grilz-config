@@ -1,4 +1,4 @@
-import mixpanel from 'mixpanel-browser';
+import type { OverridedMixpanel } from 'mixpanel-browser';
 import posthog from 'posthog-js';
 import type { CaptureResult } from 'posthog-js';
 import {
@@ -304,34 +304,60 @@ export const filterAndEnrichAnalyticsEvent = (
 
 // ---- Mixpanel ----
 
-let mixpanelReady = false;
+// The SDK is almost half of the page's main script, so it downloads after the page has loaded. Calls made
+// before then wait in line, in order, and run once it's here.
+let mixpanel: OverridedMixpanel | null = null;
+let mixpanelOn = false;
+let mixpanelQueue: ((mp: OverridedMixpanel) => void)[] = [];
 
-/** True once Mixpanel has been initialised with a project token. */
-export const isMixpanelReady = (): boolean => mixpanelReady;
+/** Runs a Mixpanel call now, or as soon as the SDK has loaded. Does nothing when Mixpanel is off. */
+export const withMixpanel = (call: (mp: OverridedMixpanel) => void): void => {
+  if (!mixpanelOn) return;
+  if (!mixpanel) {
+    mixpanelQueue.push(call);
+    return;
+  }
+  try {
+    call(mixpanel);
+  } catch {
+    // Analytics must never break the app.
+  }
+};
+
+const loadMixpanel = async (token: string): Promise<void> => {
+  try {
+    const { default: sdk } = await import('mixpanel-browser');
+    sdk.init(token, {});
+    mixpanel = sdk;
+  } catch {
+    // Blocked or offline: Mixpanel stays off, PostHog still has every event.
+    mixpanelOn = false;
+  }
+  const waiting = mixpanelQueue;
+  mixpanelQueue = [];
+  waiting.forEach(withMixpanel);
+};
 
 /**
- * Initialise Mixpanel from VITE_MIXPANEL_PROJECT_TOKEN. Safe to call when
+ * Turns Mixpanel on from VITE_MIXPANEL_PROJECT_TOKEN. Safe to call when
  * the token is missing (local dev without the var, or before Vercel env
  * vars are set) — Mixpanel simply stays off and trackAnalyticsEvent only
- * sends to PostHog. US residency is the SDK default (api.mixpanel.com);
- * no autocapture and no automatic pageviews — this app mirrors its
- * explicit capture calls only.
+ * sends to PostHog. Internal traffic never sends, so it never downloads it.
+ * US residency is the SDK default (api.mixpanel.com); no autocapture and no
+ * automatic pageviews — this app mirrors its explicit capture calls only.
  */
 export const initMixpanel = (): void => {
   const token = import.meta.env.VITE_MIXPANEL_PROJECT_TOKEN;
-  if (!token || mixpanelReady) return;
-  try {
-    mixpanel.init(token, {});
-    mixpanelReady = true;
-    if (!isInternalTraffic) {
-      const person = personProperties();
-      mixpanel.people.set_once(person.$set_once);
-      mixpanel.people.set(person.$set);
-    }
-  } catch {
-    // Analytics must never break the app.
-    mixpanelReady = false;
-  }
+  if (!token || mixpanelOn || isInternalTraffic) return;
+  mixpanelOn = true;
+  const person = personProperties();
+  withMixpanel((mp) => {
+    mp.people.set_once(person.$set_once);
+    mp.people.set(person.$set);
+  });
+  const start = () => void loadMixpanel(token);
+  if (document.readyState === 'complete') start();
+  else window.addEventListener('load', start, { once: true });
 };
 
 /**
@@ -351,13 +377,9 @@ export const trackAnalyticsEvent = (
   } catch {
     // PostHog failing must not drop the Mixpanel event (or break the app).
   }
-  if (mixpanelReady) {
-    try {
-      mixpanel.track(event, enriched);
-    } catch {
-      // Mixpanel failing must not break the app.
-    }
-  }
+  // The event's own time: it may wait for the SDK.
+  const time = Date.now() / 1000;
+  withMixpanel((mp) => mp.track(event, { time, ...enriched }));
 };
 
 // ---- Shoppers: one profile per verified phone ----
@@ -377,13 +399,10 @@ export const identifyShopper = (token: string | undefined | null, properties: Re
   } catch {
     // Analytics must never break the app.
   }
-  if (mixpanelReady) {
-    try {
-      mixpanel.identify(id);
-      mixpanel.people.set(set);
-      mixpanel.people.set_once({ first_verified_at: new Date().toISOString() });
-    } catch {
-      // Analytics must never break the app.
-    }
-  }
+  const verifiedAt = new Date().toISOString();
+  withMixpanel((mp) => {
+    mp.identify(id);
+    mp.people.set(set);
+    mp.people.set_once({ first_verified_at: verifiedAt });
+  });
 };

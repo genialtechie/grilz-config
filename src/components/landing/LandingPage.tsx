@@ -8,9 +8,10 @@ import { useTenant } from '../../lib/tenant/useTenant';
 import { policyFaq } from '../../lib/tenant/policies';
 import { fitLine, fittingsFor } from '../creator/after/afterLogic';
 import { GETS, Q_GET, Q_SELL, WORDS } from './content';
-import { INSTAGRAM_DM, usePageBackground, useReveal } from './pageHooks';
+import { INSTAGRAM_DM, usePageBackground, useReveal, useTabTitle } from './pageHooks';
 import { Faq, SiteBar, SiteFoot } from './shared';
 import { showcaseBuilds } from './showcase';
+import { HOME_TITLE } from './titles';
 import './style.css';
 
 // VVS Lab's front door: the page the owner signed off in the Creator Lab
@@ -56,6 +57,7 @@ export default function LandingPage() {
   }, []);
 
   usePageBackground();
+  useTabTitle(HOME_TITLE);
 
   // The 3D loads once the words have painted, so first paint never waits on three.js.
   useEffect(() => {

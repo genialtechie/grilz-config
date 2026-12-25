@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { BadgeCheck, Download, Instagram, Mail, MessageCircle, MessageSquare, Search, Trash2 } from 'lucide-react';
 import { displayContact } from '../lib/contact';
-import { addLeadNote, deleteLeadData, leadNotes, listLeads, setLeadStatus, type LeadEvent } from './data';
+import { addLeadNote, deleteLeadData, LEADS_PAGE, listLeads, setLeadStatus, type LeadEvent } from './data';
 import { LEAD_STATUSES, leadsCsv, STATUS_LABEL } from './leadsCsv';
 import { breakable } from './breakable';
 const DELIVERY: Record<string, string> = { email_sent: 'Emailed', email_failed: 'Email failed', email_skipped: 'Not emailed' };
@@ -61,12 +61,24 @@ export function LeadsPanel({ tenantId, shopName = 'shop', canDelete = true }: { 
   const [open, setOpen] = useState<string | null>(null);
 
   useEffect(() => {
-    listLeads(tenantId)
-      .then(async (rows) => {
-        setLeads(rows);
-        setNotes(await leadNotes(rows.map((lead) => lead.id)));
-      })
-      .catch((reason: Error) => setError(reason.message));
+    let cancelled = false;
+    const seen = new Set<string>();
+    // The newest page shows right away; older pages follow, so search, the counts and the CSV cover every lead.
+    const load = async (from: number) => {
+      const page = await listLeads(tenantId, from);
+      if (cancelled) return;
+      // A request that arrives meanwhile moves the pages by one: skip a lead already on the list.
+      const rows = page.filter((lead) => !seen.has(lead.id));
+      rows.forEach((lead) => seen.add(lead.id));
+      const history = rows.flatMap((lead) => lead.history);
+      setLeads((current) => (from ? [...(current ?? []), ...rows] : rows));
+      setNotes((current) => (from ? [...current, ...history] : history));
+      if (page.length === LEADS_PAGE) await load(from + LEADS_PAGE);
+    };
+    load(0).catch((reason: Error) => !cancelled && setError(reason.message));
+    return () => {
+      cancelled = true;
+    };
   }, [tenantId]);
 
   const shown = useMemo(() => {

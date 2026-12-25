@@ -66,6 +66,20 @@ describe('quick pricing', () => {
     expect(totals(after)).toMatchObject({ gold10k: 720, gold14k: 1080, icedLab: 1920 });
   });
 
+  it('the per-tooth price to edit is the shop’s own, not a set price or a set discount', () => {
+    const line = (pricing: typeof start) => checkLines(pricing).find((item) => item.id === 'gold10k')!;
+    const gold = start.metalPerTooth.yellow!;
+    for (const extra of [{ setPrices: [{ size: 6, prices: { '10k': 500 } }] }, { volume: [{ minTeeth: 6, percentOff: 10 }] }]) {
+      const pricing = { ...start, ...extra };
+      expect(line(pricing).perTooth).toBe(gold);
+      expect(line(editLine(pricing, 'gold10k', 200) as typeof start).perTooth).toBe(200);
+      // Opening a line and pressing Done changes nothing.
+      expect(editLine(pricing, 'gold10k', line(pricing).perTooth).metalPerTooth.yellow).toBe(gold);
+    }
+    // The 6-top still reads what the builder charges for it.
+    expect(line({ ...start, setPrices: [{ size: 6, prices: { '10k': 500 } }] }).total).toBe(500);
+  });
+
   it('the starting prices follow the same ratios', () => {
     const derived = quickPricing(start, quickAnswers(start));
     expect(totals(derived)).toEqual(totals(start));

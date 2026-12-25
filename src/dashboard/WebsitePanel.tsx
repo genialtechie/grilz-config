@@ -70,9 +70,20 @@ function DomainSection({ shop, owner }: { shop: MyShop; owner: boolean }) {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
 
+  const [failed, setFailed] = useState('');
+  const [attempt, setAttempt] = useState(0);
+
   useEffect(() => {
-    getDomain(shop.id).then(setInfo).catch(() => setInfo(null));
-  }, [shop.id]);
+    // A failed check says so: only the server can say there is no domain.
+    let cancelled = false;
+    setFailed('');
+    getDomain(shop.id)
+      .then((domain) => !cancelled && setInfo(domain))
+      .catch((reason: Error) => !cancelled && setFailed(reason.message));
+    return () => {
+      cancelled = true;
+    };
+  }, [shop.id, attempt]);
 
   const run = async (work: () => Promise<void>) => {
     setBusy(true);
@@ -96,6 +107,14 @@ function DomainSection({ shop, owner }: { shop: MyShop; owner: boolean }) {
     });
   };
 
+  if (failed) {
+    return (
+      <>
+        <p className="admin-error" role="alert">{failed}</p>
+        <button className="admin-button" type="button" onClick={() => setAttempt((count) => count + 1)}><RefreshCw size={14} /> Check now</button>
+      </>
+    );
+  }
   if (info === undefined) return <p className="admin-muted">Loading…</p>;
 
   if (!info) {

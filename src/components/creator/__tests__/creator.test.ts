@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { checkSnapshot } from '../../../lib/savedDesign';
-import { parseRenderSpec } from '../../../lib/renderSpec';
+import { DIAMOND_GRADES, label, parseRenderSpec } from '../../../lib/renderSpec';
 import { buildTenant } from '../../../lib/tenant/tenant';
 import { VVSLAB_CONFIG } from '../../../lib/tenant/vvslab';
-import { back, canUndo, freshHistory, openPart, track, undo, HISTORY_MAX, type History } from '../history';
+import { back, canUndo, freshHistory, openPart, track, undo, HISTORY_MAX } from '../history';
 import { IDLE_MS, nextQuestion, seemsStuck } from '../guide';
 import {
   apply,
@@ -12,6 +12,7 @@ import {
   centredRun,
   charmList,
   charmTooth,
+  chosen,
   fromSnapshot,
   fromSpec,
   initialsInscription,
@@ -24,6 +25,7 @@ import {
   partValue,
   placeCharm,
   price,
+  quickStones,
   selectionWord,
   setLabel,
   setRange,
@@ -80,21 +82,25 @@ describe('history', () => {
     expect(undo(h)!.design).toBe(edited);
     expect(undo(undo(h)!.history)!.design).toBe(blank);
   });
-  it('an AI build from the start page undoes to the build that was waiting', () => {
-    // runAI from the door seeds the stack with `before`: the restored build
-    // when one was waiting (not a blank set), so Undo brings it back.
-    const waiting = JSON.stringify(setRange(blankDesign(shop), 6, 6));
-    const ai = JSON.stringify(setRange(blankDesign(shop), 8, 8));
-    let h: History = { past: [], last: waiting };
-    h = track(h, ai);
-    expect(undo(h)!.design).toBe(waiting);
+  it('typing is one step, and does not push earlier changes out', () => {
+    const gold = blankDesign(shop);
+    const rose = { ...gold, base: { ...gold.base, metal: 'rose' as const } };
+    const words = 'Make it like the one my grandfather wore, with my initials and a small star.';
+    let h = track(track(freshHistory(), JSON.stringify(gold)), JSON.stringify(rose));
+    for (let i = 1; i <= words.length; i++) h = track(h, JSON.stringify({ ...rose, idea: words.slice(0, i) }));
+    // The letters are another field, so another step.
+    for (const text of ['A', 'AB']) h = track(h, JSON.stringify(withLine({ ...rose, idea: words }, 0, { text })));
+    const letters = undo(h)!;
+    expect(JSON.parse(letters.design)).toMatchObject({ idea: words, initials: { text: '' } });
+    const idea = undo(letters.history)!;
+    expect(idea.design).toBe(JSON.stringify(rose));
+    expect(undo(idea.history)!.design).toBe(JSON.stringify(gold));
   });
-  it('an AI build from the start page with nothing waiting undoes to blank', () => {
-    const blank = JSON.stringify(blankDesign(shop));
-    const ai = JSON.stringify(setRange(blankDesign(shop), 8, 8));
-    let h: History = { past: [], last: blank };
-    h = track(h, ai);
-    expect(undo(h)!.design).toBe(blank);
+  it('taking the idea off is its own step', () => {
+    const d = blankDesign(shop);
+    let h = track(freshHistory(), JSON.stringify(d));
+    for (const idea of ['a', 'ab', '']) h = track(h, JSON.stringify({ ...d, idea }));
+    expect(JSON.parse(undo(h)!.design).idea).toBe('ab');
   });
   it('Back returns to the part you were on, then the start page', () => {
     let stack = openPart<string>([], 'teeth', 'metal');
@@ -136,6 +142,22 @@ describe('the design', () => {
     expect(setLabel(d)).toBe('6 × 6');
     expect(setLabel(toggleTooth(d, 5))).toBe('11 teeth');
     expect(setLabel(blankDesign(shop))).toBe('No teeth yet');
+  });
+  it('says the grade of the teeth picked, not only one the whole set shares', () => {
+    const iced = apply(shop, setRange(blankDesign(shop), 6, 0), [5, 6, 7, 8, 9, 10], { g: 'setting', k: 'honeycomb' }, true);
+    const d = { ...iced, designs: { ...iced.designs, 7: { ...iced.designs[7], stone: 'lab' as const, grade: 'grown-vvs' as const } } };
+    const grade = label(DIAMOND_GRADES, 'grown-vvs');
+    expect(partValue(d, 'stones', [7])).toContain(grade);
+    expect(partValue(d, 'stones', [6, 7])).not.toContain(grade);
+    expect(partValue(d, 'stones')).not.toContain(grade);
+  });
+  it('the quick question’s stones take the extras and the coat off, as the Stones part does', () => {
+    const plain = { ...blankDesign(shop).base, extras: ['heart' as const], pvd: 'black' as const };
+    const iced = quickStones(plain, 'mosaic');
+    expect(iced).toMatchObject({ type: 'iced', setting: 'mosaic', style: 'solid' });
+    expect(iced).not.toHaveProperty('extras');
+    expect(iced).not.toHaveProperty('pvd');
+    expect(iced).toEqual(chosen(plain, { g: 'setting', k: 'mosaic' }));
   });
   it('changes only the picked teeth, and the base when the whole set changes', () => {
     let d = setRange(blankDesign(shop), 6, 6);

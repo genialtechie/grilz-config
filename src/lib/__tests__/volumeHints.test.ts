@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { MARKET_DEFAULTS } from '../metalMarket';
 import { priceBreakdown, volumeHints } from '../pricing';
-import { DEFAULT_SET, type KaratId, type MetalId, type RenderTooth, type ToothDesign } from '../renderSpec';
+import { DEFAULT_SET } from '../renderSpec';
 import type { TenantPricing } from '../tenant/schema';
 import { VVSLAB_CONFIG } from '../tenant/vvslab';
+import { setOf } from './luckey';
 
 // The next set-price tier, as a live hint in the summary (MAG-216) —
 // "4 more 14K teeth → −$50/tooth". Luckey's real table: silver $80, 10K
@@ -80,20 +81,6 @@ const TRAX: TenantPricing = {
     { size: 12, prices: { '14k': 4200 } },
     { size: 16, prices: { '14k': 5200 } },
   ],
-};
-
-const tooth = (metal: MetalId, karat: KaratId, extra: Partial<ToothDesign> = {}): ToothDesign => ({
-  metal, karat, type: 'plain', style: 'solid', setting: 'honeycomb', stone: 'moissanite', ...extra,
-});
-
-// Top teeth first, then bottom: 12 = 6/6, 16 = 8/8, 20 = 10/10, 24 = 12/12.
-const setOf = (count: number, metal: MetalId, karat: KaratId, extra: Partial<ToothDesign> = {}): RenderTooth[] => {
-  const top = Math.min(count, 12);
-  const bottom = count - top;
-  return [
-    ...Array.from({ length: top }, (_, i) => ({ ...tooth(metal, karat, extra), index: i })),
-    ...Array.from({ length: bottom }, (_, i) => ({ ...tooth(metal, karat, extra), index: 16 + i })),
-  ];
 };
 
 describe('volume hints (MAG-216)', () => {

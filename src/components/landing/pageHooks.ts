@@ -17,6 +17,13 @@ export function usePageBackground() {
   }, []);
 }
 
+/** The tab's title and nothing else: the front door and the configurator keep the visitor's place on the page. */
+export function useTabTitle(title: string) {
+  useEffect(() => {
+    document.title = title;
+  }, [title]);
+}
+
 /** The tab's title, for a visitor who arrives by a link inside the app (the server sets it on a full load). */
 export function usePageTitle(title: string) {
   useEffect(() => {

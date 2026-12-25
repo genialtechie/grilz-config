@@ -62,6 +62,20 @@ describe('dnsRecords: Vercel’s values and www on a bare domain', () => {
     expect(dnsRecords('build.goldmouth.com').map((r) => [r.type, r.name])).toEqual([['CNAME', 'build']]);
   });
 
+  it('knows a bare domain under a two-part ending such as .co.uk', () => {
+    expect(dnsRecords('goldmouth.co.uk').map((r) => [r.type, r.name])).toEqual([
+      ['A', '@'],
+      ['CNAME', 'www'],
+    ]);
+    const txt = [{ type: 'TXT', domain: '_vercel.goldmouth.co.uk', value: 'v' }];
+    expect(dnsRecords('build.goldmouth.co.uk', txt).map((r) => [r.type, r.name])).toEqual([
+      ['CNAME', 'build'],
+      ['TXT', '_vercel'],
+    ]);
+    // A shop on a short .com name is not one of those endings.
+    for (const domain of ['build.co.com', 'build.id.me', 'build.web.de']) expect(dnsRecords(domain).map((r) => r.name), domain).toEqual(['build']);
+  });
+
   it('uses the values Vercel recommends for the project', () => {
     const values = dnsValuesFrom({ recommendedIPv4: [{ value: ['198.51.100.7'] }], recommendedCNAME: [{ value: 'edge.vercel-dns.test' }] });
     expect(dnsRecords('goldmouth.com', [], values)[0].value).toBe('198.51.100.7');

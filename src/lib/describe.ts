@@ -1,7 +1,7 @@
 // "Describe it": the AI builds a grill from someone's words or picture, from the shop's own catalogue.
 // POST /api/describe (server/describe.ts, OpenAI on the key the server already has). 3 free builds per
 // verified phone; every reply counts. Signatures are the contract between tracks.
-import { forgetPhone, freshPhoneToken, rememberedPhone } from './phoneAuth';
+import { forgetPhone, refreshPhoneToken, rememberedPhone } from './phoneAuth';
 import type { RenderSpec } from './renderSpec';
 
 export type DescribeRequest = { tenant: string; words?: string; picture?: string; phoneToken: string; current?: RenderSpec };
@@ -10,12 +10,18 @@ export type DescribeResult =
   | { ok: false; error: string; code: 'no_builds_left' | 'unverified' | 'failed' };
 
 const UNVERIFIED: DescribeResult = { ok: false, error: 'Confirm your phone number to use the AI.', code: 'unverified' };
+const OFFLINE: DescribeResult = { ok: false, error: 'No connection. Try again.', code: 'failed' };
 
 export async function describeBuild(req: DescribeRequest): Promise<DescribeResult> {
   // Firebase tokens last an hour: the remembered phone's token is refreshed before it's sent.
   let phoneToken = req.phoneToken;
   if (phoneToken && phoneToken === rememberedPhone()?.token) {
-    const fresh = await freshPhoneToken();
+    let fresh: string | null;
+    try {
+      fresh = await refreshPhoneToken();
+    } catch {
+      return OFFLINE;
+    }
     if (!fresh) {
       forgetPhone();
       return UNVERIFIED;
@@ -30,6 +36,6 @@ export async function describeBuild(req: DescribeRequest): Promise<DescribeResul
     if (code === 'unverified') forgetPhone();
     return { ok: false, error: (body as { error?: string }).error ?? 'The AI is busy. Try again.', code };
   } catch {
-    return { ok: false, error: 'No connection. Try again.', code: 'failed' };
+    return OFFLINE;
   }
 }

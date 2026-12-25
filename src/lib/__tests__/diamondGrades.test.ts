@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { MARKET_DEFAULTS } from '../metalMarket';
-import { gradePrice, nearestOffered, priceBreakdown } from '../pricing';
+import { gradePrice, nearestOffered } from '../pricing';
 import { DEFAULT_SET, buildFillPrompt, describeSpec, describeTooth, gradePairsWithStone, gradesForStone, parseRenderSpec, planMasks, type KaratId, type MetalId, type RenderSpec, type RenderTooth, type ToothDesign } from '../renderSpec';
 import { describeChanges } from '../tenant/diff';
 import { parseTenantConfig, type TenantPricing } from '../tenant/schema';
 import { VVSLAB_CONFIG } from '../tenant/vvslab';
+import { LUCKEY as BASE, line, quote } from './luckey';
 
 // Diamond grade tiers in the ice step (MAG-215), on Luckey's real table:
 // silver $80, 10K $115, 14K $180, 18K $220 a tooth, and a $50 appointment
@@ -13,23 +14,7 @@ import { VVSLAB_CONFIG } from '../tenant/vvslab';
 // honeycomb setting $0.
 
 const LUCKEY: TenantPricing = {
-  ...VVSLAB_CONFIG.pricing,
-  base: 50,
-  baseLabel: 'Appointment fee',
-  metalPerTooth: { yellow: 100, white: 100, rose: 100, silver: 80, platinum: 320 },
-  karatMultiplier: { '10k': 1.15, '14k': 1.8, '18k': 2.2, '22k': 2.3 },
-  stylePerTooth: { solid: 0, 'open-face': 15, 'diamond-cut': 20, 'diamond-dust': 20, engraving: 30, opals: 60 },
-  cuts: { deep: { amount: 0, per: 'tooth' }, permanent: { amount: 100, per: 'order' } },
-  setPrices: [
-    { size: 12, prices: { silver: 400, '10k': 1250, '14k': 1800, '18k': 2640 } },
-    { size: 16, prices: { silver: 500, '10k': 1650, '14k': 2400, '18k': 3520 } },
-    { size: 20, prices: { silver: 700, '10k': 2050, '14k': 3000, '18k': 4400 } },
-    { size: 24, prices: { silver: 900, '10k': 2450, '14k': 3600, '18k': 5280 } },
-  ],
-  colourSurcharge: { white: 40, rose: 40 },
-  extraPerTooth: {
-    starburst: 25, pineapple: 25, princess: 20, nugget: 35, 'enamel-fill': 30, '3d': 30,
-  },
+  ...BASE,
   gradePerTooth: { 'grown-vvs': 250, 'natural-si-vs': 450, 'natural-vs1': 650 },
 };
 
@@ -55,10 +40,6 @@ const setOf = (count: number, extra: Partial<ToothDesign> = {}): RenderTooth[] =
     ...Array.from({ length: bottom }, (_, i) => ({ ...tooth('yellow', '10k', extra), index: 16 + i })),
   ];
 };
-
-const quote = (pricing: TenantPricing, teeth: RenderTooth[]) => priceBreakdown(pricing, teeth, DEFAULT_SET);
-const line = (pricing: TenantPricing, teeth: RenderTooth[], startsWith: string) =>
-  quote(pricing, teeth).lines.find((item) => item.label.startsWith(startsWith));
 
 describe('diamond grade tiers (MAG-215)', () => {
   it('6 top 10K iced natural, no grade = $2,660', () => {

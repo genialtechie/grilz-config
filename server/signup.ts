@@ -1,10 +1,11 @@
 import { TEMPLATES } from '../src/admin/templates.js';
+import { parseTenantConfig } from '../src/lib/tenant/schema.js';
 import { TRIAL_DAYS } from '../src/lib/trial.js';
 import { randomBytes } from 'node:crypto';
 import { signInLink } from './authLinks.js';
 import { emailSignIn, endSessions, signInOnDevice } from './emailConfirm.js';
 import { analyticsContextFrom, trackServerEvent, type AnalyticsEnv } from './analytics.js';
-import { createDb, hasDb } from './db.js';
+import { createDb, DbError, hasDb } from './db.js';
 import { sendEmail, type EmailEnv } from './email.js';
 import { welcomeEmail } from './emailTemplates.js';
 import { hashIp, looksAutomated, verifyTurnstile, type SpamEnv } from './spam.js';
@@ -34,6 +35,17 @@ const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const IG = /^[A-Za-z0-9._]{1,30}$/;
 /** Slugs we keep for ourselves or that would confuse customers. */
 const RESERVED = new Set(['admin', 'api', 'app', 'b', 'www', 'dashboard', 'login', 'signup', 'help', 'support', 'assets', 'static', 'configurator', 'watch', 'vvslab', 'vvs', 'magpollo', 'demo', 'test', 'shop', 'shops', 'privacy', 'terms', 'pricing', 'jewelers', 'billing', 'embed', 'status', 'official', 'jewelry', 'grillz', 'welcome']);
+
+/**
+ * An email that can be a shop's lead inbox. The shop's config is stricter than
+ * the pattern above, and a published config it refuses is a page that 404s.
+ */
+export function usableEmail(email: string) {
+  if (!EMAIL.test(email) || email.length > 254) return false;
+  const config = TEMPLATES[0].build('Shop');
+  config.leads.email = [email];
+  return parseTenantConfig(config).ok;
+}
 
 const reply = (status: number, body: unknown): ApiResult => ({ status, body, headers: { 'Cache-Control': 'no-store' } });
 
@@ -78,14 +90,15 @@ export async function slugAvailable(slug: string, env: TenantEnv): Promise<ApiRe
   return reply(200, taken ? { available: false, message: 'That link is taken. Try another.' } : { available: true });
 }
 
-export async function handleSignup(payload: unknown, ip: string, env: SignupEnv): Promise<ApiResult> {
+/** `defer` (Vercel's waitUntil) finishes work after the reply; without it everything is awaited. */
+export async function handleSignup(payload: unknown, ip: string, env: SignupEnv, defer?: (work: Promise<unknown>) => void): Promise<ApiResult> {
   const body = payload && typeof payload === 'object' ? (payload as Record<string, unknown>) : {};
   const name = typeof body.name === 'string' ? body.name.replace(/\s+/g, ' ').trim() : '';
   const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
   const chosenSlug = typeof body.slug === 'string' ? body.slug.trim().toLowerCase() : '';
   const instagram = typeof body.instagram === 'string' ? body.instagram.trim().replace(/^@/, '') : '';
   if (name.length < 2 || name.length > 60) return reply(400, { error: 'invalid', field: 'name', message: 'Enter your shop’s name (2–60 characters).' });
-  if (!EMAIL.test(email) || email.length > 254) return reply(400, { error: 'invalid', field: 'email', message: 'Enter a valid email.' });
+  if (!usableEmail(email)) return reply(400, { error: 'invalid', field: 'email', message: 'Enter a valid email.' });
   // The form no longer asks for a link; one chosen by an older form is still checked.
   const slugProblem = chosenSlug ? checkSlug(chosenSlug) : null;
   if (slugProblem) return reply(400, { error: 'invalid', field: 'slug', message: slugProblem });
@@ -103,23 +116,22 @@ export async function handleSignup(payload: unknown, ip: string, env: SignupEnv)
     await log('blocked');
     return done;
   }
-  const settings = await db.authSettings();
-  if (!settings?.disable_signup) {
-    console.error('signup refused: public sign-up is enabled in Supabase Auth');
-    return reply(503, { error: 'unavailable', message: 'Signups are paused right now. Message us and we’ll set you up.' });
-  }
-
   const since = new Date(Date.now() - 864e5).toISOString();
-  const [perIp, perEmail, global] = await Promise.all([
+  const [settings, perIp, perEmail, global] = await Promise.all([
+    db.authSettings(),
     db.count('signup_attempts', { ip_hash: `eq.${ipHash}`, created_at: `gte.${since}` }),
     db.count('signup_attempts', { email: `eq.${email}`, created_at: `gte.${since}` }),
     db.count('signup_attempts', { outcome: 'eq.created', created_at: `gte.${since}` }),
   ]);
+  if (!settings?.disable_signup) {
+    console.error('signup refused: public sign-up is enabled in Supabase Auth');
+    return reply(503, { error: 'unavailable', message: 'Signups are paused right now. Message us and we’ll set you up.' });
+  }
   if (perIp >= SIGNUP_LIMITS.perIpDay || perEmail >= SIGNUP_LIMITS.perEmailDay) return reply(429, { error: 'limit', message: 'Too many signups from here today. Try again tomorrow, or message us.' });
   if (global >= SIGNUP_LIMITS.globalDay) return reply(503, { error: 'busy', message: 'Lots of signups today. Try again tomorrow, or message us.' });
   const taken = async (candidate: string) => (await db.count('tenants', { slug: `eq.${candidate}` })) > 0;
   if (chosenSlug && (await taken(chosenSlug))) return reply(409, { error: 'taken', field: 'slug', message: 'That link is taken. Try another.' });
-  const slug = chosenSlug || (await pickSlug(name, instagram, taken));
+  let slug = chosenSlug || (await pickSlug(name, instagram, taken));
 
   const origin = (env.PUBLIC_ORIGIN || 'https://vvslab.io').replace(/\/$/, '');
   const signIn = await signInLink(db, email, origin, slug);
@@ -138,9 +150,9 @@ export async function handleSignup(payload: unknown, ip: string, env: SignupEnv)
   config.brand.instagram = instagram || undefined;
   config.leads.email = [email];
   config.ai.monthlyGenerations = TRIAL_GENERATIONS;
-  let tenantId: string;
-  try {
-    const tenant = await db.insert<{ id: string }>('tenants', {
+  const down = reply(503, { error: 'unavailable', message: 'Signups are down for a moment. Try again shortly.' });
+  const createTenant = () =>
+    db.insert<{ id: string }>('tenants', {
       slug,
       name,
       kind: 'shop',
@@ -151,23 +163,54 @@ export async function handleSignup(payload: unknown, ip: string, env: SignupEnv)
       trial_started_at: new Date().toISOString(),
       trial_ends_at: new Date(Date.now() + TRIAL_DAYS * 864e5).toISOString(),
     });
+  let tenantId: string;
+  try {
+    const tenant = await createTenant().catch(async (error) => {
+      // Someone took the link since we looked. We picked it, so pick another, once.
+      if (chosenSlug || !(error instanceof DbError && error.status === 409)) throw error;
+      slug = await pickSlug(name, instagram, taken);
+      return createTenant();
+    });
     tenantId = tenant.id;
-  } catch {
-    return reply(409, { error: 'taken', field: 'slug', message: 'That link is taken. Try another.' });
+  } catch (error) {
+    if (chosenSlug && error instanceof DbError && error.status === 409) return reply(409, { error: 'taken', field: 'slug', message: 'That link is taken. Try another.' });
+    console.error('signup failed: shop not created', error instanceof Error ? error.message : error);
+    return down;
   }
-  const draft = await db.insert<{ id: string }>('tenant_configs', { tenant_id: tenantId, version: 1, config, status: 'draft', created_by: access.userId });
-  // v1 is published straight away (the shop is live), so the trial allowance is
-  // the live value their later edits are held to.
-  await db.rpc('publish_config_service', { config_id: draft.id, final_config: config, actor: access.userId });
-  await db.insert('member_invites', { tenant_id: tenantId, email, role: 'owner', invited_by: access.userId });
+  try {
+    const draft = await db.insert<{ id: string }>('tenant_configs', { tenant_id: tenantId, version: 1, config, status: 'draft', created_by: access.userId });
+    // v1 is published straight away (the shop is live), so the trial allowance is
+    // the live value their later edits are held to.
+    await db.rpc('publish_config_service', { config_id: draft.id, final_config: config, actor: access.userId });
+    await db.insert('member_invites', { tenant_id: tenantId, email, role: 'owner', invited_by: access.userId });
+  } catch (error) {
+    // Half a shop is a live link with no builder or no owner: take it back, so they can try again and keep the link.
+    console.error('signup failed: undoing the shop', slug, error instanceof Error ? error.message : error);
+    await db.remove('tenants', { id: `eq.${tenantId}` }).catch((undo: Error) => console.error('signup left half a shop behind', tenantId, slug, undo.message));
+    return down;
+  }
   await log('created');
-  await trackServerEvent(env, 'shop_signup_completed', { tenant: slug, created_via: 'signup' }, analyticsContextFrom(body.analytics), `tenant:${tenantId}`);
 
   // A new account is signed in on this device; one that was already there signs in by email (never from a form).
-  const session = signIn.ok && !signIn.existing ? await signInOnDevice(db, signIn.url).catch(() => null) : null;
+  const isNew = signIn.ok && !signIn.existing;
+  const session = isNew ? await signInOnDevice(db, access.link).catch(() => null) : null;
   // The welcome email's own link and code (made after that sign-in: one token at a time per account).
-  const emailed = (await emailSignIn(db, email, origin, slug)) ?? { url: access.link, code: undefined };
-  const welcome = await welcomeEmail({ shop: name, slug, link: emailed.url, code: emailed.code, origin, trialDays: TRIAL_DAYS });
-  await sendEmail({ fromName: 'VVS Lab', fromLocal: 'hello', to: [email], ...welcome, headers: { 'X-Entity-Ref-ID': `signup-${tenantId}` } }, env);
+  const sendWelcome = async () => {
+    try {
+      // Without one: a new account's first link may be spent by now, so it gets the plain address.
+      const emailed = (await emailSignIn(db, email, origin, slug).catch(() => null)) ?? { url: isNew ? `${origin}/dashboard/${slug}` : access.link, code: undefined };
+      const welcome = await welcomeEmail({ shop: name, slug, link: emailed.url, code: emailed.code, origin, trialDays: TRIAL_DAYS, oneTime: !isNew || Boolean(emailed.code) });
+      const sent = await sendEmail({ fromName: 'VVS Lab', fromLocal: 'hello', to: [email], ...welcome, headers: { 'X-Entity-Ref-ID': `signup-${tenantId}` } }, env);
+      if (!sent.ok) console.error('welcome email failed', slug, sent.reason, sent.detail);
+    } catch (error) {
+      console.error('welcome email failed', slug, error instanceof Error ? error.message : error);
+    }
+  };
+  const tracked = trackServerEvent(env, 'shop_signup_completed', { tenant: slug, created_via: 'signup' }, analyticsContextFrom(body.analytics), `tenant:${tenantId}`);
+  // Nobody signed in here waits on analytics or the email; without a session the email is their way in, so it goes first.
+  if (defer) defer(tracked);
+  else await tracked;
+  if (defer && session) defer(sendWelcome());
+  else await sendWelcome();
   return session ? reply(200, { ok: true, slug, session }) : reply(200, { ok: true, slug, message: `Check ${email} for a link to your shop.` });
 }

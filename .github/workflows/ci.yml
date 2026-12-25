@@ -3,6 +3,10 @@ on:
   pull_request:
   push:
     branches: [main]
+# A new push to the same PR stops the old run; every commit on main still gets its own.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
 jobs:
   check:
     runs-on: ubuntu-latest
@@ -47,6 +51,10 @@ jobs:
           export INTEGRATION_DB_URL=postgresql://postgres:postgres@127.0.0.1:54322/postgres
           npx vitest run server/__tests__/pipeline.int.test.ts server/__tests__/dashboard.int.test.ts server/__tests__/signup.int.test.ts server/__tests__/claim.int.test.ts server/__tests__/marketing.int.test.ts server/__tests__/trialSequence.int.test.ts server/__tests__/lifecycle.int.test.ts
       # Signup and team-invite emails: open the real emailed link in a fresh browser.
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
       - run: npx playwright install --with-deps chromium
       - name: Email sign-in links (e2e)
         run: |
