@@ -11,7 +11,11 @@ export async function GET(request: Request): Promise<Response> {
   const secret = process.env.CRON_SECRET;
   if (!secret || request.headers.get('authorization') !== `Bearer ${secret}`) return new Response('Unauthorized', { status: 401 });
   const dryRun = new URL(request.url).searchParams.get('dry') === '1';
-  const result = await runRetention(process.env, dryRun);
+  // A failed cleanup must not cost the night its billing, prices and alerts.
+  const result: { ok: boolean; error?: string } = await runRetention(process.env, dryRun).catch((error: Error) => {
+    console.error('retention failed', error.message);
+    return { ok: false, error: error.message };
+  });
   const billing = dryRun ? { skipped: true } : await enforceBilling(process.env).catch((error: Error) => ({ error: error.message }));
   const metals = dryRun ? { skipped: true } : await refreshMetalPrices(process.env).catch((error: Error) => ({ error: error.message }));
   const alerts = dryRun ? { skipped: true } : await dailyAlerts(process.env).catch((error: Error) => ({ error: error.message }));
