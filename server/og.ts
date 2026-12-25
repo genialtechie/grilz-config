@@ -176,36 +176,10 @@ const NAME_MAX_LINES = 2;
  * because underestimating is what spills text toward the model. The
  * renderer also measures the drawn line and shrinks it if it still overflows
  * the column, so these factors choose the size, they do not guarantee it.
- * Non-Latin factors remain for estimateTextWidth callers measuring raw
- * names; layout itself only ever sees cardRenderableText output.
+ * Names arrive through cardRenderableText, so only Latin text and symbols do.
  */
 const graphemeFactor = (cluster: string) => {
   if (cluster === ' ') return 0.32;
-  const first = cluster.codePointAt(0) ?? 0;
-  // Emoji presentation: pictographs, flags (regional-indicator pairs) and
-  // keycaps. A text-presentation symbol (©, ™) without U+FE0F stays narrow.
-  if (
-    first >= 0x1f000 ||
-    (first >= 0x1f1e6 && first <= 0x1f1ff) ||
-    cluster.includes('\u20e3') ||
-    (cluster.includes('\ufe0f') && /\p{Extended_Pictographic}/u.test(cluster)) ||
-    (first >= 0x2600 && first <= 0x27bf)
-  )
-    return 1.35;
-  // Full-width scripts: CJK, kana, fullwidth forms, Hangul.
-  if (
-    /[\u1100-\u11ff\u2e80-\u9fff\ua960-\ua97f\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe6f\uff00-\uff60\uffe0-\uffe6]/u.test(cluster)
-  )
-    return 1.08;
-  // RTL scripts: Arabic letters join and average ~0.65em; Hebrew ~0.6em.
-  if (/\p{Script=Arabic}|\p{Script=Hebrew}/u.test(cluster)) return 0.8;
-  // Complex scripts whose clusters carry vowel signs / conjuncts.
-  if (
-    /\p{Script=Devanagari}|\p{Script=Bengali}|\p{Script=Tamil}|\p{Script=Telugu}|\p{Script=Kannada}|\p{Script=Malayalam}|\p{Script=Thai}|\p{Script=Lao}|\p{Script=Khmer}|\p{Script=Myanmar}/u.test(
-      cluster,
-    )
-  )
-    return 0.88;
   const character = cluster[0];
   // Symbols first, at their real Inter Tight advances plus headroom:
   // @ 0.96em, % 0.81em, & 0.63em, $ 0.61em, # 0.61em, +/=/< >/~ 0.64em.

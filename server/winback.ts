@@ -92,7 +92,7 @@ export async function winbackEmail(step: WinbackStep, shop: WinbackShop, origin:
   };
 }
 
-export type WinbackRun = { shops: number; due: number; results: Partial<Record<MarketingResult | 'no_owner', number>> };
+export type WinbackRun = { shops: number; due: number; results: Partial<Record<MarketingResult | 'no_owner' | 'error', number>> };
 
 async function leadCount(db: Db, tenantId: string) {
   return db.count('leads', { tenant_id: `eq.${tenantId}` });
@@ -110,37 +110,43 @@ export async function runWinback(env: MarketingEnv & { MARKETING_REPLY_TO?: stri
   });
   run.shops = rows.length;
   const origin = env.PUBLIC_ORIGIN || 'https://vvslab.io';
-  const count = (key: MarketingResult | 'no_owner') => (run.results[key] = (run.results[key] ?? 0) + 1);
+  const count = (key: MarketingResult | 'no_owner' | 'error') => (run.results[key] = (run.results[key] ?? 0) + 1);
   for (const row of rows) {
-    const paused = pausedSince(row);
-    const step = paused && winbackStepFor(paused.since, now);
-    if (!paused || !step) continue;
-    run.due += 1;
-    const owner = await ownerEmail(db, row.id);
-    if (!owner) {
-      count('no_owner');
-      continue;
+    // One shop's failed read never costs the others their email.
+    try {
+      const paused = pausedSince(row);
+      const step = paused && winbackStepFor(paused.since, now);
+      if (!paused || !step) continue;
+      run.due += 1;
+      const owner = await ownerEmail(db, row.id);
+      if (!owner) {
+        count('no_owner');
+        continue;
+      }
+      if (dryRun) continue;
+      const shop: WinbackShop = { id: row.id, slug: row.slug, name: row.name, ...paused, leads: await leadCount(db, row.id) };
+      const result = await sendMarketingEmail(
+        {
+          to: owner,
+          topic: 'tips',
+          kind: `winback-${step}`,
+          // Keyed to the pause, so a shop that comes back and is paused again later gets them again.
+          dedupeKey: `winback-${step}:${row.id}:${paused.since.slice(0, 10)}`,
+          tenantId: row.id,
+          fromName: 'Karat from VVS Lab',
+          replyTo: marketingReplyTo(env),
+          render: (unsubscribe) => winbackEmail(step, shop, origin, unsubscribe),
+        },
+        env,
+      ).catch((error: Error) => {
+        console.error('win-back email failed', row.id, step, error.message);
+        return 'failed' as const;
+      });
+      count(result);
+    } catch (error) {
+      console.error('win-back skipped', row.id, error instanceof Error ? error.message : error);
+      count('error');
     }
-    if (dryRun) continue;
-    const shop: WinbackShop = { id: row.id, slug: row.slug, name: row.name, ...paused, leads: await leadCount(db, row.id) };
-    const result = await sendMarketingEmail(
-      {
-        to: owner,
-        topic: 'tips',
-        kind: `winback-${step}`,
-        // Keyed to the pause, so a shop that comes back and is paused again later gets them again.
-        dedupeKey: `winback-${step}:${row.id}:${paused.since.slice(0, 10)}`,
-        tenantId: row.id,
-        fromName: 'Karat from VVS Lab',
-        replyTo: marketingReplyTo(env),
-        render: (unsubscribe) => winbackEmail(step, shop, origin, unsubscribe),
-      },
-      env,
-    ).catch((error: Error) => {
-      console.error('win-back email failed', row.id, step, error.message);
-      return 'failed' as const;
-    });
-    count(result);
   }
   return run;
 }
