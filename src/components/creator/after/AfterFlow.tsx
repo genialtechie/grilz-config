@@ -35,7 +35,7 @@ import {
 } from './afterLogic';
 import { CodeScreen } from './CodeScreen';
 import { Photo, type PhotoStatus } from './Photo';
-import { SentScreen, type FieldState } from './SentScreen';
+import { PaidScreen, SentScreen, type FieldState } from './SentScreen';
 import { YourGrill } from './YourGrill';
 import { PAID_STORAGE_KEY, clearDepositReturn, isDepositReturn, loadSent, markPaid, rememberName, rememberedName, saveSent } from './sentRecord';
 import './after.css';
@@ -60,7 +60,9 @@ export function AfterFlow({ design, onTotal, onKeepEditing, onStartOver }: After
 
   // Back from paying the deposit (?deposit=paid): straight to Sent, with "Order started".
   const [returning] = useState(() => (isDepositReturn() ? loadSent(tenant.slug) : null));
-  const [screen, setScreen] = useState<Screen>(returning ? 'sent' : 'grill');
+  // Paid, but the design was sent from another browser: "Order started" without its details, never the send form.
+  const [paidElsewhere] = useState(() => isDepositReturn() && !returning);
+  const [screen, setScreen] = useState<Screen>(returning || paidElsewhere ? 'sent' : 'grill');
 
   // ---------- screen 1 ----------
   const [mold, setMold] = useState<MoldId | undefined>(() => pickFitting(fittings, design.spec.mold));
@@ -159,10 +161,9 @@ export function AfterFlow({ design, onTotal, onKeepEditing, onStartOver }: After
 
   // Back from the deposit: say so, and tell the tab they paid from.
   useEffect(() => {
-    if (!returning) return;
-    markPaid(returning.receipt.leadId);
-    clearDepositReturn();
-  }, [returning]);
+    if (returning) markPaid(returning.receipt.leadId);
+    if (returning || paidElsewhere) clearDepositReturn();
+  }, [returning, paidElsewhere]);
 
   // Paid in the other tab (Stripe's return lands there): "Order started" here too.
   useEffect(() => {
@@ -531,7 +532,8 @@ export function AfterFlow({ design, onTotal, onKeepEditing, onStartOver }: After
           onBack={() => back(false)}
         />
       )}
-      {screen === 'sent' && (
+      {screen === 'sent' && paidElsewhere && <PaidScreen shop={shop} onStartOver={onStartOver} />}
+      {screen === 'sent' && !paidElsewhere && (
         <SentScreen
           shop={shop}
           headRef={headRef}
@@ -562,7 +564,7 @@ export function AfterFlow({ design, onTotal, onKeepEditing, onStartOver }: After
           onStartOver={onStartOver}
         />
       )}
-      {screen === 'sent' && stage && createPortal(<div className="after-photo-portal">{photo}</div>, stage)}
+      {screen === 'sent' && !paidElsewhere && stage && createPortal(<div className="after-photo-portal">{photo}</div>, stage)}
       {screen !== 'sent' && <Turnstile key={human.widget} onToken={human.onToken} />}
     </div>
   );

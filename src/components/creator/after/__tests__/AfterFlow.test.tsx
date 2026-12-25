@@ -160,3 +160,26 @@ describe('AfterFlow — sending', () => {
     expect(sent()).toHaveLength(1);
   });
 });
+
+describe('AfterFlow — back from paying the deposit', () => {
+  it('says the order started, and never asks to send, when this browser has no record of the design', async () => {
+    browser('?deposit=paid');
+    const flow = open({ spec: { ...design.spec, teeth: [] } });
+    await settle();
+    expect(flow.text()).toContain('Order started');
+    expect(flow.text()).toContain('What happens next');
+    expect(flow.button(send)).toBeUndefined();
+    expect(flow.text()).not.toContain('$0');
+    expect(replaced).toEqual(['/b/test']);
+  });
+
+  it('still shows the sent design when there is one', async () => {
+    store.set('vvs-after-sent', JSON.stringify({ tenant: 'test', receipt: { leadId: 'lead-1', token: 't' }, name: 'Marcus', phone: '+15550123456', at: Date.now() }));
+    browser('?deposit=paid');
+    const flow = open();
+    await settle();
+    expect(flow.text()).toContain('may text you at');
+    expect(replaced).toEqual(['/b/test']);
+    expect(store.get('vvs-after-paid')).toBe('lead-1');
+  });
+});
