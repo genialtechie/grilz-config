@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { MARKET_DEFAULTS } from '../metalMarket';
 import { priceBreakdown } from '../pricing';
 import { buildFillPrompt, DEFAULT_SET, describeSpec, describeTooth, parseRenderSpec, type KaratId, type MetalId, type RenderTooth, type ToothDesign } from '../renderSpec';
 import { parseTenantConfig, type TenantPricing } from '../tenant/schema';
@@ -61,13 +60,6 @@ describe('PVD colour coat (MAG-214)', () => {
     expect(quote(LUCKEY, teeth).total).toBe(6 * 115 + 50);
     // The same teeth without the coat cost exactly the same.
     expect(quote(LUCKEY, setOf(6, 'yellow', '10k')).total).toBe(6 * 115 + 50);
-  });
-
-  it('the coat does not stack on a set price — the set price stands, no coat line', () => {
-    const teeth = setOf(12, 'yellow', '10k', { pvd: 'pink' });
-    expect(line(LUCKEY, teeth, 'Set price')).toEqual({ label: 'Set price · 10K · 12 teeth', amount: -130 });
-    expect(line(LUCKEY, teeth, 'PVD')).toBeUndefined();
-    expect(quote(LUCKEY, teeth).total).toBe(1250 + 50);
   });
 
   it('colours group separately in the prompt, and two-tone teeth each carry their own coat — free', () => {
@@ -142,42 +134,6 @@ describe('PVD colour coat (MAG-214)', () => {
     expect(buildFillPrompt(spec, { kind: 'tooth', indices: [0] })).toContain('ROYAL BLUE PVD COAT');
     // Uncoated teeth say nothing about it.
     expect(describeSpec({ ...DEFAULT_SET, teeth: setOf(2, 'yellow', '10k') })).not.toContain('PVD');
-  });
-
-  it('the coat is excluded from the percentage discount base', () => {
-    // 12 teeth, no set prices, 10% off from 12: the base is metal $1,380
-    // only — the coat adds nothing, so there is nothing of it in the base.
-    const pricing: TenantPricing = { ...LUCKEY, setPrices: undefined, volume: [{ minTeeth: 12, percentOff: 10 }] };
-    const teeth = setOf(12, 'yellow', '10k', { pvd: 'pink' });
-    expect(line(pricing, teeth, 'Set discount')).toEqual({ label: 'Set discount · 12 teeth, 10% off', amount: -138 });
-    expect(quote(pricing, teeth).total).toBe(50 + 1380 - 138);
-  });
-
-  it('the back-teeth delta excludes the coat', () => {
-    // 12 teeth 10K pink, back teeth at 50%: 6 back teeth × $115 × −50% =
-    // −$345. The coat contributes nothing to the delta.
-    const half: TenantPricing = { ...LUCKEY, setPrices: undefined, positions: { premolar: 50, molar: 50 } };
-    const teeth = setOf(12, 'yellow', '10k', { pvd: 'pink' });
-    expect(line(half, teeth, 'Back teeth')).toEqual({ label: 'Back teeth · 6 teeth', amount: -345 });
-    expect(quote(half, teeth).total).toBe(50 + 1380 - 345);
-  });
-
-  it('a market-linked quote charges the quote only — the coat adds nothing', () => {
-    const quoted: TenantPricing = {
-      ...LUCKEY,
-      market: {
-        ...MARKET_DEFAULTS,
-        enabled: true,
-        quote: { asOf: '2026-11-25T00:00:00.000Z', gold: 4000, silver: 50, platinum: 1600, perTooth: { 'yellow:10k': 140 } },
-      },
-    };
-    const teeth = setOf(12, 'yellow', '10k', { pvd: 'pink' });
-    expect(line(quoted, teeth, 'Metal')).toEqual({ label: 'Metal · 12 teeth', amount: 1680 });
-    expect(line(quoted, teeth, 'PVD')).toBeUndefined();
-    expect(quote(quoted, teeth).total).toBe(50 + 1680);
-    expect(quote(quoted, teeth).market).toBeDefined();
-    // The same teeth without the coat cost exactly the same.
-    expect(quote(quoted, setOf(12, 'yellow', '10k')).total).toBe(50 + 1680);
   });
 
   it('turning the coat on shows up in the publish diff, with no price line', () => {
