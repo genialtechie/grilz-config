@@ -12,7 +12,6 @@ import {
   INSCRIPTION_MAX,
   INSCRIPTION_PER_TOOTH,
   INSCRIPTION_SPAN_MAX,
-  INSCRIPTION_STYLES,
   KARATS,
   METALS,
   OPALS,
@@ -236,12 +235,6 @@ export function toothName(k: number) {
   return `${k < 16 ? 'upper' : 'lower'} ${side} ${NAMES[d]}`;
 }
 
-/** The first front tooth in the set: where initials go until a tooth is tapped. */
-export function firstFront(d: Pick<Design, 'teeth'>): number | null {
-  const p = [7, 8, 6, 9, 23, 24].find((k) => d.teeth.includes(k));
-  return p ?? d.teeth[0] ?? null;
-}
-
 // ---------- changing the design ----------
 /** One choice in a part, as the lab's buttons make it. */
 export type Choice =
@@ -357,6 +350,14 @@ export function apply(shop: Shop, d: Design, targets: readonly number[], c: Choi
   return { ...d, designs, base };
 }
 
+/** The quick question's stones on a tooth: always a solid frame, and as in `chosen`, no extras or coat under them. */
+export function quickStones(t: ToothDesign, setting: ToothDesign['setting']): ToothDesign {
+  const x: ToothDesign = { ...t, type: 'iced', setting, style: 'solid' };
+  delete x.extras;
+  delete x.pvd;
+  return x;
+}
+
 /** Sets fields on some teeth directly (a build, the AI). */
 export function paint(d: Design, patch: Partial<ToothDesign>, list: readonly number[]): Design {
   const designs = { ...d.designs };
@@ -450,9 +451,6 @@ export const inscriptionsOf = (d: Lettered): Inscription[] =>
     .filter((x): x is Inscription => x !== null)
     .sort((a, b) => a.teeth[0] - b.teeth[0]);
 
-/** Initials count once they have text and fit the teeth they are on. */
-export const initialsOn = (d: Lettered) => inscriptionsOf(d).length > 0;
-
 /**
  * A tap on a tooth while choosing where the letters go (the old builder's way): the first tap starts a
  * run there, a second tap in the same row ends it (every tooth between must be in the set). Returns the
@@ -517,9 +515,9 @@ export function price(shop: Shop, d: Design): PriceBreakdown {
 const money = (n: number) => `${n < 0 ? '−$' : '$'}${Math.abs(Math.round(n)).toLocaleString('en-US')}`;
 export { money };
 
-/** What a change costs on the total: "+$70", "−$40" or "" for nothing. */
-export function delta(shop: Shop, d: Design, next: Design) {
-  const diff = price(shop, next).total - price(shop, d).total;
+/** What a change costs on the total (`now`): "+$70", "−$40" or "" for nothing. */
+export function delta(shop: Shop, now: number, next: Design) {
+  const diff = price(shop, next).total - now;
   return diff ? `${diff > 0 ? '+' : '−'}$${Math.abs(diff).toLocaleString('en-US')}` : '';
 }
 
@@ -573,7 +571,8 @@ export function partValue(d: Design, part: PartId, picks: readonly number[] = []
   if (part === 'finish') return val((t) => (t.type === 'photo' ? 'Photo' : label(STYLES, t.style)), 'finishes');
   if (part === 'stones') {
     const base = val((t) => (t.type === 'iced' ? `${label(SETTINGS, t.setting)}, ${label(STONES, t.stone).toLowerCase()}` : 'None'), 'settings');
-    const grade = same(d, (t) => (t.type === 'iced' && t.grade ? label(DIAMOND_GRADES, t.grade) : null));
+    const grades = [...new Set(list.map((k) => { const t = d.designs[k]; return t.type === 'iced' && t.grade ? label(DIAMOND_GRADES, t.grade) : ''; }))];
+    const grade = grades.length === 1 ? grades[0] : '';
     const gems = [...new Set(list.flatMap((k) => { const gem = gemOf(d.designs[k]); return gem ? [label(GEMS, gem.id)] : []; }))];
     return [base, grade, gems.join(' + ')].filter(Boolean).join(' · ');
   }
@@ -756,5 +755,3 @@ export function buildPrice(shop: Shop, b: Build) {
   const p = price(shop, b.design);
   return p.quoted?.length ? 'Quoted' : `From ${money(p.total)}`;
 }
-
-export const insStyles = INSCRIPTION_STYLES;
