@@ -18,6 +18,7 @@ import type { PhotoStill } from '../../lib/photoStage';
 import type { Frame, ToothCustomization, ViewRequest } from '../../lib/types';
 import type { AfterDraft, CreatorDesign } from './contract';
 import { AfterFlow } from './after/AfterFlow';
+import { contactError, phoneDigits, type ContactError } from './after/afterLogic';
 import { isDepositReturn, rememberName, rememberedName } from './after/sentRecord';
 import { AiPanel, type AiMessage, type AiStep } from './AiPanel';
 import { BuildPanel, type BuildAct } from './BuildPanel';
@@ -32,7 +33,6 @@ import { ViewerPoster } from '../ViewerPoster';
 import { canUndo, freshHistory, openPart, track, undo as undoStep, back as backStep, type History } from './history';
 import { nextTurn } from './views';
 import { nextQuestion, seemsStuck, QUIET_AFTER_CLOSE_MS, QUIET_AFTER_KEEP_MS, UNDO_MS, type QuestionId } from './guide';
-import { contactError, digits } from './phone';
 import {
   PARTS,
   apply,
@@ -53,6 +53,7 @@ import {
   offeredGroups,
   placeCharm,
   price,
+  quickStones,
   selectionWord,
   setOptions,
   setRange,
@@ -113,7 +114,7 @@ const buzz = () => {
 const readLeft = (phone: string | undefined): number | null => {
   if (!phone) return null;
   try {
-    const v = localStorage.getItem(AI_LEFT_KEY + digits(phone));
+    const v = localStorage.getItem(AI_LEFT_KEY + phoneDigits(phone));
     return v === null ? null : Number(v);
   } catch {
     return null;
@@ -121,7 +122,7 @@ const readLeft = (phone: string | undefined): number | null => {
 };
 const writeLeft = (phone: string, left: number) => {
   try {
-    localStorage.setItem(AI_LEFT_KEY + digits(phone), String(left));
+    localStorage.setItem(AI_LEFT_KEY + phoneDigits(phone), String(left));
   } catch {
     // private mode: the count lives on the server anyway
   }
@@ -239,7 +240,7 @@ export default function CreatorApp() {
   const [verified, setVerified] = useState(() => rememberedPhone());
   const [left, setLeft] = useState<number | null>(() => readLeft(rememberedPhone()?.phone));
   const [contact, setContact] = useState(() => ({ name: rememberedName(), phone: '' }));
-  const [contactErr, setContactErr] = useState<ReturnType<typeof contactError>>(null);
+  const [contactErr, setContactErr] = useState<ContactError | null>(null);
   const [code, setCode] = useState('');
   const [codeErr, setCodeErr] = useState('');
   const [resendAt, setResendAt] = useState(0);
@@ -784,7 +785,7 @@ export default function CreatorApp() {
     }
     if (q === 'stones') {
       msg = v === 'none' ? `No stones on ${scopeWords()}` : `${label(SETTINGS, v)} stones on ${scopeWords()}`;
-      next = paintAll((t) => (v === 'none' ? { ...t, type: 'plain' } : { ...t, type: 'iced', setting: v as ToothDesign['setting'], style: 'solid' }));
+      next = paintAll((t) => (v === 'none' ? { ...t, type: 'plain' } : quickStones(t, v as ToothDesign['setting'])));
     }
     if (q === 'extras') {
       if (v === 'fangs') {
@@ -946,7 +947,7 @@ export default function CreatorApp() {
   };
   const sendCode = async (again = false) => {
     if (asking.current) return;
-    const e = contactError(contact.name, contact.phone);
+    const e = contactError(contact);
     setContactErr(e);
     if (e) {
       document.getElementById(e.field === 'name' ? 'aname' : 'aphone')?.focus();
@@ -955,7 +956,7 @@ export default function CreatorApp() {
     asking.current = true;
     setAi((a) => ({ ...a, busy: true, error: '' }));
     setCodeErr('');
-    const r = await startPhoneCode(digits(contact.phone));
+    const r = await startPhoneCode(phoneDigits(contact.phone));
     asking.current = false;
     // The code screen shows its own error, so a new code that couldn't be sent says so there.
     setAi((a) => ({ ...a, busy: false, ...(r.ok ? { step: 'code' as const } : again ? {} : { error: r.error }) }));
@@ -973,7 +974,7 @@ export default function CreatorApp() {
     if (value.length < 6 || asking.current) return;
     asking.current = true;
     setAi((a) => ({ ...a, busy: true }));
-    const r = await confirmPhoneCode(digits(contact.phone), value);
+    const r = await confirmPhoneCode(phoneDigits(contact.phone), value);
     if (!r.ok) {
       asking.current = false;
       setAi((a) => ({ ...a, busy: false }));
@@ -1328,11 +1329,11 @@ export default function CreatorApp() {
                 onHand={() => setMode('build')}
                 onName={(name) => {
                   setContact((c) => ({ ...c, name }));
-                  if (contactErr && !contactError(name, contact.phone)) setContactErr(null);
+                  if (contactErr && !contactError({ ...contact, name })) setContactErr(null);
                 }}
                 onPhone={(phone) => {
                   setContact((c) => ({ ...c, phone }));
-                  if (contactErr && !contactError(contact.name, phone)) setContactErr(null);
+                  if (contactErr && !contactError({ ...contact, phone })) setContactErr(null);
                 }}
                 onSendCode={() => void sendCode()}
                 onCode={(value) => void enterCode(value)}

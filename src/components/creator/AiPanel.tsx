@@ -3,7 +3,7 @@ import { Composer } from './Composer';
 import { Ico } from './icons';
 import { SetPicture } from './SetPicture';
 import { AI_FREE } from './StartPanel';
-import { formatPhone } from './phone';
+import { formatPhone, type ContactError } from './after/afterLogic';
 import type { SetKind } from './model';
 
 export type AiMessage = { me: string; picture: string | null; title: string; hint: string[]; set: { top: number; bottom: number; kind: SetKind } };
@@ -23,12 +23,11 @@ type Props = {
   shopName: string;
   name: string;
   phone: string;
-  contactError: { field: 'name' | 'phone'; text: string } | null;
+  contactError: ContactError | null;
   code: string;
   codeError: string;
   resendIn: number;
   grab: ReactNode;
-  onHeadPointerDown?: (event: React.PointerEvent) => void;
   onText: (text: string) => void;
   onPicture: (file: File | null) => void;
   onSend: () => void;
@@ -79,7 +78,7 @@ export function AiPanel(props: Props) {
     return (
       <>
         {props.grab}
-        <div className="thead" onPointerDown={props.onHeadPointerDown}>
+        <div className="thead">
           <h2>Where should we text your code?</h2>
         </div>
         <div className="tbody flow">
@@ -123,7 +122,7 @@ export function AiPanel(props: Props) {
               />
             </div>
             <p className="err" role="alert">
-              {props.contactError?.text ?? props.error}
+              {props.contactError?.message ?? props.error}
             </p>
             <p className="note">{props.shopName} texts you about this grill only. We’ll send a code first; msg &amp; data rates may apply.</p>
           </section>
@@ -147,7 +146,7 @@ export function AiPanel(props: Props) {
     return (
       <>
         {props.grab}
-        <div className="thead" onPointerDown={props.onHeadPointerDown}>
+        <div className="thead">
           <h2>Enter the 6-digit code</h2>
         </div>
         <div className="tbody flow">
@@ -212,7 +211,7 @@ export function AiPanel(props: Props) {
   return (
     <>
       {props.grab}
-      <div className="thead" onPointerDown={props.onHeadPointerDown}>
+      <div className="thead">
         <h2>{first ? 'Describe your grill' : 'Keep talking'}</h2>
       </div>
       <div className="tbody flow" ref={body} aria-live="polite">
