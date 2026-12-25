@@ -359,8 +359,9 @@ function Configurator() {
   // "Roll it" prefill: $200 above the floored $100 of the current total, so
   // the roll always has at least $100 of headroom ($101-$200) to improve on
   // what the customer already has (a prefill equal to the total, or $1
-  // above it, could only keep or downgrade).
-  const rollPrefill = Math.max(1, Math.floor(totalCost / 100) * 100 + 200);
+  // above it, could only keep or downgrade). A shop that hides its prices
+  // starts empty: the prefill would give the total away.
+  const rollPrefill = priceHidden ? '' : String(Math.max(1, Math.floor(totalCost / 100) * 100 + 200));
 
   // What the 3D model shows: every tooth in the set wears its design from the
   // first frame (the builder opens on a finished set, and choosing teeth adds
@@ -700,7 +701,7 @@ function Configurator() {
   // what this shop sells. Only the teeth and their designs change — the cut,
   // fit, add-ons and any text stay as they are.
   const rollRandomSet = () => {
-    const budget = Math.floor(Number((budgetInput ?? String(rollPrefill)).replace(/[^0-9.]/g, '')));
+    const budget = Math.floor(Number((budgetInput ?? rollPrefill).replace(/[^0-9.]/g, '')));
     if (!Number.isFinite(budget) || budget <= 0) {
       setRollMessage('Enter a budget in whole dollars.');
       return;
@@ -1044,7 +1045,7 @@ function Configurator() {
                         type="text"
                         inputMode="numeric"
                         aria-label="Budget in dollars"
-                        value={budgetInput ?? String(rollPrefill)}
+                        value={budgetInput ?? rollPrefill}
                         onChange={(event) => {
                           setBudgetInput(event.target.value);
                           setRollMessage(null);
