@@ -29,7 +29,7 @@ export function DepositOffer({ shop }: { shop: MyShop }) {
       supabase().from('leads').select('id', { count: 'exact', head: true }).eq('tenant_id', shop.id),
     ]).then(([loaded, leads]) => {
       if (!cancelled) setShow(loaded?.config.deposit.mode === 'none' && (leads.count ?? 0) > 0);
-    });
+    }).catch(() => undefined); // An extra: without an answer it stays hidden.
     return () => {
       cancelled = true;
     };

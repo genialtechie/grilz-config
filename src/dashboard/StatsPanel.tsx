@@ -31,19 +31,26 @@ export function StatsPanel({ shop }: { shop: MyShop }) {
   const [error, setError] = useState('');
 
   useEffect(() => {
+    // A slow reply for the period before this one must not land under the new label.
+    let cancelled = false;
     setStats(null);
     setViews(null);
+    setError('');
     const now = new Date();
     const since = new Date(now.getTime() - days * 864e5);
     const prior = new Date(now.getTime() - 2 * days * 864e5);
     Promise.all([shopStats(shop.id, since), shopStats(shop.id, prior)])
       .then(([current, both]) => {
+        if (cancelled) return;
         // "before" is the period just before this one: both periods minus the current one.
         const before: ShopStats = { ...both, leads: both.leads - current.leads, value: both.value - current.value, contacted: both.contacted - current.contacted, deposits: both.deposits - current.deposits, won: both.won - current.won, wonValue: both.wonValue - current.wonValue };
         setStats({ now: current, before });
       })
-      .catch((reason: Error) => setError(reason.message));
-    viewStats(shop.id, days).then(setViews).catch(() => setViews({ available: false }));
+      .catch((reason: Error) => !cancelled && setError(reason.message));
+    viewStats(shop.id, days).then((result) => !cancelled && setViews(result)).catch(() => !cancelled && setViews({ available: false }));
+    return () => {
+      cancelled = true;
+    };
   }, [shop.id, days]);
 
   const delta = (now: number, before: number) => (before ? `${now >= before ? '+' : ''}${Math.round(((now - before) / before) * 100)}% vs the ${days} days before` : now ? 'New this period' : undefined);
