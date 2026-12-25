@@ -71,6 +71,7 @@ import {
   type Line,
   type PartId,
 } from './model';
+import logoMark from './logo-mark.webp';
 import '@fontsource/geist/400.css';
 import '@fontsource/geist/500.css';
 import '@fontsource/geist/600.css';
@@ -1138,7 +1139,7 @@ export default function CreatorApp() {
         <header className="bar gut">
           {own ? (
             <Link className="mark own" to="/" aria-label="VVS Lab, home">
-              <img className="vvs" src="/assets/vvs/logo-mark.png" alt="" width="640" height="281" />
+              <img className="vvs" src={logoMark} alt="" width="640" height="281" />
               <span>Lab</span>
             </Link>
           ) : (
