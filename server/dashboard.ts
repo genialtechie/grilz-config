@@ -5,7 +5,7 @@ import { addDomain, checkDomain, domainState, removeDomain, type DomainEnv } fro
 import { sendEmail, type EmailEnv } from './email.js';
 import { inviteEmail } from './emailTemplates.js';
 import { deleteLead } from './retention.js';
-import { billingCheckout, billingPortal, connectOnboard, connectStatus, type BillingEnv } from './billing.js';
+import { billingCheckout, billingPortal, connectOnboard, connectStatus, unpaidReason, type BillingEnv } from './billing.js';
 import { offboardTenant } from './offboard.js';
 import { createClaimLink, revokeClaimLink } from './claims.js';
 import { extendTrial, type ExtendOption } from './trialAdmin.js';
@@ -221,9 +221,11 @@ async function setLive(db: Db, userId: string, action: string, payload: Record<s
   const role = await roleFor(db, userId, tenantId);
   if (!role) return reply(404, { error: 'not_found' });
   if (role === 'staff') return reply(403, { error: 'owner_only', message: 'Only the shop owner can switch the page on or off.' });
-  const [tenant] = await db.select<{ slug: string; status: string; published_version: number | null } & TrialFields>('tenants', { id: `eq.${tenantId}`, select: 'slug,status,published_version,plan,trial_ends_at,billing_status' });
+  const [tenant] = await db.select<{ slug: string; status: string; published_version: number | null; past_due_since: string | null } & TrialFields>('tenants', { id: `eq.${tenantId}`, select: 'slug,status,published_version,plan,trial_ends_at,billing_status,past_due_since' });
   if (!tenant || tenant.status === 'offboarded') return reply(409, { error: 'closed', message: 'This shop is closed. Message VVS Lab.' });
   if (action === 'go_live' && trialExpired(tenant)) return reply(402, { error: 'trial_over', message: 'Your free trial has ended. Start your plan to switch your builder back on.' });
+  const unpaid = action === 'go_live' ? unpaidReason(tenant) : null;
+  if (unpaid) return reply(402, { error: unpaid, message: unpaid === 'canceled' ? 'Start your plan first.' : 'Your last payment didn’t go through. Update your card to keep your builder on.' });
   if (action === 'go_live' && tenant.published_version === null) return reply(409, { error: 'unpublished', message: 'Publish your page first.' });
   const status = action === 'go_live' ? 'live' : 'paused';
   await db.update('tenants', { id: `eq.${tenantId}`, status: 'in.(draft,live,paused)' }, { status });

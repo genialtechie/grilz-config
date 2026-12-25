@@ -1,5 +1,6 @@
-import { checkoutTrialEnd } from '../src/lib/trial.js';
-import { analyticsContextFrom, trackServerEvent, type AnalyticsEnv } from './analytics.js';
+import { createHash } from 'node:crypto';
+import { checkoutTrialEnd, hasCard, type TrialFields } from '../src/lib/trial.js';
+import { analyticsContextFrom, trackServerEvent } from './analytics.js';
 import { createDb, hasDb, type Db } from './db.js';
 import { checkLeadToken } from './leadTokens.js';
 import { verifyLeadToken, type LeadEnv } from './leads.js';
@@ -45,6 +46,20 @@ const origin = (env: BillingEnv) => (env.PUBLIC_ORIGIN || 'https://vvslab.io').r
 /** Days past a failed payment before a shop's page is paused. */
 export const GRACE_DAYS = 7;
 
+/**
+ * Why a shop can't switch its own page back on without paying, once its trial is
+ * out of the picture (trialExpired covers that): the plan was cancelled, or a
+ * failed payment is past the grace period. Null when it can.
+ */
+export function unpaidReason(shop: TrialFields & { past_due_since?: string | null }, now = Date.now()): 'canceled' | 'past_due' | null {
+  if (shop.plan === 'canceled' && !hasCard(shop)) return 'canceled';
+  if (shop.billing_status === 'past_due' && shop.past_due_since && now - Date.parse(shop.past_due_since) > GRACE_DAYS * 864e5) return 'past_due';
+  return null;
+}
+
+/** Checkout idempotency keys last this long, so a double tap opens one session. */
+const TAP_SECONDS = 600;
+
 async function tenantById(db: Db, id: string) {
   const [tenant] = await db.select<Tenant>('tenants', { id: `eq.${id}`, select: TENANT });
   return tenant ?? null;
@@ -78,7 +93,10 @@ export async function billingCheckout(db: Db, env: BillingEnv, tenantId: string,
     }
     // Trial days left carry over (the same whole days the dashboard shows), so
     // starting the plan early never costs a day. Within 48 hours, billing starts now.
-    const trialEnd = checkoutTrialEnd(tenant);
+    // Rounded down to the tap window: Stripe refuses a key that comes back with a
+    // different trial_end, and the hour checkoutTrialEnd adds covers the minutes lost.
+    const exactEnd = checkoutTrialEnd(tenant);
+    const trialEnd = exactEnd === null ? null : Math.floor(exactEnd / TAP_SECONDS) * TAP_SECONDS;
     const back = `${origin(env)}/dashboard/${tenant.slug}`;
     const session = await stripe<{ url: string }>(
       env,
@@ -95,7 +113,7 @@ export async function billingCheckout(db: Db, env: BillingEnv, tenantId: string,
         success_url: `${back}?billing=done`,
         cancel_url: back,
       },
-      { idempotencyKey: `plan-${tenant.id}-${Math.floor(Date.now() / 600_000)}` },
+      { idempotencyKey: `plan-${tenant.id}-${trialEnd ?? 'now'}-${Math.floor(Date.now() / (TAP_SECONDS * 1000))}` },
     );
     return reply(200, { url: session.url });
   } catch (error) {
@@ -197,6 +215,8 @@ export async function handleDeposit(payload: unknown, env: BillingEnv): Promise<
   try {
     const summary = (lead.spec.summary ?? []).join(' · ').slice(0, 480) || 'Custom grillz';
     const back = `${origin(env)}/b/${tenant.slug}`;
+    // The design can change between two taps, so its summary is part of the key too.
+    const design = createHash('sha256').update(summary).digest('hex').slice(0, 12);
     const session = await stripe<{ id: string; url: string }>(
       env,
       'POST',
@@ -209,7 +229,7 @@ export async function handleDeposit(payload: unknown, env: BillingEnv): Promise<
         success_url: `${back}?deposit=paid`,
         cancel_url: back,
       },
-      { account: tenant.stripe_account_id, idempotencyKey: `deposit-${lead.id}-${lead.deposit}-${Math.floor(Date.now() / 600_000)}` },
+      { account: tenant.stripe_account_id, idempotencyKey: `deposit-${lead.id}-${lead.deposit}-${design}-${Math.floor(Date.now() / (TAP_SECONDS * 1000))}` },
     );
     await db.update('leads', { id: `eq.${lead.id}` }, { deposit_checkout_id: session.id });
     return reply(200, { url: session.url });
@@ -223,7 +243,10 @@ export async function handleDeposit(payload: unknown, env: BillingEnv): Promise<
 type StripeEvent = { id: string; type: string; account?: string; data: { object: Record<string, unknown> } };
 const statusFrom = (status: string): string => (['trialing', 'active', 'past_due', 'canceled'].includes(status) ? status : status === 'unpaid' ? 'past_due' : status === 'incomplete_expired' ? 'canceled' : 'none');
 
-async function applySubscription(db: Db, subscription: Record<string, unknown>, env: AnalyticsEnv) {
+async function applySubscription(db: Db, event: Record<string, unknown>, env: BillingEnv) {
+  // Stripe doesn't promise events in order, so apply what the subscription is now,
+  // not the snapshot in the event. If Stripe can't say, this throws and it retries.
+  const subscription = await stripe(env, 'GET', `/v1/subscriptions/${encodeURIComponent(String(event.id ?? ''))}`);
   const customer = String(subscription.customer ?? '');
   const tenantId = (subscription.metadata as Record<string, string> | undefined)?.tenant_id;
   const filter: Record<string, string> = tenantId ? { id: `eq.${tenantId}` } : { stripe_customer_id: `eq.${customer}` };
@@ -232,6 +255,8 @@ async function applySubscription(db: Db, subscription: Record<string, unknown>, 
   const periodEnd = Number(items[0]?.current_period_end ?? subscription.current_period_end ?? 0);
   const [tenant] = await db.select<Tenant & { past_due_since: string | null }>('tenants', { ...filter, select: `${TENANT},past_due_since` });
   if (!tenant) return;
+  // An older subscription ending (a cancelled duplicate) says nothing about the one the shop pays on.
+  if ((status === 'canceled' || status === 'none') && tenant.stripe_subscription_id && tenant.stripe_subscription_id !== subscription.id && hasCard(tenant)) return;
   await db.update('tenants', { id: `eq.${tenant.id}` }, {
     stripe_subscription_id: String(subscription.id ?? ''),
     stripe_customer_id: customer || tenant.stripe_customer_id,
@@ -246,7 +271,8 @@ async function applySubscription(db: Db, subscription: Record<string, unknown>, 
   }
   if (status === 'canceled') await db.update('tenants', { id: `eq.${tenant.id}`, status: 'eq.live' }, { status: 'paused' });
   // A shop starts paying (not a renewal): the subscription event, server side (MAG-244).
-  if (status === 'active' && tenant.billing_status !== 'active') {
+  // Once per subscription, recorded next to the handled events: a failed payment that recovers isn't a new customer.
+  if (status === 'active' && tenant.billing_status !== 'active' && (await db.insert('stripe_events', { id: `started:${subscription.id}`, type: 'subscription_started' }).then(() => true, () => false))) {
     await trackServerEvent(env, 'subscription_started', { tenant: tenant.slug, plan: items[0]?.price?.id ?? null }, undefined, `tenant:${tenant.id}`);
   }
   // Billing decides whether the public page is on (status, and the trial gate), so
@@ -257,7 +283,7 @@ async function applySubscription(db: Db, subscription: Record<string, unknown>, 
 async function applyDeposit(db: Db, session: Record<string, unknown>, account: string | undefined, env: BillingEnv) {
   const metadata = (session.metadata as Record<string, string> | undefined) ?? {};
   if (metadata.purpose !== 'deposit' || session.payment_status !== 'paid' || !metadata.lead_id) return;
-  const [lead] = await db.select<{ id: string; tenant_id: string; status: string; deposit_paid_at: string | null; event: { distinct_id?: string } | null }>('leads', { id: `eq.${metadata.lead_id}`, select: 'id,tenant_id,status,deposit_paid_at,event' });
+  const [lead] = await db.select<{ id: string; tenant_id: string; status: string; deposit_paid_at: string | null }>('leads', { id: `eq.${metadata.lead_id}`, select: 'id,tenant_id,status,deposit_paid_at' });
   if (!lead || lead.deposit_paid_at) return;
   // The event must come from the account that belongs to the lead's shop.
   const [tenant] = await db.select<{ stripe_account_id: string | null; slug: string }>('tenants', { id: `eq.${lead.tenant_id}`, select: 'stripe_account_id,slug' });
@@ -267,12 +293,15 @@ async function applyDeposit(db: Db, session: Record<string, unknown>, account: s
   const [claimed] = await db.update<{ id: string }>('leads', { id: `eq.${lead.id}`, deposit_paid_at: 'is.null' }, { deposit_paid_at: now, ...(lead.status === 'new' || lead.status === 'contacted' ? { status: 'deposit_paid' } : {}) });
   if (!claimed) return;
   const amount = Number(session.amount_total ?? 0) / 100;
-  await db.insert('lead_events', { lead_id: lead.id, tenant_id: lead.tenant_id, type: 'deposit_paid', data: { amount, checkout: session.id } });
-  // The deposit, server side (MAG-244), joined to the visitor who built the design when the lead kept their id.
-  await trackServerEvent(env, 'deposit_paid', { tenant: tenant.slug, amount, lead_id: lead.id }, analyticsContextFrom({ distinct_id: lead.event?.distinct_id }), `lead:${lead.id}`);
+  // From here a retry stops at deposit_paid_at, so nothing below may throw.
+  await db.insert('lead_events', { lead_id: lead.id, tenant_id: lead.tenant_id, type: 'deposit_paid', data: { amount, checkout: session.id } }).catch((error) => console.error('deposit timeline entry failed', lead.id, error));
   // The shop hears about it right away. A failed email never fails the webhook
   // (Stripe would retry and the deposit is already recorded).
   await notifyDepositPaid(lead.id, amount, env).catch((error) => console.error('deposit email failed', lead.id, error));
+  // The deposit, server side (MAG-244), joined to the visitor who built the design:
+  // create_lead keeps their id on the lead's 'created' event.
+  const [created] = await db.select<{ data: { distinct_id?: string } | null }>('lead_events', { lead_id: `eq.${lead.id}`, type: 'eq.created', select: 'data', limit: '1' }).catch(() => []);
+  await trackServerEvent(env, 'deposit_paid', { tenant: tenant.slug, amount, lead_id: lead.id }, analyticsContextFrom({ distinct_id: created?.data?.distinct_id }), `lead:${lead.id}`);
 }
 
 /** POST /api/stripe/webhook (platform events) and ?connect=1 (events from shops' accounts). */
@@ -314,7 +343,7 @@ export async function enforceBilling(env: TenantEnv) {
   const db = createDb(env);
   const now = new Date().toISOString();
   const grace = new Date(Date.now() - GRACE_DAYS * 864e5).toISOString();
-  const trialOver = await db.update<{ id: string }>('tenants', { status: 'eq.live', plan: 'eq.trial', billing_status: 'in.(none,canceled)', trial_ends_at: `lt.${now}` }, { status: 'paused' });
+  const trialOver = await db.update<{ id: string }>('tenants', { status: 'eq.live', kind: 'eq.shop', plan: 'eq.trial', billing_status: 'in.(none,canceled)', trial_ends_at: `lt.${now}` }, { status: 'paused' });
   const unpaid = await db.update<{ id: string }>('tenants', { status: 'eq.live', billing_status: 'eq.past_due', past_due_since: `lt.${grace}` }, { status: 'paused' });
   return { paused: trialOver.length + unpaid.length, trialOver: trialOver.length, unpaid: unpaid.length };
 }
