@@ -202,6 +202,53 @@ describe('randomizeDesign', () => {
     }
   });
 
+  it('rolls with charms on the design, keeping only the ones whose tooth is still in the set', () => {
+    const shop = buildTenant('charms', {
+      ...VVSLAB_CONFIG,
+      catalog: { ...VVSLAB_CONFIG.catalog, charms: { enabled: true, ids: ['crown'] } },
+      pricing: { ...VVSLAB_CONFIG.pricing, charms: { each: 150 } },
+    });
+    for (const [tooth, budget] of [[5, 800], [4, 1500], [23, 3000], [7, 800]]) {
+      const withCharm: DesignSnapshot = { ...keep, set: { ...keep.set, charms: [{ tooth, id: 'crown' }] } };
+      for (let seed = 0; seed < 100; seed++) {
+        const result = randomizeDesign(shop, budget, withCharm, seededRng(seed));
+        if (!result.ok) throw new Error(`charm on ${tooth}, $${budget}, seed ${seed}: nothing fits`);
+        expect(result.snapshot.set.charms).toEqual(result.snapshot.teeth.includes(tooth) ? [{ tooth, id: 'crown' }] : []);
+        expect(result.total).toBeLessThanOrEqual(budget);
+        expect(result.total).toBe(quote(shop, result.snapshot).total);
+      }
+    }
+  });
+
+  it('rolls at every budget in a shop that sells only iced, with an all-in table or without', () => {
+    const iced = (pricing: Partial<TenantPricing>) => buildTenant('iced-only', {
+      ...VVSLAB_CONFIG,
+      catalog: { ...VVSLAB_CONFIG.catalog, types: ['iced'] },
+      pricing: { ...VVSLAB_CONFIG.pricing, ...pricing },
+    });
+    for (const shop of [iced({}), iced({ icedPerTooth: { moissanite: { '14k': 210 }, lab: { '18k': 400, silver: 260 } } })]) {
+      const low = randomizeDesign(shop, 1, keep, seededRng(1));
+      if (low.ok) throw new Error('expected nothing at $1');
+      // The figure it quotes is a set the shop really sells.
+      const cheapest = randomizeDesign(shop, low.minTotal, keep, seededRng(1));
+      if (!cheapest.ok) throw new Error('expected the cheapest set at its own price');
+      expect(quote(shop, cheapest.snapshot).total).toBe(low.minTotal);
+      const seen = new Set<string>();
+      for (const budget of [low.minTotal, 800, 1000, 2000, 4000, 20000]) {
+        for (let seed = 0; seed < 60; seed++) {
+          const result = randomizeDesign(shop, budget, keep, seededRng(seed));
+          if (!result.ok) throw new Error(`$${budget}, seed ${seed}: nothing fits`);
+          expect(result.total).toBeLessThanOrEqual(budget);
+          expect(result.total).toBe(quote(shop, result.snapshot).total);
+          expect(result.snapshot.teeth.map((index) => (result.snapshot.overrides[index] ?? result.snapshot.base).type)).not.toContain('plain');
+          if (budget === 2000) seen.add(JSON.stringify(result.snapshot));
+        }
+      }
+      // Still a roll, not always the same fallback.
+      expect(seen.size).toBeGreaterThan(10);
+    }
+  });
+
   it('returns null when the budget is below the minimum order', () => {
     const shop = buildTenant('luckey', {
       ...VVSLAB_CONFIG,
