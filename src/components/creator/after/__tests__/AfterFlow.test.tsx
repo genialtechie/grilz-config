@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => ({
   rememberedPhone: vi.fn(),
   forgetPhone: vi.fn(),
   warmPhoneCode: vi.fn(),
+  phoneTokenIsOld: vi.fn(),
 }));
 vi.mock('../../../../lib/leads', () => ({ submitLead: mocks.submitLead, addToLead: vi.fn(), checkPromo: vi.fn() }));
 vi.mock('../../../../lib/phoneAuth', () => mocks);
@@ -158,6 +159,30 @@ describe('AfterFlow — sending', () => {
     (flow.button('Sending…')!.props.onClick as () => void)();
     await settle(80);
     expect(sent()).toHaveLength(1);
+  });
+});
+
+describe('AfterFlow — the phone library', () => {
+  const focusName = (flow: ReturnType<typeof open>) => (flow.find((node) => node.type === 'div' && 'onFocus' in node.props)!.props.onFocus as () => void)();
+
+  it('downloads when they reach the name or phone, not on opening', async () => {
+    const flow = open();
+    await settle();
+    expect(mocks.warmPhoneCode).not.toHaveBeenCalled();
+    focusName(flow);
+    expect(mocks.warmPhoneCode).toHaveBeenCalled();
+  });
+
+  it('downloads for a remembered phone only when its proof is old', async () => {
+    mocks.rememberedPhone.mockReturnValue({ phone: '+15550123456', token: 'proof' });
+    const fresh = open();
+    await settle();
+    focusName(fresh);
+    expect(mocks.warmPhoneCode).not.toHaveBeenCalled();
+    mocks.phoneTokenIsOld.mockReturnValue(true);
+    open();
+    await settle();
+    expect(mocks.warmPhoneCode).toHaveBeenCalledTimes(1);
   });
 });
 

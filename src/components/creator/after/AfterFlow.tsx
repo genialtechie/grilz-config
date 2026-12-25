@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { Turnstile, useTurnstile } from '../../Turnstile';
 import { trackAnalyticsEvent } from '../../../lib/analytics';
 import { addToLead, checkPromo, submitLead, type LeadReceipt } from '../../../lib/leads';
-import { confirmPhoneCode, forgetPhone, freshPhoneToken, rememberedPhone, startPhoneCode } from '../../../lib/phoneAuth';
+import { confirmPhoneCode, forgetPhone, freshPhoneToken, phoneTokenIsOld, rememberedPhone, startPhoneCode, warmPhoneCode } from '../../../lib/phoneAuth';
 import { depositFor, priceBreakdown } from '../../../lib/pricing';
 import { promoTerms, type Promo } from '../../../lib/promo';
 import type { MoldId, RenderSpec } from '../../../lib/renderSpec';
@@ -177,6 +177,11 @@ export function AfterFlow({ design, onTotal, onKeepEditing, onStartOver }: After
     window.addEventListener('storage', listen);
     return () => window.removeEventListener('storage', listen);
   }, [receipt]);
+
+  // The phone library downloads while they type, not after the tap. A remembered phone needs it only to refresh an old proof.
+  useEffect(() => {
+    if (screen === 'grill' && phoneTokenIsOld()) warmPhoneCode();
+  }, [screen]);
 
   // The builder's stage, if it offers a place for the photo.
   useEffect(() => {
@@ -492,6 +497,9 @@ export function AfterFlow({ design, onTotal, onKeepEditing, onStartOver }: After
               setFieldError(null);
               setSendAnyway(false);
             }
+          }}
+          onContactFocus={() => {
+            if (!verified) warmPhoneCode();
           }}
           sendAnyway={sendAnyway}
           onSendAnyway={sendAnywayNow}
