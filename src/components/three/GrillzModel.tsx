@@ -11,6 +11,7 @@ import { clearOverlay, layLetters, layPhoto, type Shaped } from './redesign/over
 import { buildPiece, noRaycast, SCENE_SCALE, setJaw, type ToothSlot } from './redesign/piece';
 import { capGeo, MM, SIDE, toothGeo } from './redesign/sculpt';
 import { CAP_LAYER, GLOW_LAYER, glowMaterial, LIFT } from './redesign/glow';
+import { tapPiece } from './taps';
 import type { GrillzModelProps } from '../../lib/types';
 import { useTenant } from '../../lib/tenant/useTenant';
 import { mix, usableAccent } from '../../lib/tenant/theme';
@@ -20,28 +21,10 @@ import { mix, usableAccent } from '../../lib/tenant/theme';
 // approved prototype in docs/redesign/prototype). The piece is built once, in
 // code (nothing is downloaded), and only the teeth that change are redressed.
 
-const toothNameRegex = /^(top|bottom)_teeth(\d{3})$/;
 /** The outline round a tooth picked to style on its own: a slightly bigger back-face shell. */
 const MARK_GROW = 1.12;
 /** How far a glint stands off its stone, in the scene's units (the prototype's, scaled up). */
 const GLINT_LIFT = 0.012 * SCENE_SCALE;
-
-const getToothIndexFromName = (name: string): number | null => {
-  const match = name.match(toothNameRegex);
-  if (!match) return null;
-  const [, row, numberString] = match;
-  const toothNumber = Number.parseInt(numberString, 10) - 1;
-  return row === 'top' ? toothNumber : 16 + toothNumber;
-};
-
-/** The tooth a picked object belongs to. */
-const findTooth = (object: THREE.Object3D): number | null => {
-  for (let current: THREE.Object3D | null = object; current; current = current.parent) {
-    const index = getToothIndexFromName(current.name);
-    if (index !== null) return index;
-  }
-  return null;
-};
 
 /** The prototype numbers each row the other way round; glints pick their stones by its numbering, so they fall as there. */
 const prototypeOrder = (index: number) => (index < 16 ? 0 : 16) + 15 - (index % 16);
@@ -398,19 +381,7 @@ function GrillzModel({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [piece, look, photoKey, photoImage, invalidate]);
 
-  const handleToothClick = (event: ThreeEvent<MouseEvent>) => {
-    if (!isSelectionMode) {
-      // Outside selection, a tap on the set glides in for a closer look.
-      event.stopPropagation();
-      onFocusTooth?.(event.point.clone());
-      return;
-    }
-    const toothIndex = findTooth(event.object);
-    // The holder: let the tap carry on to whatever tooth lies behind it.
-    if (toothIndex === null) return;
-    event.stopPropagation();
-    toggleToothSelection(toothIndex);
-  };
+  const handleToothClick = (event: ThreeEvent<MouseEvent>) => tapPiece(event, { isSelectionMode, toggleToothSelection, onFocusTooth });
 
   return (
     <>
