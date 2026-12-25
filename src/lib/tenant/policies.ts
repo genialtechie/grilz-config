@@ -4,7 +4,7 @@
 // here. A shop that hasn't written its own gets the platform's generic
 // answers, which say the shop confirms the details — no timeline or promise
 // is invented for a shop that never gave one.
-import type { TenantConfig } from './schema';
+import type { TenantConfig } from './schema.js';
 
 export type PolicyKey = 'delivery' | 'returns' | 'warranty';
 export type Policies = { [K in PolicyKey]?: string };
