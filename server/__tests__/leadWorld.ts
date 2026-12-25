@@ -1,4 +1,4 @@
-import sharp from 'sharp';
+import sharp, { type OverlayOptions } from 'sharp';
 import { vi } from 'vitest';
 import { DESIGNS } from '../../src/lib/__tests__/designs';
 import { priceBreakdown } from '../../src/lib/pricing';
@@ -32,13 +32,19 @@ export const lead = (over: Row = {}): Row => ({
 
 export type Mail = { to: string[]; subject: string; text: string; attachments?: { content_id: string }[]; key: string | null };
 
-/** Only the filters the lead pipeline uses: eq, is.null and not.is.null. */
+/** Only the filters the lead pipeline uses: eq, in, gte, is.null, not.is.null and a created_at range. */
 const matches = (row: Row, query: URLSearchParams) =>
   [...query].every(([key, rule]) => {
     if (['select', 'order', 'limit'].includes(key)) return true;
+    if (key === 'and') {
+      const [, from, to] = rule.match(/^\(created_at\.gte\.(.+),created_at\.lt\.(.+)\)$/)!;
+      return String(row.created_at) >= from && String(row.created_at) < to;
+    }
     const value = row[key] ?? null;
     if (rule === 'is.null') return value === null;
     if (rule === 'not.is.null') return value !== null;
+    if (rule.startsWith('gte.')) return String(value ?? new Date().toISOString()) >= rule.slice(4);
+    if (rule.startsWith('in.(')) return rule.slice(4, -1).split(',').includes(String(value));
     if (rule.startsWith('eq.')) return String(value) === rule.slice(3);
     throw new Error(`filter not stubbed: ${key}=${rule}`);
   });
@@ -90,14 +96,19 @@ export function world(options: { lead?: Row | null; openai?: (call: number) => P
         return Response.json('ok');
       }
       if (table === 'render_usage') {
+        if (method === 'GET') return Response.json(state.usage);
         state.usage[0] = { ...state.usage[0], ...json() };
         return Response.json([state.usage[0]]);
       }
-      if (table === 'lead_events' && method === 'POST') {
-        const refused = options.events?.(json());
-        if (refused) return refused;
-        state.events.push(json());
-        return Response.json([{}]);
+      if (table === 'lead_events') {
+        if (method === 'POST') {
+          const refused = options.events?.(json());
+          if (refused) return refused;
+          state.events.push(json());
+          return Response.json([{}]);
+        }
+        const hit = state.events.filter((row) => matches(row, url.searchParams));
+        return method === 'HEAD' ? new Response(null, { status: 200, headers: { 'content-range': `*/${hit.length}` } }) : Response.json(hit);
       }
       if (table === 'leads') {
         const hit = state.leads.filter((row) => matches(row, url.searchParams));
@@ -122,7 +133,7 @@ export function world(options: { lead?: Row | null; openai?: (call: number) => P
 export async function stage(colour = '#d9a93c', offset = 0) {
   const box = (i: number, left = 0) => ({ left: 480 + i * 200 + left, top: 420 });
   const block = (background: string | { r: number; g: number; b: number }) => ({ create: { width: 180, height: 220, channels: 3 as const, background } });
-  const frame = (background: string, parts: sharp.OverlayOptions[]) => sharp({ create: { width: 1536, height: 1024, channels: 3, background } }).composite(parts);
+  const frame = (background: string, parts: OverlayOptions[]) => sharp({ create: { width: 1536, height: 1024, channels: 3, background } }).composite(parts);
   const image = await frame('#2c2a27', [0, 1, 2].map((i) => ({ input: block(colour), ...box(i, offset) }))).jpeg().toBuffer();
   const labels = await frame('#000000', [22, 23, 24].map((index, i) => {
     const [r, g, b] = labelColor(index);
