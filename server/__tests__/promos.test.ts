@@ -20,11 +20,17 @@ const teeth: RenderTooth[] = [6, 7, 8, 9].map((index) => ({ index, metal: 'yello
 /** A fake database: the shop, its one code, and a record of the calls that change things. */
 function fakeDb(promoRow: Record<string, unknown> | null, options: { attempt?: boolean; redeem?: boolean; created?: string } = {}) {
   const calls: { fn: string; body: Record<string, unknown> }[] = [];
+  const lookups: string[] = [];
   vi.stubGlobal('fetch', vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
     const url = String(input);
     const body = init?.body ? JSON.parse(String(init.body)) : {};
     if (url.includes('/rest/v1/tenants')) return Response.json([shop]);
-    if (url.includes('/rest/v1/promo_codes')) return Response.json(promoRow ? [promoRow] : []);
+    if (url.includes('/rest/v1/promo_codes')) {
+      // Without a code it's only asking whether the shop has any.
+      const wanted = new URL(url).searchParams.get('code');
+      if (wanted) lookups.push(wanted);
+      return Response.json(promoRow ? [promoRow] : []);
+    }
     const rpc = url.match(/\/rest\/v1\/rpc\/(\w+)/)?.[1];
     if (rpc) {
       calls.push({ fn: rpc, body });
@@ -35,7 +41,7 @@ function fakeDb(promoRow: Record<string, unknown> | null, options: { attempt?: b
     }
     return Response.json([]);
   }));
-  return calls;
+  return Object.assign(calls, { lookups });
 }
 
 const lead = (promo?: string) => ({ tenant: 'promo-shop', configVersion: 1, name: 'Dana', contact: '@dana.pass', spec: { ...DEFAULT_SET, teeth }, elapsedMs: 10_000, ...(promo ? { promo } : {}) });
@@ -84,6 +90,7 @@ describe('checking a code from the builder', () => {
     expect((await handlePromo({ tenant: 'promo-shop', code: 'NOPE' }, '1.2.3.4', env)).body).toMatchObject({ ok: false, reason: 'unknown' });
     expect((await handlePromo({ tenant: 'promo-shop', code: '<script>' }, '1.2.3.4', env)).body).toMatchObject({ ok: false, reason: 'unknown' });
     expect(calls.filter((call) => call.fn === 'promo_attempt')).toHaveLength(2);
+    expect(calls.lookups).toEqual(['eq.NOPE']);
   });
 
   it('slows down a visitor trying code after code', async () => {
