@@ -14,6 +14,7 @@
 // ranges are published here; the only price named is the shop plan, which
 // matches the landing page copy ($149/mo after 14 days free, no card).
 
+import { CONFIGURATOR_TITLE } from '../src/components/landing/titles.js';
 import { JEWELERS, PRICING, type Pair } from '../src/lib/sitePages.js';
 import { escapeXml, OG_HEIGHT, OG_WIDTH, STATIC_OG_ALT, STATIC_OG_PATH } from './og.js';
 
@@ -70,7 +71,7 @@ const CONFIGURATOR_FAQ: [string, string][] = [
 export const ROUTE_SEO: Record<SeoRoute, RouteSeo> = {
   configurator: {
     path: '/configurator',
-    title: 'Design Custom Grillz & See Your Price Instantly | VVS Lab',
+    title: CONFIGURATOR_TITLE,
     description:
       'Build your custom grillz online: pick your teeth, metal, style and stones and see the price update as you design. No account needed to start.',
     heading: 'How much do custom grillz cost? Build yours and see.',

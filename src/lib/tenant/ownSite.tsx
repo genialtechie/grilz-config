@@ -35,15 +35,28 @@ export function pickOwnSite(current: OwnSite, result: LoadedTenant): OwnSite {
   return JSON.stringify(current) === JSON.stringify(result) ? current : result;
 }
 
+/** Admin's answer from an earlier page of this visit, so the builder opens on it when reached by a link in the app. */
+let answered: OwnSite | null = null;
+
+/** What the own site opens on: the visit's last answer, else the config the page came with, else the bundled copy. */
+export function openingOwnSite(): OwnSite {
+  if (answered) return answered;
+  const inline = inlineTenant(OWN_SITE_SLUG);
+  return inline ? pickOwnSite(BUNDLED_OWN_SITE, inline) : BUNDLED_OWN_SITE;
+}
+
+/** Takes admin's answer, and keeps it for the visit's next page. */
+export function takeOwnSite(current: OwnSite, result: LoadedTenant): OwnSite {
+  answered = pickOwnSite(current, result);
+  return answered;
+}
+
 export function OwnSiteTenant({ children }: { children: ReactNode }) {
-  const [site, setSite] = useState<OwnSite>(() => {
-    const inline = inlineTenant(OWN_SITE_SLUG);
-    return inline ? pickOwnSite(BUNDLED_OWN_SITE, inline) : BUNDLED_OWN_SITE;
-  });
+  const [site, setSite] = useState<OwnSite>(openingOwnSite);
   useEffect(() => {
     const abort = new AbortController();
     void loadTenant(OWN_SITE_SLUG, abort.signal).then((result) => {
-      if (!abort.signal.aborted) setSite((current) => pickOwnSite(current, result));
+      if (!abort.signal.aborted) setSite((current) => takeOwnSite(current, result));
     });
     return () => abort.abort();
   }, []);
