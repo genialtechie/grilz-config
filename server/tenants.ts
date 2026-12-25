@@ -124,6 +124,8 @@ export async function getPublishedTenant(slug: string, env: TenantEnv): Promise<
         console.error('tenant config invalid', slug, parsed.issues.slice(0, 3));
         value = { ok: false, reason: 'not_found' };
       } else {
+        // A shop on market pricing gets today's per-tooth quote (or its fixed prices without one).
+        const [pricing, promos] = await Promise.all([quotedPricing(parsed.config.pricing, env), hasActivePromo(row.id, env)]);
         value = {
           ok: true,
           tenant: {
@@ -138,9 +140,8 @@ export async function getPublishedTenant(slug: string, env: TenantEnv): Promise<
             // and the builder's demo treatment, so it comes from the slug, not the row.
             kind: slug === TENANT_ZERO.slug ? 'demo' : (row.kind as PublishedTenant['kind']),
             version: published.version,
-            // A shop on market pricing gets today's per-tooth quote (or its fixed prices without one).
-            config: parsed.config.pricing.market ? { ...parsed.config, pricing: withMarketQuote(parsed.config.pricing, await latestSpot(env)) } : parsed.config,
-            promos: await hasActivePromo(row.id, env),
+            config: { ...parsed.config, pricing },
+            promos,
           },
         };
       }
@@ -160,8 +161,11 @@ export async function getPublishedTenant(slug: string, env: TenantEnv): Promise<
   return value;
 }
 
+/** The pricing customers see now: metal linked to the market gets today's quote. */
+export const quotedPricing = async (pricing: TenantConfig['pricing'], env: TenantEnv) => (pricing.market ? withMarketQuote(pricing, await latestSpot(env)) : pricing);
+
 /** Whether a shop has a code customers can use now. A failed check hides the field rather than the builder. */
-async function hasActivePromo(tenantId: string, env: TenantEnv) {
+export async function hasActivePromo(tenantId: string, env: TenantEnv) {
   try {
     const query = new URLSearchParams({ tenant_id: `eq.${tenantId}`, active: 'is.true', or: `(expires_at.is.null,expires_at.gt.${new Date().toISOString()})`, select: 'id', limit: '1' });
     const response = await fetch(`${env.SUPABASE_URL!.replace(/\/$/, '')}/rest/v1/promo_codes?${query}`, {
@@ -186,14 +190,21 @@ export async function forgetTenant(slug: string) {
   }
 }
 
-/** The public view of a tenant: never includes lead routes or internal ids. */
+/**
+ * Pricing without what the shop's metal costs it (grams, labour, markup): the builder reads only the quote made
+ * from them. The empty values are there because the config's schema asks for them.
+ */
+const publicPricing = ({ market, ...pricing }: TenantConfig['pricing']): TenantConfig['pricing'] =>
+  market?.enabled ? { ...pricing, market: { enabled: true, quote: market.quote, gramsPerTooth: {}, labourPerTooth: {}, markupPercent: 0 } } : pricing;
+
+/** The public view of a tenant: never includes lead routes, metal costs or internal ids. */
 export const publicTenant = (tenant: PublishedTenant) => ({
   slug: tenant.slug,
   kind: tenant.kind,
   status: tenant.status,
   version: tenant.version,
   promos: Boolean(tenant.promos),
-  config: { ...tenant.config, leads: { email: [], sms: [] } },
+  config: { ...tenant.config, pricing: publicPricing(tenant.config.pricing), leads: { email: [], sms: [] } },
 });
 
 const idCache = new Map<string, string>();
