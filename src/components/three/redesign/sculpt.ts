@@ -705,28 +705,23 @@ export function capGeo(def: ToothDef, rise: number) {
 }
 
 /**
- * A panel lying on the cap's face: for opal, a printed photo, or letters. Its
- * UVs run across the tooth as in the prototype (u0..u1, v0..v1); callers that
- * lay one picture across several teeth replace them.
+ * A panel lying on the cap's face: for opal, a printed photo, or letters. It has
+ * no UVs: opal doesn't use them, and a picture laid across teeth brings its own.
  */
-export function patchGeo(def: ToothDef, rise: number, inset: number, lift: number, u0 = 0, u1 = 1, v0 = 0, v1 = 1) {
+export function patchGeo(def: ToothDef, rise: number, inset: number, lift: number) {
   const ol = outline(def, rise, inset, 72);
   const NR = 7;
   const pos: number[] = [];
-  const uv: number[] = [];
   const idx: number[] = [];
   const P = new THREE.Vector3();
   const N = new THREE.Vector3();
   const yc = def[2] * 0.45;
-  const w = def[1];
-  const h = def[2];
   const f = face(def);
   let r: number, k: number;
   const put = (x: number, y: number) => {
     facePoint(def, x, y, P, N, f);
     P.addScaledVector(N, lift);
     pos.push(P.x * MM, P.y * MM, P.z * MM);
-    uv.push(u0 + (x / w + 0.5) * (u1 - u0), v0 + (y / h) * (v1 - v0));
   };
   put(0, yc);
   for (r = 1; r <= NR; r++) for (k = 0; k < 72; k++) put((ol[k][0] * r) / NR, yc + ((ol[k][1] - yc) * r) / NR);
@@ -740,7 +735,7 @@ export function patchGeo(def: ToothDef, rise: number, inset: number, lift: numbe
       idx.push(a, c, b, b, c, d);
     }
   }
-  return orient(bufGeo(pos, idx, uv), false);
+  return orient(bufGeo(pos, idx), false);
 }
 
 /** A panel kept per tooth shape (opal, letters on one tooth): shared, never disposed. */
@@ -762,34 +757,36 @@ export function rimGeo(def: ToothDef, rise: number, inset: number, tube: number)
 }
 
 /**
- * An open face: the part of the cap that is cut away, as an alpha map (white =
- * metal kept). The prototype paints it on a canvas; this is the same picture
- * as raw pixels (row 0 at the bottom, as a data texture reads), so it needs no page.
+ * A cap's cut-away as an alpha map (white = metal kept), laid out for capGeo's UVs. `keep` says how far
+ * inside the kept metal a point of the face is (mm, minus = cut away); `soft` is how wide the edge fades (mm).
+ * The prototype paints it on a canvas; this is the same picture as raw pixels (row 0 at the bottom, as a
+ * data texture reads), so it needs no page.
  */
+export function paintMask(def: ToothDef, soft: number, keep: (x: number, y: number) => number) {
+  const W = 144;
+  const H = 192;
+  const data = new Uint8Array(W * H * 4);
+  for (let r = 0; r < H; r++) {
+    for (let i = 0; i < W; i++) {
+      const v = Math.round(255 * Math.min(1, Math.max(0, 0.5 + keep(((i + 0.5) / W - 0.5) * def[1], ((r + 0.5) / H) * (def[2] + 2) - 1) / soft)));
+      const k = (r * W + i) * 4;
+      data[k] = data[k + 1] = data[k + 2] = v;
+      data[k + 3] = 255;
+    }
+  }
+  const t = new THREE.DataTexture(data, W, H, THREE.RGBAFormat);
+  t.minFilter = t.magFilter = THREE.LinearFilter;
+  t.generateMipmaps = false;
+  t.needsUpdate = true;
+  return t;
+}
+
+/** An open face: the part of the cap that is cut away. */
 export function maskTex(def: ToothDef, rise: number) {
   return memo(`m${dkey(def, rise)}`, () => {
-    const W = 144;
-    const H = 192;
-    const data = new Uint8Array(W * H * 4);
-    const w = def[1];
-    const h = def[2];
     const f = face(def);
     const R = reach(def, rise);
-    for (let r = 0; r < H; r++) {
-      for (let i = 0; i < W; i++) {
-        const u = (i + 0.5) / W;
-        const v = (r + 0.5) / H;
-        const keep = Math.round(255 * Math.min(1, Math.max(0, 0.5 + (WIN - inFrom(R, f, (u - 0.5) * w, v * (h + 2) - 1)) / 0.2)));
-        const k = (r * W + i) * 4;
-        data[k] = data[k + 1] = data[k + 2] = keep;
-        data[k + 3] = 255;
-      }
-    }
-    const t = new THREE.DataTexture(data, W, H, THREE.RGBAFormat);
-    t.minFilter = t.magFilter = THREE.LinearFilter;
-    t.generateMipmaps = false;
-    t.needsUpdate = true;
-    return t;
+    return paintMask(def, 0.2, (x, y) => WIN - inFrom(R, f, x, y));
   });
 }
 

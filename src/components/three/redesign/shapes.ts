@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { ShapeId, ShapeLook } from '../../../lib/renderSpec';
-import { CAP_OFF, dkey, facePoint, memo, MM, orient, bufGeo, toFace, WIN, type ToothDef } from './sculpt';
+import { CAP_OFF, dkey, facePoint, memo, MM, orient, bufGeo, paintMask, toFace, WIN, type ToothDef } from './sculpt';
 
 // Hearts, stars and crosses, made the way real pieces are (MAG-201 step 4). In photos of real work the shape
 // is never a thin plate laid on a gold cap. It is one of three things:
@@ -132,26 +132,8 @@ const cutout = (def: ToothDef, rise: number, id: ShapeId, upper: boolean) =>
   memo(`sc${dkey(def, rise)}${id}${upper}`, () => fit(def, rise, id, upper, 1.15, def[2] * 0.27));
 
 /** The cap's cut-away for a shape, laid out as maskTex (white = metal kept). `band`: only a strip along the biting edge is kept. */
-function shapeMask(def: ToothDef, rise: number, key: string, keep: (x: number, y: number) => number) {
-  return memo(`sm${dkey(def, rise)}${key}`, () => {
-    const W = 144;
-    const H = 192;
-    const data = new Uint8Array(W * H * 4);
-    for (let r = 0; r < H; r++) {
-      for (let i = 0; i < W; i++) {
-        const v = Math.round(255 * Math.min(1, Math.max(0, 0.5 + keep(((i + 0.5) / W - 0.5) * def[1], ((r + 0.5) / H) * (def[2] + 2) - 1) / 0.16)));
-        const k = (r * W + i) * 4;
-        data[k] = data[k + 1] = data[k + 2] = v;
-        data[k + 3] = 255;
-      }
-    }
-    const t = new THREE.DataTexture(data, W, H, THREE.RGBAFormat);
-    t.minFilter = t.magFilter = THREE.LinearFilter;
-    t.generateMipmaps = false;
-    t.needsUpdate = true;
-    return t;
-  });
-}
+const shapeMask = (def: ToothDef, rise: number, key: string, keep: (x: number, y: number) => number) =>
+  memo(`sm${dkey(def, rise)}${key}`, () => paintMask(def, 0.16, keep));
 
 export const cutoutMask = (def: ToothDef, rise: number, id: ShapeId, upper: boolean) => {
   const p = cutout(def, rise, id, upper);

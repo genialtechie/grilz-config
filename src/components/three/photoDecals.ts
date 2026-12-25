@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { ToothLook } from './redesign/dress';
 
 // Photo grillz in 3D (MAG-148): the customer's picture across each run of
 // neighbouring photo teeth, laid like the letters (inscriptions.ts): one
@@ -22,6 +23,10 @@ export function photoRuns(indices: number[]): number[][] {
   });
   return runs;
 }
+
+/** What the photo panels are laid from: which teeth, and the shape of each. The metal is not part of it (the gold rim is the cap's own). */
+export const photoLayoutKey = (looks: ReadonlyArray<Pick<ToothLook, 'type' | 'fang' | 'cut'> | null>) =>
+  looks.flatMap((t, index) => (t?.type === 'photo' ? [`${index}${t.fang}${t.cut}`] : [])).join(',');
 
 /** The picture (or the stand-in) on a canvas the shape of the run's face (width over height). */
 function drawPhoto(image: HTMLImageElement | null, aspect: number): HTMLCanvasElement {
