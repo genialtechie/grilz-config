@@ -60,13 +60,25 @@ export async function editPhoto(options: {
   form.append('n', '1');
   const remaining = options.deadline ? options.deadline - Date.now() : 100_000;
   if (remaining < 15_000) throw new ImageError(504, 'The photo took too long. Please try again.', 'failed');
+  // A timeout or a dropped connection fails like any other bad answer, so the caller settles the render.
+  const dropped = (error: unknown) => {
+    console.error('openai image unreachable', error instanceof Error ? error.message : error);
+    const late = error instanceof Error && error.name === 'TimeoutError';
+    return late ? new ImageError(504, 'The photo took too long. Please try again.', 'failed') : new ImageError(502, 'The renderer is unavailable. Please try again.', 'failed');
+  };
   const response = await fetch(ENDPOINT, {
     method: 'POST',
     headers: { Authorization: `Bearer ${options.apiKey}` },
     body: form,
     signal: AbortSignal.timeout(remaining),
+  }).catch((error: unknown) => {
+    throw dropped(error);
   });
-  const body = (await response.json().catch(() => ({}))) as {
+  const body = (await response.json().catch((error: unknown) => {
+    // Not JSON is answered below, by status; a drop halfway through is a drop.
+    if (error instanceof SyntaxError) return {};
+    throw dropped(error);
+  })) as {
     data?: { b64_json?: string }[];
     usage?: Parameters<typeof usageCost>[0];
     error?: { message?: string; code?: string; type?: string };

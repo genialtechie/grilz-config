@@ -531,7 +531,10 @@ async function openaiPhoto(input: {
     try {
       result = await editPhoto({ apiKey, image: still.image, prompt, quality, model: env.OPENAI_IMAGE_MODEL, deadline });
     } catch (error) {
-      if (!(error instanceof ImageError)) throw error;
+      if (!(error instanceof ImageError)) {
+        defer(settle('failed', calls + 1, undefined, undefined, { provider: 'openai', costUsd: cost }).catch(() => {}));
+        throw error;
+      }
       if (error.code === 'paused') {
         defer(settle('paused', calls, undefined, undefined, { provider: 'openai', costUsd: cost }).catch(() => {}));
         return fail(503, PAUSED, 'paused');
