@@ -95,4 +95,12 @@ describe('routing: our own hosts', () => {
     expect(await outcome('https://vvslab.io/b/no-domain-shop')).toBe('next');
     expect(await outcome('https://vvslab.io/b/gold-embed?embed=1')).toBe('next');
   });
+
+  it('keeps a draft preview on vvslab.io, where the shop member is signed in, even with an active domain', async () => {
+    vi.stubEnv('SUPABASE_URL', 'https://db.test');
+    vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY', 'key');
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json([{ domain: 'goldmouth.com' }])));
+    expect(await outcome('https://vvslab.io/b/gold-draft?preview=4')).toBe('next');
+    expect(await outcome('https://vvslab.io/b/gold-draft')).toEqual({ status: 308, location: 'https://goldmouth.com/' });
+  });
 });
