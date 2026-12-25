@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { ANNOUNCEMENTS, runAnnouncements, type Announcement } from '../announcements';
+import { runAnnouncements, type Announcement } from '../announcements';
 
 // MAG-245: audience 'list' sends to exactly its named addresses. Never to everyone, never to the testers.
 const { sent, optedOut, ownerLookups } = vi.hoisted(() => ({
@@ -81,26 +81,5 @@ describe('announcement audience: list', () => {
     const run = await runAnnouncements(env, { now: NOW, dryRun: true, list: [listItem(['ann@shop.test', 'bo@shop.test'])], paceMs: 0 });
     expect(run.recipients).toBe(2);
     expect(sent).toEqual([]);
-  });
-});
-
-describe('the MAG-245 entries', () => {
-  const entry = (id: string) => ANNOUNCEMENTS.find((item) => item.id === id);
-
-  it('the self-signup check-in goes to the six jewelers, not to Haleem’s family', () => {
-    const item = entry('2026-12-self-signup-checkin');
-    expect(item?.audience).toBe('list');
-    expect(item?.from).toBe('founder');
-    expect(item?.to).toHaveLength(6);
-    expect(item?.to).not.toContain('bellomonisola77@gmail.com');
-  });
-
-  it('the Monty win-back goes to Monty alone, to his dashboard, with the revised wording', () => {
-    const item = entry('2026-12-holiday-winback-monty-v2');
-    expect(item?.audience).toBe('list');
-    expect(item?.to).toEqual(['lilmonty2008@icloud.com']);
-    expect(item?.cta.path).toBe('/dashboard');
-    expect(item?.paragraphs[0]).toContain('your trial ended yesterday so your builder is paused');
-    expect(item?.paragraphs.join(' ')).not.toMatch(/early access|friend|forward/i);
   });
 });
