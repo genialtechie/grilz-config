@@ -135,7 +135,8 @@ describe('the alert about a trial ending', () => {
     const warned = await lastDay({ member_invites: owned('a') });
     expect(warned.text).toContain('Owner: a@x.test. They got the warning email today. Extend');
     expect(warned.html).toContain('They got the warning email today.');
-    for (const tables of [{}, { member_invites: owned('a'), email_unsubscribes: [{ email: 'a@x.test', topic: 'tips' }] }]) {
+    const unwarned: Record<string, Row[]>[] = [{}, { member_invites: owned('a'), email_unsubscribes: [{ email: 'a@x.test', topic: 'tips' }] }];
+    for (const tables of unwarned) {
       sent = [];
       const alert = await lastDay(tables);
       expect(alert.text).not.toContain('They got');
