@@ -261,10 +261,12 @@ function Configurator() {
   const render = useAiRender(tenant.slug);
   const [lead, setLead] = useState<Lead | null>(null);
   const [receipt, setReceipt] = useState<LeadReceipt | null>(null);
+  /** The design as it was sent, with its receipt. */
+  const sent = useRef<{ spec: string; receipt: LeadReceipt | null } | null>(null);
   const [depositError, setDepositError] = useState('');
+  const [depositBusy, setDepositBusy] = useState(false);
   const [showPhoto, setShowPhoto] = useState(false);
   // "Roll it" (MAG-213): null until the customer types, then their budget in
-  const [depositBusy, setDepositBusy] = useState(false);
   // whole dollars; the roll message holds the nothing-fits note when no set fits.
   const [budgetInput, setBudgetInput] = useState<string | null>(null);
   const [rollMessage, setRollMessage] = useState<string | null>(null);
@@ -354,10 +356,10 @@ function Configurator() {
   const deposit = depositFor(tenant.config.deposit, pricing.total);
   const brand = tenant.config.brand;
   const priceHidden = tenant.config.pricing.display === 'hidden';
-  const totalText = (value: number) => displayTotal(tenant.config.pricing, value, formatPrice).text;
-  const totalCost = pricing.total;
   /** A shop with no photo allowance never gets one: don't offer it. */
   const takesPhotos = tenant.config.ai.monthlyGenerations > 0;
+  const totalText = (value: number) => displayTotal(tenant.config.pricing, value, formatPrice).text;
+  const totalCost = pricing.total;
   // "Roll it" prefill: $200 above the floored $100 of the current total, so
   // the roll always has at least $100 of headroom ($101-$200) to improve on
   // what the customer already has (a prefill equal to the total, or $1
@@ -561,7 +563,8 @@ function Configurator() {
 
   const startRender = async () => {
     const capture = await captureDesign();
-    if (capture) renderCapture(capture, null);
+    // Trying again for the design that was sent: its photo still belongs with the lead.
+    if (capture) renderCapture(capture, sent.current && JSON.stringify(capture.spec) === sent.current.spec ? sent.current.receipt : null);
   };
 
   const handleLeadSubmit = async (submitted: Lead, extras: LeadExtras): Promise<string | null> => {
@@ -673,6 +676,7 @@ function Configurator() {
     render.reset();
     setLead(null);
     setReceipt(null);
+    sent.current = null;
     setShowPhoto(false);
     setDepositReached(false);
     resetAll();
@@ -795,16 +799,17 @@ function Configurator() {
       // isn't blocked as a popup, then send it to Stripe's checkout page.
       const tab = window.open('', '_blank');
       setDepositError('');
+      setDepositBusy(true);
       void fetch('/api/deposit', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ leadId: receipt.leadId, token: receipt.token }) })
         .then(async (response) => {
           const body = (await response.json().catch(() => ({}))) as { url?: string; message?: string };
           if (!response.ok || !body.url) throw new Error(body.message ?? 'Card deposits aren’t available right now. The shop will reach out to you.');
           if (tab) tab.location.href = body.url;
           else window.location.href = body.url;
+          setDepositReached(true);
         })
         .catch((error: Error) => {
           tab?.close();
-      setDepositBusy(true);
           setDepositError(error.message);
         })
         .finally(() => setDepositBusy(false));
@@ -814,7 +819,6 @@ function Configurator() {
     setDepositReached(true);
   };
 
-          setDepositReached(true);
   const handleInspiration = async (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     event.target.value = '';
