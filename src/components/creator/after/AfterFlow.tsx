@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Turnstile } from '../../Turnstile';
+import { Turnstile, useTurnstile } from '../../Turnstile';
 import { trackAnalyticsEvent } from '../../../lib/analytics';
 import { addToLead, checkPromo, submitLead, type LeadReceipt } from '../../../lib/leads';
-import { confirmPhoneCode, forgetPhone, freshPhoneToken, rememberedPhone, startPhoneCode } from '../../../lib/phoneAuth';
+import { confirmPhoneCode, forgetPhone, freshPhoneToken, phoneTokenIsOld, rememberedPhone, startPhoneCode, warmPhoneCode } from '../../../lib/phoneAuth';
 import { depositFor, priceBreakdown } from '../../../lib/pricing';
 import { promoTerms, type Promo } from '../../../lib/promo';
-import { VISION_MAX, type MoldId, type RenderSpec } from '../../../lib/renderSpec';
+import type { MoldId, RenderSpec } from '../../../lib/renderSpec';
 import { useAiRender } from '../../../lib/hooks/useAiRender';
 import { policyAnswer } from '../../../lib/tenant/policies';
 import { useTenant } from '../../../lib/tenant/useTenant';
@@ -28,13 +28,14 @@ import {
   canSendAnyway,
   shopNameFor,
   studioPhotoArgs,
+  wordsForShop,
   type ContactError,
   type DepositState,
   type Screen,
 } from './afterLogic';
 import { CodeScreen } from './CodeScreen';
 import { Photo, type PhotoStatus } from './Photo';
-import { SentScreen, type FieldState } from './SentScreen';
+import { PaidScreen, SentScreen, type FieldState } from './SentScreen';
 import { YourGrill } from './YourGrill';
 import { PAID_STORAGE_KEY, clearDepositReturn, isDepositReturn, loadSent, markPaid, rememberName, rememberedName, saveSent } from './sentRecord';
 import './after.css';
@@ -59,7 +60,9 @@ export function AfterFlow({ design, onTotal, onKeepEditing, onStartOver }: After
 
   // Back from paying the deposit (?deposit=paid): straight to Sent, with "Order started".
   const [returning] = useState(() => (isDepositReturn() ? loadSent(tenant.slug) : null));
-  const [screen, setScreen] = useState<Screen>(returning ? 'sent' : 'grill');
+  // Paid, but the design was sent from another browser: "Order started" without its details, never the send form.
+  const [paidElsewhere] = useState(() => isDepositReturn() && !returning);
+  const [screen, setScreen] = useState<Screen>(returning || paidElsewhere ? 'sent' : 'grill');
 
   // ---------- screen 1 ----------
   const [mold, setMold] = useState<MoldId | undefined>(() => pickFitting(fittings, design.spec.mold));
@@ -81,9 +84,11 @@ export function AfterFlow({ design, onTotal, onKeepEditing, onStartOver }: After
   const [promo, setPromo] = useState<Promo | null>(null);
   const [promoMessage, setPromoMessage] = useState('');
   const [promoBusy, setPromoBusy] = useState(false);
-  const [turnstile, setTurnstile] = useState<string | null>(null);
+  const human = useTurnstile();
   const [busy, setBusy] = useState<'texting' | 'sending' | 'checking' | null>(null);
   const [sendError, setSendError] = useState('');
+  // Set at once, where `busy` waits for a render: a second tap can't send the design twice.
+  const sending = useRef(false);
 
   // ---------- screen 2 ----------
   const [code, setCode] = useState('');
@@ -112,10 +117,14 @@ export function AfterFlow({ design, onTotal, onKeepEditing, onStartOver }: After
   const codeRef = useRef<HTMLInputElement>(null);
   const root = useRef<HTMLDivElement>(null);
 
-  // The design as it goes to the shop: the fitting and add-ons picked here, their own words as "their idea".
+  // The design as it goes to the shop: the fitting and add-ons picked here, their own words as "their idea"
+  // (or in the note, at a shop that doesn't take ideas).
+  const takesIdeas = tenant.config.catalog.vision;
+  const typedIdea = design.spec.vision;
+  const ideaWords = design.idea?.words ?? '';
   const spec: RenderSpec = useMemo(
-    () => ({ ...design.spec, mold, addOns, vision: design.spec.vision || (design.idea?.words ?? '').slice(0, VISION_MAX) }),
-    [design.spec, design.idea?.words, mold, addOns],
+    () => ({ ...design.spec, mold, addOns, vision: wordsForShop(typedIdea, ideaWords, '', takesIdeas).vision }),
+    [design.spec, typedIdea, ideaWords, takesIdeas, mold, addOns],
   );
   const breakdown = useMemo(
     () => (spec.teeth.length ? priceBreakdown(tenant.config.pricing, spec.teeth, spec, catalogAddOns, promo) : null),
@@ -152,10 +161,9 @@ export function AfterFlow({ design, onTotal, onKeepEditing, onStartOver }: After
 
   // Back from the deposit: say so, and tell the tab they paid from.
   useEffect(() => {
-    if (!returning) return;
-    markPaid(returning.receipt.leadId);
-    clearDepositReturn();
-  }, [returning]);
+    if (returning) markPaid(returning.receipt.leadId);
+    if (returning || paidElsewhere) clearDepositReturn();
+  }, [returning, paidElsewhere]);
 
   // Paid in the other tab (Stripe's return lands there): "Order started" here too.
   useEffect(() => {
@@ -170,17 +178,29 @@ export function AfterFlow({ design, onTotal, onKeepEditing, onStartOver }: After
     return () => window.removeEventListener('storage', listen);
   }, [receipt]);
 
+  // The phone library downloads while they type, not after the tap. A remembered phone needs it only to refresh an old proof.
+  useEffect(() => {
+    if (screen === 'grill' && phoneTokenIsOld()) warmPhoneCode();
+  }, [screen]);
+
   // The builder's stage, if it offers a place for the photo.
   useEffect(() => {
     if (screen === 'sent') setStage(document.querySelector<HTMLElement>('[data-after-photo]'));
   }, [screen]);
 
   // ---------- sending ----------
+  // Not sent: back to Your grill, where the reason shows and Send works again (a used code can't be typed twice).
+  const notSent = (reason: string) => {
+    sending.current = false;
+    setBusy(null);
+    setSendError(reason);
+    setCode('');
+    setScreen('grill');
+  };
+
   const deliver = async (to: string, phoneToken: string) => {
-    if (tenant.preview) {
-      setSendError('This is a preview. Publish the shop to take designs.');
-      return;
-    }
+    if (tenant.preview) return notSent('This is a preview. Publish the shop to take designs.');
+    sending.current = true;
     setBusy('sending');
     setSendError('');
     // A photo is asked for only once the lead is stored: each costs money.
@@ -190,18 +210,18 @@ export function AfterFlow({ design, onTotal, onKeepEditing, onStartOver }: After
       configVersion: tenant.version,
       name: name.trim(),
       contact: to,
-      note: note.trim() || undefined,
+      note: wordsForShop(typedIdea, ideaWords, note, takesIdeas).note || undefined,
       spec,
       preview: design.preview,
       photo,
-      turnstile: turnstile ?? undefined,
+      turnstile: await human.take(),
       promo: promo?.code,
       website: '',
       elapsedMs: Math.round(performance.now()),
       phoneToken,
     });
-    setBusy(null);
     if (!outcome.ok) {
+      human.renew();
       trackAnalyticsEvent('creator_lead_failed', { reason: outcome.code });
       if (outcome.code === 'promo') {
         setPromo(null);
@@ -209,6 +229,7 @@ export function AfterFlow({ design, onTotal, onKeepEditing, onStartOver }: After
       }
       if (outcome.code === 'phone' || outcome.code === 'unverified') {
         // The phone's proof expired (the server says "unverified"): forget it and verify again with a code.
+        sending.current = false;
         forgetPhone();
         setRemembered(null);
         setPhone(formatPhone(to));
@@ -216,10 +237,10 @@ export function AfterFlow({ design, onTotal, onKeepEditing, onStartOver }: After
         if (next === 'code') await textCode(to);
         return;
       }
-      setSendError(outcome.error);
-      if (screen === 'code') setCode('');
-      return;
+      return notSent(outcome.error);
     }
+    sending.current = false;
+    setBusy(null);
     trackAnalyticsEvent('creator_lead_sent', { lead_id: outcome.receipt.leadId, with_promo: Boolean(promo?.code), photo });
     rememberName(name);
     saveSent({ tenant: tenant.slug, receipt: outcome.receipt, name: name.trim(), phone: to, at: Date.now() });
@@ -236,7 +257,7 @@ export function AfterFlow({ design, onTotal, onKeepEditing, onStartOver }: After
 
   // Send the lead without a verified phone: the shopper's typed number, phone_verified false.
   const sendAnywayNow = () => {
-    if (busy) return;
+    if (busy || sending.current) return;
     setSendAnyway(false);
     setFieldError(null);
     void deliver(phone, '');
@@ -255,6 +276,9 @@ export function AfterFlow({ design, onTotal, onKeepEditing, onStartOver }: After
         } else {
           setFieldError({ field: 'phone', message: started.error });
         }
+        // The message is under the phone field, on Your grill.
+        setCode('');
+        setScreen('grill');
         phoneRef.current?.focus();
       }
       return;
@@ -269,7 +293,7 @@ export function AfterFlow({ design, onTotal, onKeepEditing, onStartOver }: After
   };
 
   const send = () => {
-    if (busy) return;
+    if (busy || sending.current) return;
     setSendError('');
     const error = contactError({ name, phone }, Boolean(verified));
     setFieldError(error);
@@ -281,8 +305,11 @@ export function AfterFlow({ design, onTotal, onKeepEditing, onStartOver }: After
     }
     const next = nextScreen('grill', { type: 'send', verified: Boolean(verified) });
     // Firebase proofs last an hour: refresh it first; a stale one comes back "unverified" and asks for a code again.
-    if (next === 'sending' && verified) void freshPhoneToken().then((fresh) => deliver(verified.phone, fresh ?? verified.token));
-    else void textCode(phone);
+    if (next === 'sending' && verified) {
+      sending.current = true;
+      setBusy('sending');
+      void freshPhoneToken().then((fresh) => deliver(verified.phone, fresh ?? verified.token));
+    } else void textCode(phone);
   };
 
   const confirm = async (full: string) => {
@@ -471,6 +498,9 @@ export function AfterFlow({ design, onTotal, onKeepEditing, onStartOver }: After
               setSendAnyway(false);
             }
           }}
+          onContactFocus={() => {
+            if (!verified) warmPhoneCode();
+          }}
           sendAnyway={sendAnyway}
           onSendAnyway={sendAnywayNow}
           error={fieldError}
@@ -510,7 +540,8 @@ export function AfterFlow({ design, onTotal, onKeepEditing, onStartOver }: After
           onBack={() => back(false)}
         />
       )}
-      {screen === 'sent' && (
+      {screen === 'sent' && paidElsewhere && <PaidScreen shop={shop} onStartOver={onStartOver} />}
+      {screen === 'sent' && !paidElsewhere && (
         <SentScreen
           shop={shop}
           headRef={headRef}
@@ -541,8 +572,8 @@ export function AfterFlow({ design, onTotal, onKeepEditing, onStartOver }: After
           onStartOver={onStartOver}
         />
       )}
-      {screen === 'sent' && stage && createPortal(<div className="after-photo-portal">{photo}</div>, stage)}
-      {screen !== 'sent' && <Turnstile onToken={setTurnstile} />}
+      {screen === 'sent' && !paidElsewhere && stage && createPortal(<div className="after-photo-portal">{photo}</div>, stage)}
+      {screen !== 'sent' && <Turnstile key={human.widget} onToken={human.onToken} />}
     </div>
   );
 }

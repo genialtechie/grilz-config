@@ -45,19 +45,64 @@ export type SentScreenProps = {
   onStartOver: () => void;
 };
 
+/** What happens next: the four steps after a design is sent. The pictures show only when there's a still here. */
+function NextSteps({ shop, mold, still, finalPhoto }: { shop: string; mold?: MoldId; still?: string; finalPhoto?: string | null }) {
+  const id = useId();
+  const steps: { title: string; hint?: string; thumb: ReactNode }[] = [
+    { title: `${shop} texts you`, thumb: <MessageCircle aria-hidden /> },
+    { title: 'Fitting', hint: mold && FIT_WORDS[mold].title, thumb: mold ? FIT_ICON[mold] : <Package aria-hidden /> },
+    { title: 'They make it', thumb: still && <img alt="" src={still} /> },
+    { title: 'It’s yours', thumb: still && <img alt="" src={finalPhoto ?? still} /> },
+  ];
+  return (
+    <section className="sect" aria-labelledby={`${id}-next`}>
+      <h3 className="sec" id={`${id}-next`}>
+        What happens next
+      </h3>
+      <ol className="steps">
+        {steps.map((step, index) => (
+          <li key={step.title}>
+            <span className="n" aria-hidden>
+              {index + 1}
+            </span>
+            <span className="txt">
+              <b>{step.title}</b>
+              {step.hint && <span className="ins">{step.hint}</span>}
+            </span>
+            {step.thumb && <span className="prev">{step.thumb}</span>}
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
+}
+
+/**
+ * Back from paying where this browser has no record of the design: the deposit was opened from the email, on another
+ * device, or from a builder inside the shop's own site. The payment went through, so it says so and never asks to send.
+ */
+export function PaidScreen({ shop, onStartOver }: { shop: string; onStartOver: () => void }) {
+  return (
+    <>
+      <div className="after-head">
+        <h2 tabIndex={-1}>{depositWords(shop, 0, 'paid').title}</h2>
+      </div>
+      <div className="after-body">
+        <NextSteps shop={shop} />
+        <button type="button" className="link" onClick={onStartOver}>
+          Start a new build
+        </button>
+      </div>
+    </>
+  );
+}
+
 /** Screen 3, Sent: the photo develops, the deposit, one small card while it develops, what happens next. */
 export function SentScreen(props: SentScreenProps) {
   const id = useId();
   const { shop, deposit } = props;
   const words = sentWords(shop, props.phone, props.photoAsked);
   const buttons = sentFooter(deposit?.state ?? null, deposit?.amount ?? 0);
-  const fit = props.mold ? FIT_WORDS[props.mold] : null;
-  const steps: { title: string; hint?: string; thumb: ReactNode }[] = [
-    { title: `${shop} texts you`, thumb: <MessageCircle aria-hidden /> },
-    { title: 'Fitting', hint: fit?.title, thumb: props.mold ? FIT_ICON[props.mold] : <Package aria-hidden /> },
-    { title: 'They make it', thumb: <img alt="" src={props.still} /> },
-    { title: 'It’s yours', thumb: <img alt="" src={props.finalPhoto ?? props.still} /> },
-  ];
   return (
     <>
       <div className="after-head" aria-live="polite">
@@ -163,25 +208,7 @@ export function SentScreen(props: SentScreenProps) {
           </div>
         </section>
 
-        <section className="sect" aria-labelledby={`${id}-next`}>
-          <h3 className="sec" id={`${id}-next`}>
-            What happens next
-          </h3>
-          <ol className="steps">
-            {steps.map((step, index) => (
-              <li key={step.title}>
-                <span className="n" aria-hidden>
-                  {index + 1}
-                </span>
-                <span className="txt">
-                  <b>{step.title}</b>
-                  {step.hint && <span className="ins">{step.hint}</span>}
-                </span>
-                <span className="prev">{step.thumb}</span>
-              </li>
-            ))}
-          </ol>
-        </section>
+        <NextSteps shop={shop} mold={props.mold} still={props.still} finalPhoto={props.finalPhoto} />
 
         <button type="button" className="link" onClick={props.onStartOver}>
           Start a new build

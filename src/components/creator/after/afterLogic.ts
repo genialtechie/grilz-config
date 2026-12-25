@@ -2,7 +2,7 @@
 // Screens: 1. Your grill (the studio photo, a phone to check they're human, the price) → 2. the code →
 // 3. Sent (the photo, the fitting). Reordered Dec 22: in three weeks 31
 // people finished a design on /configurator, 10 tapped Send and none became a lead.
-import type { MoldId } from '../../../lib/renderSpec';
+import { VISION_MAX, type MoldId } from '../../../lib/renderSpec';
 import type { PhotoStill } from '../../../lib/photoStage';
 
 export type Screen = 'grill' | 'code' | 'sent';
@@ -203,6 +203,18 @@ export const studioPhotoArgs = (design: { preview: string; masks?: { kind: strin
   masks: design.masks ?? [],
   photo: design.photo ?? null,
 });
+
+/** The longest note the server keeps (server/leads.ts). */
+const NOTE_MAX = 300;
+
+/**
+ * Where the shopper's own words go. A shop that takes ideas gets them on the design; one that doesn't has every
+ * design with ideas on it refused, so there the words join the note instead.
+ */
+export const wordsForShop = (typed: string, words: string, note: string, takesIdeas: boolean) =>
+  takesIdeas
+    ? { vision: typed || words.slice(0, VISION_MAX), note: note.trim() }
+    : { vision: '', note: [note.trim(), words.trim() || typed.trim()].filter(Boolean).join(' / ').slice(0, NOTE_MAX) };
 
 /** A handle as they typed it ("[Shop] sees it as you typed it"), only trimmed and capped. */
 export const cleanHandle = (value: string) => value.trim().slice(0, 40);
