@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef } from 'react';
 import { useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
 import * as THREE from 'three';
 import { loadInscriptionFont, INSCRIPTION_DECAL } from './inscriptions';
-import { loadPhoto, PHOTO_DECAL, photoRuns } from './photoDecals';
+import { loadPhoto, PHOTO_DECAL, photoLayoutKey, photoRuns } from './photoDecals';
 import { PRESCULPT_STEPS, presculptSteps, runSteps, warmLook, type Idle } from './redesign/warm';
 import { capShape, dressTooth, toothLook, type ToothLook } from './redesign/dress';
 import { Glints } from './redesign/glints';
@@ -357,7 +357,7 @@ function GrillzModel({
 
   // Photo teeth: the customer's picture (or the stand-in) across each run of neighbouring photo teeth.
   const photoTeeth = looks.flatMap((t, index) => (t?.type === 'photo' ? [index] : []));
-  const photoKey = `${photoTeeth.join(',')}|${shapeKey}`;
+  const photoKey = photoLayoutKey(looks);
   useEffect(() => {
     const disposed = new Set<THREE.Material>();
     piece.teeth.forEach((slot) => clearOverlay(slot, PHOTO_DECAL, disposed));
