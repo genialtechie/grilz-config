@@ -383,22 +383,31 @@ function GrillzModel({
 
   const handleToothClick = (event: ThreeEvent<MouseEvent>) => tapPiece(event, { isSelectionMode, toggleToothSelection, onFocusTooth });
 
+  // The pointing hand, only where there is a mouse and teeth can be picked: a hover handler makes
+  // every pointer move test the whole piece (245,000 triangles).
+  const hovers = isSelectionMode && canHover();
+  useEffect(() => {
+    if (!hovers) return;
+    return () => {
+      document.body.style.cursor = 'default';
+    };
+  }, [hovers]);
+
   return (
     <>
-      <primitive
-        object={piece.root}
-        onClick={handleToothClick}
-        onPointerOver={() => {
-          if (isSelectionMode) document.body.style.cursor = 'pointer';
-        }}
-        onPointerOut={() => {
-          document.body.style.cursor = 'default';
-        }}
-      />
+      <primitive object={piece.root} onClick={handleToothClick} onPointerOver={hovers ? showHand : undefined} onPointerOut={hovers ? hideHand : undefined} />
       <primitive object={glints.points} />
     </>
   );
 }
+
+const canHover = () => typeof window !== 'undefined' && Boolean(window.matchMedia?.('(hover: hover)').matches);
+const showHand = () => {
+  document.body.style.cursor = 'pointer';
+};
+const hideHand = () => {
+  document.body.style.cursor = 'default';
+};
 
 const reducedMotion = () => typeof window !== 'undefined' && Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
 
