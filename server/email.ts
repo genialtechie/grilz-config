@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+
 // Email through Resend. Without RESEND_API_KEY nothing is sent and callers
 // record the lead as "email skipped", so leads are never lost. Marketing mail
 // goes out from its own subdomain (EMAIL_MARKETING_FROM_DOMAIN), so a
@@ -27,6 +29,8 @@ export type Email = {
   replyTo?: string[];
   attachments?: Attachment[];
   headers?: Record<string, string>;
+  /** Resend sends one email per key (kept 24 hours), so a caller that may send again passes its own. */
+  idempotencyKey?: string;
 };
 
 export type SendResult = { ok: true; id: string } | { ok: false; reason: 'not_configured' | 'rejected' | 'unreachable'; detail?: string };
@@ -37,21 +41,30 @@ export const fromDomain = (env: EmailEnv, stream: Email['stream'] = 'transaction
 /** Display names can't carry quotes or angle brackets into the From header. */
 const safeName = (name: string) => name.replace(/["<>\r\n]/g, '').slice(0, 60);
 
+/** Per attempt. Short enough that a stalled send still gets its retry before the function's own limit. */
+const TIMEOUT_MS = 10_000;
+
+/** Resend was unreachable or busy: the same email may well go through later. */
+export const isTransient = (result: SendResult) => !result.ok && (result.reason === 'unreachable' || (result.reason === 'rejected' && /^(429|5\d\d)/.test(result.detail ?? '')));
+
 /** Sends once, and retries once after a short pause if Resend is unreachable or busy. */
 export async function sendEmail(email: Email, env: EmailEnv): Promise<SendResult> {
-  const first = await sendOnce(email, env);
-  if (first.ok || first.reason === 'not_configured' || (first.reason === 'rejected' && !/^(429|5\d\d)/.test(first.detail ?? ''))) return first;
+  // One key for both attempts: if the first got through and only its answer was lost, the second sends nothing.
+  const key = email.idempotencyKey ?? randomUUID();
+  const first = await sendOnce(email, env, key);
+  if (!isTransient(first)) return first;
   await new Promise((resolve) => setTimeout(resolve, 2000));
-  return sendOnce(email, env);
+  return sendOnce(email, env, key);
 }
 
-async function sendOnce(email: Email, env: EmailEnv): Promise<SendResult> {
+async function sendOnce(email: Email, env: EmailEnv, key: string): Promise<SendResult> {
   if (!env.RESEND_API_KEY || !fromDomain(env, email.stream)) return { ok: false, reason: 'not_configured' };
   if (email.to.length === 0) return { ok: false, reason: 'rejected', detail: 'no recipients' };
   try {
     const response = await fetch(`${env.RESEND_BASE_URL || 'https://api.resend.com'}/emails`, {
       method: 'POST',
-      headers: { Authorization: `Bearer ${env.RESEND_API_KEY}`, 'Content-Type': 'application/json' },
+      headers: { Authorization: `Bearer ${env.RESEND_API_KEY}`, 'Content-Type': 'application/json', 'Idempotency-Key': key },
+      signal: AbortSignal.timeout(TIMEOUT_MS),
       body: JSON.stringify({
         from: `${safeName(email.fromName)} <${email.fromLocal ?? 'leads'}@${fromDomain(env, email.stream)}>`,
         to: email.to,
@@ -69,6 +82,8 @@ async function sendOnce(email: Email, env: EmailEnv): Promise<SendResult> {
       }),
     });
     const body = (await response.json().catch(() => ({}))) as { id?: string; message?: string };
+    // Resend already has an email with this key (sent, or still sending): not a failure.
+    if (response.status === 409) return { ok: true, id: body.id ?? '' };
     if (!response.ok || !body.id) return { ok: false, reason: 'rejected', detail: `${response.status} ${body.message ?? ''}`.trim() };
     return { ok: true, id: body.id };
   } catch (error) {
