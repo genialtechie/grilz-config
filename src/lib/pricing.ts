@@ -594,11 +594,12 @@ export const priceHints = (pricing: TenantPricing) => {
       // A set price changes what the tooth actually costs at set sizes, so
       // say so on the card instead of showing only the per-tooth list price
       // (MAG-204 review): the smallest set size with a price for this metal.
+      // Iced set prices are left out: the card is the plain metal's price.
       // No note for all-in iced or market-quoted metal — set prices apply to
       // neither.
       const setCell = icedStone || metalQuoted(pricing, metal, karat)
         ? undefined
-        : (pricing.setPrices ?? []).filter((tier) => tier.prices[icedKey(metal, karat)] !== undefined).sort((a, b) => a.size - b.size)[0];
+        : (pricing.setPrices ?? []).filter((tier) => tier.type !== 'iced' && tier.prices[icedKey(metal, karat)] !== undefined).sort((a, b) => a.size - b.size)[0];
       const setNote = setCell ? ` · ${setCell.size} teeth $${setCell.prices[icedKey(metal, karat)]}` : '';
       return hint(`${usd(price + surcharge)} / tooth${setNote}`);
     },

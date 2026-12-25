@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { priceBreakdown, volumeHints } from '../pricing';
+import { priceBreakdown, priceHints, volumeHints } from '../pricing';
 import { DEFAULT_SET, type KaratId, type MetalId, type RenderTooth, type ToothDesign } from '../renderSpec';
 import { parseTenantConfig, type TenantPricing } from '../tenant/schema';
 import { VVSLAB_CONFIG } from '../tenant/vvslab';
@@ -57,6 +57,14 @@ describe('iced set tiers — Lawrence’s list', () => {
 
   it.each([1, 6, 12, 20])('%i plain silver teeth are $50 a tooth, with no set price', (count) => {
     expect(total(LAWRENCE, setOf(count, { type: 'plain' }))).toBe(50 * count);
+  });
+
+  it('never shows an iced set price on a metal card, whatever the order of the tiers', () => {
+    expect(total(LAWRENCE, setOf(6, { type: 'plain' }))).toBe(300);
+    expect(priceHints(LAWRENCE).metal('silver', '10k')).toBe('$50 / tooth');
+    // Plain and iced tiers of the same size: the plain one is shown, even stored second.
+    const both: TenantPricing = { ...LAWRENCE, setPrices: [...LAWRENCE.setPrices!, { size: 6, prices: { silver: 270 } }] };
+    expect(priceHints(both).metal('silver', '10k')).toBe('$50 / tooth · 6 teeth $270');
   });
 
   it('shows the iced set saving as its own line', () => {
