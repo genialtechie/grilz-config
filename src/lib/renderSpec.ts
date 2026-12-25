@@ -557,8 +557,8 @@ export const parseRenderSpec = (value: unknown, enabled?: EnabledOptions): Rende
     cut: enabled && enabled.cuts.length === 0 ? 'deep' : spec.cut,
     // Upper row first.
     inscriptions: (inscriptions as Inscription[]).sort((a, b) => a.teeth[0] - b.teeth[0]),
-    // Keep the customer's note to plain printable text: marks and joiners are part of Hindi, Thai, Persian and others.
-    vision: spec.vision.replace(/\uFE0F/g, '').replace(/[^\u200D\u200C\p{L}\p{M}\p{N}\p{P}\p{Zs}$+=<>^`|~]/gu, ' ').trim(),
+    // Keep the customer's note to plain printable text: marks and joiners are part of Hindi, Thai, Persian and others, but a joiner left behind by an emoji is not.
+    vision: spec.vision.replace(/\uFE0F/g, '').replace(/[^\u200D\u200C\p{L}\p{M}\p{N}\p{P}\p{Zs}$+=<>^`|~]/gu, ' ').replace(/([\p{L}\p{M}][\u200C\u200D]+)|[\u200C\u200D]+/gu, '$1').trim(),
     ...(addOns.length ? { addOns: addOns as string[] } : {}),
     ...(spec.mold !== undefined ? { mold: spec.mold as MoldId } : {}),
     ...(charms.length ? { charms: (charms as Charm[]).sort((a, b) => a.tooth - b.tooth) } : {}),
