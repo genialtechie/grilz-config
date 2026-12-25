@@ -49,7 +49,7 @@ const matches = (row: Row, query: URLSearchParams) =>
     throw new Error(`filter not stubbed: ${key}=${rule}`);
   });
 
-export function world(options: { lead?: Row | null; openai?: (call: number) => Promise<Response>; mail?: (call: number) => Response | Promise<Response>; tenants?: (call: number) => Response | null; events?: (row: Row) => Response | null; refused?: string } = {}) {
+export function world(options: { lead?: Row | null; openai?: (call: number) => Promise<Response>; mail?: (call: number) => Response | Promise<Response>; tenants?: (call: number) => Response | null; events?: (row: Row) => Response | null; refused?: string; upload?: () => Promise<Response | null> } = {}) {
   const shop = { id: TENANT, slug: 'gold-lab', name: 'Gold Lab', status: 'live', kind: 'shop', published_version: 3, plan: null, trial_ends_at: null, billing_status: 'active', stripe_charges_enabled: true, tenant_configs: [{ version: 3, config: CONFIG }] };
   const state = {
     leads: options.lead === null ? [] : [options.lead ?? lead()],
@@ -77,6 +77,8 @@ export function world(options: { lead?: Row | null; openai?: (call: number) => P
       if (url.pathname.startsWith('/storage/v1/object/lead-media/')) {
         const path = url.pathname.slice('/storage/v1/object/lead-media/'.length);
         if (method === 'POST') {
+          const refused = await options.upload?.();
+          if (refused) return refused;
           state.files.set(path, init!.body as Uint8Array);
           return Response.json({});
         }

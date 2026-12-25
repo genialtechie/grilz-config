@@ -321,5 +321,12 @@ async function depositLink(db: Db, row: LeadRow, tenant: PublishedTenant, origin
 
 // The 3D capture, only needed when there is no photo yet.
 async function previewIfNoPhoto(db: Db, row: LeadRow) {
-  return row.photo_path ? null : media(db, row.preview_path, 'preview');
+  if (row.photo_path || !row.preview_path) return null;
+  // The capture of a lead sent seconds ago may still be on its way to storage.
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const preview = await media(db, row.preview_path, 'preview');
+    if (preview || Date.now() - Date.parse(row.created_at) > 60_000) return preview;
+    await sleep(1000);
+  }
+  return media(db, row.preview_path, 'preview');
 }

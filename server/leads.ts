@@ -28,6 +28,8 @@ export type Defer = (work: Promise<unknown>) => void;
 
 /** How long the shop's email waits for the studio photo before going without it. */
 export const FALLBACK_MS = 40_000;
+/** The most that email waits for the 3D capture to be stored. */
+const PREVIEW_WAIT_MS = 10_000;
 const MAX_PREVIEW_BYTES = 3 * 1024 * 1024;
 
 const fail = (status: number, error: string, code = 'invalid'): LeadResult => ({ status, body: { error, code } });
@@ -112,7 +114,6 @@ export async function handleLead(payload: unknown, ip: string, env: LeadEnv, def
   if (looksAutomated({ honeypot: body.website, elapsedMs: body.elapsedMs })) {
     return { status: 200, body: { ok: true, leadId: randomUUID(), token: '' } };
   }
-  if (!(await verifyTurnstile(body.turnstile, ip, env))) return fail(400, 'Please confirm you are human and try again.', 'verify');
 
   const name = text(body.name, 80);
   if (name.length < 2) return fail(400, 'Add your name.');
@@ -129,6 +130,8 @@ export async function handleLead(payload: unknown, ip: string, env: LeadEnv, def
   const spec = parseRenderSpec(body.spec, session.config.catalog);
   // An iced combination outside the shop's all-in price table isn't offered (MAG-97).
   if (!spec || spec.teeth.length === 0 || !spec.teeth.every((tooth) => offered(session.config.pricing, tooth))) return fail(400, 'Your design has an option this shop no longer offers. Refresh and try again.', 'design');
+  // The human check works once, so it is only spent on a request that is otherwise ready to send.
+  if (!(await verifyTurnstile(body.turnstile, ip, env))) return fail(400, 'Please confirm you are human and try again.', 'verify');
   const tenantId = await tenantIdFor(tenant, env);
   if (!tenantId) return fail(503, 'Something went wrong. Please try again.', 'unavailable');
   const db = createDb(env);
@@ -166,6 +169,7 @@ export async function handleLead(payload: unknown, ip: string, env: LeadEnv, def
     }
     const leadId = randomUUID();
     const preview = await readPreview(body.preview);
+    const previewPath = preview ? `${tenantId}/${leadId}/preview.jpg` : null;
 
     // A photo will follow when the shop has AI photos and the browser asked for one.
     const wantsPhoto = body.photo === true && photosConfigured(env) && tenant.config.ai.monthlyGenerations > 0;
@@ -186,6 +190,7 @@ export async function handleLead(payload: unknown, ip: string, env: LeadEnv, def
         total: price.total,
         deposit,
         config_version: session.version,
+        preview_path: previewPath,
         source: readSource(body.source),
         ip_hash: ipHash,
         render_status: wantsPhoto ? 'rendering' : 'none',
@@ -205,21 +210,20 @@ export async function handleLead(payload: unknown, ip: string, env: LeadEnv, def
       return fail(429, message, 'throttled');
     }
 
-    // Stored only once the lead is accepted, so throttled requests never reach storage.
-    if (preview) {
-      const path = `${tenantId}/${leadId}/preview.jpg`;
-      try {
-        await db.upload('lead-media', path, preview, 'image/jpeg');
-        await db.update('leads', { id: `eq.${leadId}` }, { preview_path: path });
-      } catch (error) {
-        console.error('lead preview upload failed', error instanceof Error ? error.message : error);
-      }
-    }
+    // Stored only once the lead is accepted, so throttled requests never reach storage. The customer doesn't wait for it.
+    const stored =
+      preview && previewPath
+        ? db.upload('lead-media', previewPath, preview, 'image/jpeg').catch(async (error) => {
+            console.error('lead preview upload failed', error instanceof Error ? error.message : error);
+            await db.update('leads', { id: `eq.${leadId}` }, { preview_path: null }).catch(() => {});
+          })
+        : Promise.resolve();
+    defer(stored);
 
     // Safety net: the shop hears about every lead even if the photo never arrives.
     defer(
       (async () => {
-        if (wantsPhoto) await sleep(FALLBACK_MS);
+        await Promise.all([wantsPhoto && sleep(FALLBACK_MS), Promise.race([stored, sleep(PREVIEW_WAIT_MS)])]);
         await notifyLead(leadId, wantsPhoto ? 'timeout' : 'final', env);
       })().catch((error) => console.error('lead notify failed', leadId, error instanceof Error ? error.message : error)),
     );
