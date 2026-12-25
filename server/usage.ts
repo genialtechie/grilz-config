@@ -9,14 +9,14 @@ import type { PublishedTenant } from './tenants.js';
 
 export type UsageOutcome = 'ok' | 'paused' | 'failed';
 
-export type Reservation = { reservation: number | null; usedBefore: number; refused: 'allowance' | 'daily' | null };
+export type Reservation = { reservation: number | null; usedBefore: number; refused: 'allowance' | 'daily' | 'running' | null };
 
-/** Reserves a render's generations under a database lock; refused when the shop's month or the global day is full. */
+/** Reserves a render's generations under a database lock; refused when the shop's month or the global day is full, or the lead's photo is already being made. */
 export async function reserveGenerations(
   db: Db,
   input: { tenantId: string; generations: number; monthLimit: number; dayLimit: number; leadId: string | null },
 ): Promise<Reservation> {
-  const [row] = await db.rpc<{ reservation: number | null; used_before: number; refused: 'allowance' | 'daily' | null }[]>('reserve_generations', {
+  const [row] = await db.rpc<{ reservation: number | null; used_before: number; refused: 'allowance' | 'daily' | 'running' | null }[]>('reserve_generations', {
     target: input.tenantId,
     wanted: input.generations,
     month_limit: input.monthLimit,
@@ -36,8 +36,6 @@ export async function settleReservation(db: Db, id: number, row: { generations: 
     console.error('usage settle failed', error instanceof Error ? error.message : error);
   }
 }
-
-export const dayGenerations = (db: Db) => db.rpc<number>('day_generations');
 
 const costColumns = (row: UsageCost) => ({ ...(row.costUsd !== undefined ? { cost_usd: row.costUsd } : {}), ...(row.provider ? { provider: row.provider } : {}) });
 

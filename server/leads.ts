@@ -8,6 +8,7 @@ import { createDb, DbError, hasDb } from './db.js';
 import { latestSpot } from './metalPrices.js';
 import { checkLeadToken, signLeadToken } from './leadTokens.js';
 import { notifyLead, type NotifyEnv } from './notify.js';
+import { photosConfigured, type PhotoEnv } from './openaiImage.js';
 import { verifyPhoneToken, type PhoneEnv, type TokenVerifier } from './phoneAuth.js';
 import { findPromo, type PromoRow } from './promos.js';
 import { PROMO_REASONS, type Promo } from '../src/lib/promo.js';
@@ -20,7 +21,7 @@ import { configForSession, getPublishedTenant, tenantIdFor } from './tenants.js'
 // its 3D capture, and makes sure the shop is emailed: right after the studio
 // photo finishes, or after FALLBACK_MS without it, whichever comes first.
 
-export type LeadEnv = NotifyEnv & SpamEnv & PhoneEnv & AnalyticsEnv & { LEAD_TOKEN_SECRET?: string; FLUX_API_KEY?: string };
+export type LeadEnv = NotifyEnv & SpamEnv & PhoneEnv & AnalyticsEnv & PhotoEnv & { LEAD_TOKEN_SECRET?: string };
 export type LeadResult = { status: number; body: Record<string, unknown> };
 /** Keeps background work (the fallback email) alive after the response is sent. */
 export type Defer = (work: Promise<unknown>) => void;
@@ -167,7 +168,7 @@ export async function handleLead(payload: unknown, ip: string, env: LeadEnv, def
     const preview = await readPreview(body.preview);
 
     // A photo will follow when the shop has AI photos and the browser asked for one.
-    const wantsPhoto = body.photo === true && Boolean(env.FLUX_API_KEY) && tenant.config.ai.monthlyGenerations > 0;
+    const wantsPhoto = body.photo === true && photosConfigured(env) && tenant.config.ai.monthlyGenerations > 0;
     // Limits are checked and the lead inserted under one database lock, so a burst can't slip past them.
     const created = await db.rpc<string>('create_lead', {
       per_ip_hour: LIMITS.perIpHour,

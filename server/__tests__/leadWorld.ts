@@ -49,7 +49,7 @@ const matches = (row: Row, query: URLSearchParams) =>
     throw new Error(`filter not stubbed: ${key}=${rule}`);
   });
 
-export function world(options: { lead?: Row | null; openai?: (call: number) => Promise<Response>; mail?: (call: number) => Response | Promise<Response>; tenants?: (call: number) => Response | null; events?: (row: Row) => Response | null } = {}) {
+export function world(options: { lead?: Row | null; openai?: (call: number) => Promise<Response>; mail?: (call: number) => Response | Promise<Response>; tenants?: (call: number) => Response | null; events?: (row: Row) => Response | null; refused?: string } = {}) {
   const shop = { id: TENANT, slug: 'gold-lab', name: 'Gold Lab', status: 'live', kind: 'shop', published_version: 3, plan: null, trial_ends_at: null, billing_status: 'active', stripe_charges_enabled: true, tenant_configs: [{ version: 3, config: CONFIG }] };
   const state = {
     leads: options.lead === null ? [] : [options.lead ?? lead()],
@@ -86,6 +86,7 @@ export function world(options: { lead?: Row | null; openai?: (call: number) => P
       const table = url.pathname.replace('/rest/v1/', '');
       if (table === 'tenants') return options.tenants?.((tenantReads += 1)) ?? Response.json([shop]);
       if (table === 'rpc/reserve_generations') {
+        if (options.refused) return Response.json([{ reservation: null, used_before: 0, refused: options.refused }]);
         const args = json();
         state.usage.push({ id: 1, generations: args.wanted, outcome: 'pending', lead_id: args.lead });
         return Response.json([{ reservation: 1, used_before: 0, refused: null }]);

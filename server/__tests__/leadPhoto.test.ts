@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { leadToken } from '../leads';
+import { health } from '../health';
+import { handleLead, leadToken } from '../leads';
 import { handleRender } from '../render';
 import { env, LEAD, spec, stage, TENANT, world } from './leadWorld';
 
@@ -10,8 +11,8 @@ const image = (base64: string) => Response.json({ data: [{ b64_json: base64 }], 
 const timeout = () => new DOMException('The operation was aborted due to timeout', 'TimeoutError');
 let ip = 0;
 
-async function shoot(openai: (call: number) => Promise<Response>) {
-  const { state, defer, settle } = world({ openai });
+async function shoot(openai: (call: number) => Promise<Response>, refused?: string) {
+  const { state, defer, settle } = world({ openai, refused });
   const still = await stage();
   const photo = { image: `data:image/jpeg;base64,${still.image}`, labels: `data:image/png;base64,${still.labels}` };
   const result = await handleRender({ tenant: 'gold-lab', image: photo.image, spec, photo, leadId: LEAD, leadToken: leadToken(LEAD, TENANT, env) }, `10.8.0.${(ip += 1)}`, env, defer);
@@ -51,5 +52,30 @@ describe('a lead’s photo when OpenAI drops', () => {
     expect(result).toMatchObject({ status: 200, body: { checked: false, image: `data:image/jpeg;base64,${still.image}` } });
     expect(state.usage[0]).toMatchObject({ generations: 1, outcome: 'ok' });
     expect(state.leads[0]).toMatchObject({ render_status: 'ready' });
+  });
+});
+
+describe('which leads get a photo', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('a second request while the first photo is being made costs nothing and pauses nothing', async () => {
+    const { result, state } = await shoot(async () => image('x'), 'running');
+    expect(result).toMatchObject({ status: 409, body: { code: 'done' } });
+    expect(state.openai).toBe(0);
+    expect(state.leads[0]).toMatchObject({ render_status: 'rendering' });
+    expect(state.mail).toHaveLength(0);
+  });
+
+  it.each([
+    ['only the OpenAI key', { OPENAI_API_KEY: 'o' }, 'rendering', true],
+    ['only the FLUX key', { FLUX_API_KEY: 'f' }, 'rendering', true],
+    ['the key of the provider not in use', { FLUX_API_KEY: 'f', RENDER_PROVIDER: 'openai' }, 'none', false],
+  ])('follows the provider in use: %s', async (_name, keys, status, ready) => {
+    const { state } = world({ lead: null });
+    const photoEnv = { ...env, OPENAI_API_KEY: undefined, ...keys };
+    const sent = await handleLead({ tenant: 'gold-lab', configVersion: 3, name: 'Ava', contact: '@ava.test', spec, photo: true, elapsedMs: 30_000 }, '10.8.1.1', photoEnv, (work) => void work.catch(() => {}));
+    expect(sent.status).toBe(200);
+    expect(state.leads[0]).toMatchObject({ render_status: status });
+    expect((await health(photoEnv)).body.checks.aiPhotos).toBe(ready);
   });
 });

@@ -6,6 +6,16 @@
 const ENDPOINT = 'https://api.openai.com/v1/images/edits';
 /** Pinned so results don't shift under us; OPENAI_IMAGE_MODEL overrides. */
 export const DEFAULT_IMAGE_MODEL = 'gpt-image-2.5-sunburst-2026-09-08';
+
+export type PhotoEnv = { RENDER_PROVIDER?: string; OPENAI_API_KEY?: string; FLUX_API_KEY?: string };
+
+/** Who makes the photos. Here rather than in render.ts so leads and health can ask without loading it. */
+export const renderProvider = (env: PhotoEnv): 'openai' | 'flux' =>
+  env.RENDER_PROVIDER === 'flux' || env.RENDER_PROVIDER === 'openai' ? env.RENDER_PROVIDER : env.OPENAI_API_KEY ? 'openai' : 'flux';
+
+/** Whether that provider has its key. */
+export const photosConfigured = (env: PhotoEnv) => Boolean(renderProvider(env) === 'openai' ? env.OPENAI_API_KEY : env.FLUX_API_KEY);
+
 export type ImageQuality = 'low' | 'medium' | 'high';
 
 /** Prices per million tokens (GPT Image 2 / 2.5, Images API: no cached-input discount). */
