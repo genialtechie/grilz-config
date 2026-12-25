@@ -23,8 +23,6 @@ class Quiet extends Component<{ children: ReactNode }, { failed: boolean }> {
 
 const noop = () => {};
 
-type HeroFraming = { frame: Frame; anchor: 'center' | 'bottom' };
-
 /**
  * The clear band the piece may sit in, measured from the page instead of guessed:
  * the top bar is absolutely positioned over the hero, so the band starts below it,
@@ -34,7 +32,7 @@ type HeroFraming = { frame: Frame; anchor: 'center' | 'bottom' };
  * in the band on every screen (Haleem: "come down / center in the hero band") —
  * bottom-anchoring left ~240px of empty canvas above the model on a phone.
  */
-function measureHeroFraming(): HeroFraming | null {
+function measureHeroFraming(): Frame | null {
   if (typeof window === 'undefined') return null;
   const canvas = document.querySelector('.vl-piece .viewer-canvas');
   if (!canvas) return null;
@@ -46,14 +44,14 @@ function measureHeroFraming(): HeroFraming | null {
   const bottom = home ? Math.max(Math.min(c.height, home.top - c.top), top + 40) : c.height;
   const left = Math.max(0, -c.left);
   const right = Math.min(c.width, window.innerWidth - c.left);
-  return { frame: { top, bottom, left, right }, anchor: 'center' };
+  return { top, bottom, left, right };
 }
 
 /** The demo card on /jewelers: the piece has a box of its own, so it fills that box. */
-function measureBox(): HeroFraming | null {
+function measureBox(): Frame | null {
   const box = document.querySelector('.vl-demo-3d .viewer-canvas')?.getBoundingClientRect();
   if (!box || box.height < 10 || box.width < 10) return null;
-  return { frame: { top: box.height * 0.03, bottom: box.height * 0.97, left: 0, right: box.width }, anchor: 'center' };
+  return { top: box.height * 0.03, bottom: box.height * 0.97, left: 0, right: box.width };
 }
 
 export default function HeroPiece({ design, onReady, inBox = false }: { design: Pick<DesignSnapshot, 'teeth' | 'base' | 'overrides' | 'set'>; onReady: () => void; inBox?: boolean }) {
@@ -64,7 +62,7 @@ export default function HeroPiece({ design, onReady, inBox = false }: { design: 
       on.has(index) ? toothCustomization(design.overrides[index] ?? design.base, design.set, index) : { ...baseToothState },
     );
   }, [design]);
-  const [framing, setFraming] = useState<HeroFraming | null>(null);
+  const [framing, setFraming] = useState<Frame | null>(null);
   // What the piece shows, as a string the scene can watch: when the showcase
   // turns to the next build the scene must draw a frame for it (see Scene —
   // with frameloop="demand" nothing draws unless something asks for a frame).
@@ -106,11 +104,10 @@ export default function HeroPiece({ design, onReady, inBox = false }: { design: 
         isSelectionMode={false}
         toggleToothSelection={noop}
         onReady={onReady}
-        frame={framing?.frame ?? null}
+        frame={framing}
         // No opening swing on the landing: the framing is the same whenever anyone
         // looks at it, on every build, instead of a moving target for 7 seconds.
         swingSeconds={0}
-        homeAnchor={framing?.anchor ?? 'center'}
         designKey={designKey}
         warm={false}
       />

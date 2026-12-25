@@ -219,7 +219,8 @@ type MaskJob = { kind: string; indices: number[]; mask: string; prompt: string; 
 // in the same order; prompts are always built here.
 const parseMasks = (value: unknown, spec: RenderSpec): MaskJob[] | null => {
   const plan = planMasks(spec);
-  if (value === undefined || value === null) return [];
+  // No masks: the photo is made without the per-tooth edits. The builders leave them out when they send a still.
+  if (value === undefined || value === null || (Array.isArray(value) && !value.length)) return [];
   if (!Array.isArray(value) || value.length !== plan.length) return null;
   const jobs: MaskJob[] = [];
   for (const [position, item] of value.entries()) {
@@ -371,7 +372,7 @@ async function render(payload: unknown, ip: string, env: RenderEnv, defer: Defer
   let leadId: string | null = null;
   if (rawLeadId !== undefined && rawLeadId !== null) {
     if (!db || !verifyLeadToken(rawLeadId, tenantId, leadToken, env)) return fail(403, 'Invalid request.');
-    const waiting = await db.count('leads', { id: `eq.${rawLeadId}`, tenant_id: `eq.${tenantId}`, render_status: 'eq.rendering' }).catch(() => 0);
+    const waiting = await db.count('leads', { id: `eq.${rawLeadId}`, tenant_id: `eq.${tenantId}`, render_status: 'in.(rendering,failed)' }).catch(() => 0);
     if (!waiting) return fail(409, 'This design already has its photo.', 'done');
     leadId = rawLeadId;
   }

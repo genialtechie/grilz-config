@@ -96,7 +96,7 @@ export const useAiRender = (tenant = 'vvslab') => {
     setStartedAt(Date.now());
 
     try {
-      const response = await requestRender({ tenant, image: preview, spec, inspiration: inspiration ?? undefined, masks, photo: photo ?? undefined }, lead, abort.signal);
+      const response = await requestRender({ tenant, image: preview, spec, inspiration: photo ? undefined : inspiration ?? undefined, masks: photo ? undefined : masks, photo: photo ?? undefined }, lead, abort.signal);
       const body = (await response.json().catch(() => ({}))) as {
         image?: string;
         seconds?: number;

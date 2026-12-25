@@ -152,7 +152,7 @@ export async function handleLead(payload: unknown, ip: string, env: LeadEnv, def
     }
   }
   const price = priceBreakdown(session.config.pricing, spec.teeth, spec, session.config.catalog.addOns, promo);
-  const deposit = depositFor(session.config.deposit, price.total);
+  const deposit = depositFor(session.config.deposit, price.total, session.config.pricing.display);
 
   // The use is counted just before the lead is stored, and given back if it isn't.
   let redeemed = false;

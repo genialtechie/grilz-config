@@ -194,9 +194,8 @@ export const photoCaption = (status: 'developing' | 'ready' | 'none', elapsedSec
 export const isEmail = (value: string) => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(value.trim());
 
 /**
- * What the studio photo starts from, as the old builder sends it: the 3D still, the tooth
- * masks for mixed designs and the photo stage's still. Without the masks a mixed design is
- * refused ("Invalid tooth masks"), so they go with every send.
+ * What the studio photo starts from, as the old builder sends it: the 3D still and the photo
+ * stage's still, or the tooth masks for mixed designs when that still couldn't be taken.
  */
 export const studioPhotoArgs = (design: { preview: string; masks?: { kind: string; indices: number[]; mask: string }[]; photo?: PhotoStill | null }) => ({
   preview: design.preview,

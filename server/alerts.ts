@@ -38,7 +38,7 @@ async function bflCredits(apiKey: string | undefined): Promise<number | null> {
   }
 }
 
-export async function dailyAlerts(env: AlertEnv, now = Date.now()) {
+export async function dailyAlerts(env: AlertEnv, now = Date.now(), problems: string[] = []) {
   if (!hasDb(env)) return { ok: false, error: 'database not configured' };
   const db = createDb(env);
   const resent = await resendLeads(env, now).catch((error) => {
@@ -68,6 +68,7 @@ export async function dailyAlerts(env: AlertEnv, now = Date.now()) {
   // Only matters once a shop prices metal from the market; the last good price keeps quoting meanwhile.
   if (spot && now - Date.parse(spot.asOf) > STALE_MS) add('Metal prices stale', `Metal prices haven't updated since ${spot.asOf.slice(0, 10)} (Yahoo Finance and gold-api.com both failing). Market-linked quotes are using that price.`);
   if (failedEmails) add('Emails failing', `${failedEmails} email${failedEmails === 1 ? '' : 's'} to shops or customers failed to send. Leads are saved; check Resend logs.`);
+  for (const problem of problems) add('Nightly job failed', problem);
 
   const summary = { ok: true, generations, paused, failed, failedEmails, resent, credits, alerted: reasons.length > 0 };
   const to = env.ALERT_EMAIL || env.PLATFORM_LEADS_EMAIL;

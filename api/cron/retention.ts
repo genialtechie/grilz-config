@@ -18,7 +18,7 @@ export async function GET(request: Request): Promise<Response> {
   });
   const billing = dryRun ? { skipped: true } : await enforceBilling(process.env).catch((error: Error) => ({ error: error.message }));
   const metals = dryRun ? { skipped: true } : await refreshMetalPrices(process.env).catch((error: Error) => ({ error: error.message }));
-  const alerts = dryRun ? { skipped: true } : await dailyAlerts(process.env).catch((error: Error) => ({ error: error.message }));
+  const alerts = dryRun ? { skipped: true } : await dailyAlerts(process.env, Date.now(), [result, billing, metals].flatMap((step) => ('error' in step && typeof step.error === 'string' ? [step.error] : []))).catch((error: Error) => ({ error: error.message }));
   console.log('daily', JSON.stringify({ retention: result, billing, metals, alerts }));
   return Response.json({ retention: result, billing, metals, alerts }, { status: result.ok ? 200 : 500, headers: { 'Cache-Control': 'no-store' } });
 }

@@ -326,7 +326,7 @@ export default function CreatorApp() {
     if (!isDepositReturn()) return;
     const spec = toSpec(design) ?? { ...setOptions(design), teeth: [] };
     const total = price(shop, design).total;
-    setAfter({ spec, summary: summary(design), total, deposit: depositFor(config.deposit, total), preview: '' });
+    setAfter({ spec, summary: summary(design), total, deposit: depositFor(config.deposit, total, config.pricing.display), preview: '' });
     setWaiting(false);
     setMode('after');
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -474,7 +474,7 @@ export default function CreatorApp() {
       spec: { ...spec, vision: words.slice(0, VISION_MAX) },
       summary: summary(design),
       total,
-      deposit: depositFor(config.deposit, total),
+      deposit: depositFor(config.deposit, total, config.pricing.display),
       preview,
       masks,
       photo,

@@ -4,7 +4,7 @@ import type { LeadOutcome, LeadSubmission } from '../../../../lib/leads';
 import type { RenderSpec } from '../../../../lib/renderSpec';
 import { buildTenant } from '../../../../lib/tenant/tenant';
 import { TenantContext } from '../../../../lib/tenant/tenantContext';
-import type { CreatorDesign } from '../../contract';
+import type { AfterFlowProps, CreatorDesign } from '../../contract';
 import { mount, settle } from './mount';
 
 const mocks = vi.hoisted(() => ({
@@ -63,10 +63,10 @@ const design: CreatorDesign = {
   deposit: null,
   preview: '',
 };
-const open = (over: Partial<CreatorDesign> = {}, template = 'full') =>
+const open = (over: Partial<CreatorDesign> = {}, template = 'full', kept?: AfterFlowProps['kept']) =>
   mount(
     <TenantContext.Provider value={buildTenant('test', TEMPLATES.find((item) => item.id === template)!.build('Test Shop'))}>
-      <AfterFlow design={{ ...design, ...over }} onKeepEditing={() => undefined} onStartOver={() => undefined} />
+      <AfterFlow design={{ ...design, ...over }} kept={kept} onKeepEditing={() => undefined} onStartOver={() => undefined} />
     </TenantContext.Provider>,
   );
 
@@ -102,6 +102,26 @@ const toCode = async (flow: ReturnType<typeof open>) => {
 };
 
 describe('AfterFlow — sending', () => {
+  it('keeps what they typed through "Keep editing", and forgets it once sent', async () => {
+    mocks.submitLead.mockResolvedValue(accepted);
+    const kept: NonNullable<AfterFlowProps['kept']> = { current: null };
+    const first = open({}, 'full', kept);
+    await settle();
+    first.type('given-name', 'Marcus');
+    first.type('tel-national', '5550123456');
+    await settle();
+    expect(kept.current).toMatchObject({ name: 'Marcus', phone: expect.stringContaining('555') });
+    // Back from the builder: a new screen, with nothing typed this time.
+    const again = open({}, 'full', kept);
+    await settle();
+    again.tap(send);
+    await settle();
+    again.type('one-time-code', '123456');
+    await settle();
+    expect(sent().at(-1)).toMatchObject({ name: 'Marcus' });
+    expect(kept.current).toBeNull();
+  });
+
   it('sends the AI words in the note at a shop that doesn’t take ideas', async () => {
     mocks.submitLead.mockResolvedValue(accepted);
     const flow = open({ idea: { words: 'iced 6 top' } }, 'gold');

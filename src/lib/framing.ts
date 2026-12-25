@@ -32,11 +32,7 @@ export const VIEW_FRACTION = 0.82;
  * is framed in a band of the canvas: `top`/`bottom` are the band's edges in canvas
  * px from the canvas top, `height` the canvas height, `span` the fit span and
  * `tan` tan(fov / 2). Positive moves the piece down the screen.
- *
- * - `center` (the creator): the piece sits in the middle of the band.
- * - `bottom` (the landing, phones): the piece sits just above the band's bottom
- *   edge, `gapPx` below it at most — so the gap to the caption under the canvas
- *   is a fixed small number instead of half the empty band.
+ * The piece sits in the middle of the band.
  */
 export function frameTargetYOffset({
   top,
@@ -44,23 +40,14 @@ export function frameTargetYOffset({
   height,
   span,
   tan,
-  anchor = 'center',
-  gapPx = 24,
 }: {
   top: number;
   bottom: number;
   height: number;
   span: number;
   tan: number;
-  anchor?: 'center' | 'bottom';
-  gapPx?: number;
 }): number {
   const H = Math.max(1, height);
-  if (anchor === 'bottom') {
-    const modelHalfPx = (MODEL_SIZE.height * H) / (4 * span * tan);
-    const centreY = bottom - gapPx - modelHalfPx;
-    return ((centreY - H / 2) * 2 * span * tan) / H;
-  }
   return (((top + bottom) / 2 - H / 2) * 2 * span * tan) / H;
 }
 

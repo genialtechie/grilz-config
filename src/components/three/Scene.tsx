@@ -84,8 +84,6 @@ function Rig({
   onUserControl,
   frame,
   swingSeconds = SWING_SECONDS,
-  homeAnchor = 'center',
-  homeGapPx = 24,
   overlayBreakpoint = 899,
   designKey,
 }: {
@@ -97,10 +95,6 @@ function Rig({
   frame?: Frame | null;
   /** Seconds of opening swing; 0 means the camera never swings (the landing). */
   swingSeconds?: number;
-  /** Where the piece sits in its frame band: centred (the creator and the landing). */
-  homeAnchor?: 'center' | 'bottom';
-  /** With `bottom`, the gap left under the piece, in canvas px. */
-  homeGapPx?: number;
   /** The viewport width at or below which the fallback framing treats the
    * canvas as a phone (v1 passes 860, matching the rest of its layout). */
   overlayBreakpoint?: number;
@@ -153,7 +147,7 @@ function Rig({
       const clearW = Math.max(0.2, (frameRight - frameLeft) / W);
       const span = Math.max(MODEL_SIZE.height / (2 * tan * clearH * FRAME_FILL), MODEL_SIZE.width / (2 * tan * aspect * clearW * FRAME_FILL));
       const target = MODEL_CENTRE.clone();
-      target.y += frameTargetYOffset({ top: frameTop, bottom: frameBottom, height: H, span, tan, anchor: homeAnchor, gapPx: homeGapPx });
+      target.y += frameTargetYOffset({ top: frameTop, bottom: frameBottom, height: H, span, tan });
       return { target, distance: span + FRONT_DEPTH };
     }
     // Fit the whole piece to the clear band between the controls (its height, the canvas's full width)...
@@ -166,7 +160,7 @@ function Rig({
     const target = MODEL_CENTRE.clone();
     target.y -= (bottom - top) * span * tan;
     return { target, distance: span + FRONT_DEPTH };
-  }, [settled, rest, perspective, size.width, size.height, frameTop, frameBottom, frameLeft, frameRight, homeAnchor, homeGapPx, overlayBreakpoint]);
+  }, [settled, rest, perspective, size.width, size.height, frameTop, frameBottom, frameLeft, frameRight, overlayBreakpoint]);
 
   // Sideways, the piece is centred in the free area by shifting the view, so it still turns about its middle.
   const shiftGoal = frameLeft !== undefined && frameRight !== undefined ? size.width / 2 - (frameLeft + frameRight) / 2 : 0;
@@ -361,10 +355,6 @@ type Props = SceneProps & {
   onReady?: (state: RootState) => void;
   /** Seconds of opening swing; 0 means the camera never swings (the landing). */
   swingSeconds?: number;
-  /** Where the piece sits in its frame band: centred (the creator and the landing). */
-  homeAnchor?: 'center' | 'bottom';
-  /** With `homeAnchor` 'bottom', the gap left under the piece, in canvas px. */
-  homeGapPx?: number;
   /** The viewport width at or below which the fallback framing treats the
    * canvas as a phone (v1 passes 860, matching the rest of its layout). */
   overlayBreakpoint?: number;
@@ -393,8 +383,6 @@ const Scene = memo(function Scene({
   onMissTap,
   jawOpen,
   swingSeconds,
-  homeAnchor,
-  homeGapPx,
   overlayBreakpoint,
   designKey,
   presculpt,
@@ -442,7 +430,7 @@ const Scene = memo(function Scene({
       >
         {showFps && <Stats />}
         <PerspectiveCamera makeDefault position={[0, 0, 10]} fov={CAMERA_FOV} />
-        <Rig focus={focus} started={drawn} closeUp={closeUp} view={view} onUserControl={onUserControl} frame={frame} swingSeconds={restored ? 0 : swingSeconds} homeAnchor={homeAnchor} homeGapPx={homeGapPx} overlayBreakpoint={overlayBreakpoint} designKey={designKey} />
+        <Rig focus={focus} started={drawn} closeUp={closeUp} view={view} onUserControl={onUserControl} frame={frame} swingSeconds={restored ? 0 : swingSeconds} overlayBreakpoint={overlayBreakpoint} designKey={designKey} />
         {selectionLook === 'glow' && isSelectionMode && selectedTeeth.length > 0 && <GlowPass />}
         {/* No lamps: the piece is lit by the rooms its materials reflect (redesign/look.ts), with its own soft shadow. */}
         <GrillzModel

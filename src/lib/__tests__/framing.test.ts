@@ -58,18 +58,6 @@ describe('framing', () => {
     const screenY = H / 2 + (offset * H) / (2 * span * tan);
     expect(screenY).toBeCloseTo((top + bottom) / 2, 6);
   });
-
-  it('bottom-anchors the piece a fixed gap above the band’s bottom edge', () => {
-    const H = 384;
-    const span = 12.7;
-    const tan = Math.tan(THREE.MathUtils.degToRad(13));
-    const bottom = 384;
-    const gapPx = 24;
-    const offset = frameTargetYOffset({ top: 52, bottom, height: H, span, tan, anchor: 'bottom', gapPx });
-    const screenY = H / 2 + (offset * H) / (2 * span * tan);
-    const modelHalfPx = (MODEL_SIZE.height * H) / (4 * span * tan);
-    expect(screenY).toBeCloseTo(bottom - gapPx - modelHalfPx, 6);
-  });
 });
 
 describe('the opening poster', () => {

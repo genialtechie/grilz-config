@@ -353,7 +353,7 @@ function Configurator() {
   // Live volume-discount hint (MAG-216): the next set-price tier within
   // reach, recomputed from the same table as the total above.
   const volumeHintList = volumeHints(tenant.config.pricing, teethDesigns);
-  const deposit = depositFor(tenant.config.deposit, pricing.total);
+  const deposit = depositFor(tenant.config.deposit, pricing.total, tenant.config.pricing.display);
   const brand = tenant.config.brand;
   const priceHidden = tenant.config.pricing.display === 'hidden';
   /** A shop with no photo allowance never gets one: don't offer it. */
@@ -530,12 +530,6 @@ function Configurator() {
       window.requestAnimationFrame(() => {
         try {
           const preview = capturePreview(state, spec.teeth.map((tooth) => tooth.index), groupTeeth(spec.teeth).length > 1);
-          // Mixed designs: one mask per tooth group that differs from the majority.
-          const masks = planMasks(spec).map((plan) => ({
-            kind: plan.kind,
-            indices: plan.indices,
-            mask: captureToothMask(state, plan.indices, plan.kind === 'fangs' ? 90 : 0),
-          }));
           // The photo stage's still: the exact piece, posed and lit for the AI photo (MAG-76).
           let photo: PhotoStill | null = null;
           try {
@@ -543,6 +537,14 @@ function Configurator() {
           } catch {
             photo = null;
           }
+          // Only the photo made without a still uses masks: one per tooth group that differs. Each is slow to draw.
+          const masks = photo
+            ? []
+            : planMasks(spec).map((plan) => ({
+                kind: plan.kind,
+                indices: plan.indices,
+                mask: captureToothMask(state, plan.indices, plan.kind === 'fangs' ? 90 : 0),
+              }));
           resolve({ spec, preview, masks, photo });
         } catch {
           resolve(null);
@@ -551,7 +553,7 @@ function Configurator() {
     });
 
   const renderCapture = (capture: Capture, receipt: LeadReceipt | null) => {
-    trackAnalyticsEvent('sample_render_started', { ...designProperties(), masked_groups: capture.masks.length });
+    trackAnalyticsEvent('sample_render_started', { ...designProperties(), masked_groups: planMasks(capture.spec).length });
     void render.start(capture.preview, capture.spec, inspiration, capture.masks, receipt, capture.photo).then((result) => {
       if (result.ok) {
         trackAnalyticsEvent('sample_render_completed', { ...designProperties(), render_seconds: result.seconds });

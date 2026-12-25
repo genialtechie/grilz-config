@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { offerPricedCharms } from './offerPricedCharms.js';
 import {
   ADD_ON_ID,
   CHARMS,
@@ -157,7 +158,7 @@ export const PricingSchema = z.object({
   inscription: priceMap(InscriptionStyleIdSchema),
   /**
    * Charms: a price for each charm (`each`), or per charm (`byId`, which wins). A charm with
-   * neither isn't offered (see offerPricedCharms). Absent = no charms offered.
+   * neither isn't offered (see offerPricedCharms.ts). Absent = no charms offered.
    */
   charms: z.object({ each: money.optional(), byId: priceMap(CharmIdSchema).optional() }).optional(),
   /** Totals below this are raised to it; 0 = no minimum. */
@@ -275,17 +276,6 @@ const prunePrices = <P extends object>(pricing: P, key: keyof P, offered: readon
   const next = { ...pricing, [key]: kept };
   if (!Object.keys(kept).length) delete next[key];
   return next;
-};
-
-/**
- * Only charms with a price are offered (Haleem, Dec 22: no price, no option). Unpriced ones are dropped
- * rather than refused, so a shop saved before this rule still loads; with none priced, charms are off.
- */
-export const offerPricedCharms = (catalog: z.infer<typeof CatalogSchema>, pricing: z.infer<typeof PricingSchema>): z.infer<typeof CatalogSchema> => {
-  if (!catalog.charms?.enabled) return catalog;
-  const ids = catalog.charms.ids.filter((id) => (pricing.charms?.byId?.[id] ?? pricing.charms?.each) !== undefined);
-  // The list is kept when charms go off, so turning them on with a price brings the shop's own picks back.
-  return { ...catalog, charms: ids.length ? { enabled: true, ids } : { ...catalog.charms, enabled: false } };
 };
 
 export const TenantConfigSchema = z

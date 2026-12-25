@@ -50,7 +50,7 @@ const reducedMotion = () => typeof window !== 'undefined' && Boolean(window.matc
  * marks part of its stage with `data-after-photo`, the photo develops there, where the piece was; otherwise
  * at the top of Sent.
  */
-export function AfterFlow({ design, onTotal, onKeepEditing, onStartOver }: AfterFlowProps) {
+export function AfterFlow({ design, kept, onTotal, onKeepEditing, onStartOver }: AfterFlowProps) {
   const tenant = useTenant();
   const ownSite = tenant.slug === 'vvslab';
   const shop = shopNameFor(tenant.slug, tenant.config.brand.name);
@@ -65,24 +65,24 @@ export function AfterFlow({ design, onTotal, onKeepEditing, onStartOver }: After
   const [screen, setScreen] = useState<Screen>(returning || paidElsewhere ? 'sent' : 'grill');
 
   // ---------- screen 1 ----------
-  const [mold, setMold] = useState<MoldId | undefined>(() => pickFitting(fittings, design.spec.mold));
+  const [mold, setMold] = useState<MoldId | undefined>(() => pickFitting(fittings, kept?.current?.mold ?? design.spec.mold));
   const [moldMessage, setMoldMessage] = useState('');
   const [moldBusy, setMoldBusy] = useState(false);
   const moldTurn = useRef(0);
-  const [addOns, setAddOns] = useState<string[]>(design.spec.addOns ?? []);
+  const [addOns, setAddOns] = useState<string[]>(() => kept?.current?.addOns ?? design.spec.addOns ?? []);
   const [remembered, setRemembered] = useState(rememberedPhone);
   const [changing, setChanging] = useState(false);
   const verified = remembered && !changing ? remembered : null;
-  const [name, setName] = useState(() => returning?.name ?? rememberedName());
-  const [phone, setPhone] = useState('');
+  const [name, setName] = useState(() => returning?.name ?? kept?.current?.name ?? rememberedName());
+  const [phone, setPhone] = useState(() => kept?.current?.phone ?? '');
   const [fieldError, setFieldError] = useState<ContactError | null>(null);
   // The text failed for a reason that isn't their number: the lead may go in unverified ("Send anyway").
   const [sendAnyway, setSendAnyway] = useState(false);
-  const [more, setMore] = useState(false);
-  const [note, setNote] = useState('');
-  const [promoCode, setPromoCode] = useState('');
-  const [promo, setPromo] = useState<Promo | null>(null);
-  const [promoMessage, setPromoMessage] = useState('');
+  const [more, setMore] = useState(() => Boolean(kept?.current?.note || kept?.current?.promoCode));
+  const [note, setNote] = useState(() => kept?.current?.note ?? '');
+  const [promoCode, setPromoCode] = useState(() => kept?.current?.promoCode ?? '');
+  const [promo, setPromo] = useState<Promo | null>(() => kept?.current?.promo ?? null);
+  const [promoMessage, setPromoMessage] = useState(() => kept?.current?.promoMessage ?? '');
   const [promoBusy, setPromoBusy] = useState(false);
   const human = useTurnstile();
   const [busy, setBusy] = useState<'texting' | 'sending' | 'checking' | null>(null);
@@ -133,11 +133,16 @@ export function AfterFlow({ design, onTotal, onKeepEditing, onStartOver }: After
   const total = breakdown?.total ?? design.total;
   // The price on the stage follows what's picked here.
   useEffect(() => onTotal?.(total), [onTotal, total]);
-  const depositAmount = spec.teeth.length ? depositFor(tenant.config.deposit, total) : design.deposit;
+  const depositAmount = spec.teeth.length ? depositFor(tenant.config.deposit, total, tenant.config.pricing.display) : design.deposit;
   // One rule for what screen 1 promises and what sending asks for.
   const photoOffered = render.rendersLeft > 0 && tenant.config.ai.monthlyGenerations > 0;
   const words = grillWords(shop, photoOffered, Boolean(verified));
   const depositOn = canTakeDeposit(depositAmount, tenant.config.deposit.mode, tenant.config.deposit.link, tenant.demo);
+
+  // "Keep editing" closes this screen: what they chose is kept for when they come back, until it is sent.
+  useEffect(() => {
+    if (kept) kept.current = screen === 'sent' ? null : { name, phone, note, mold, addOns, promoCode, promo, promoMessage };
+  }, [kept, screen, name, phone, note, mold, addOns, promoCode, promo, promoMessage]);
 
   // ---------- focus: the new screen's title (the code screen: its boxes) ----------
   const firstScreen = useRef(true);

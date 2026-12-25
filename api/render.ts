@@ -1,7 +1,7 @@
 import { waitUntil } from '@vercel/functions';
 import { handleDescribe } from '../server/describe.js';
 import { handleRender } from '../server/render.js';
-import { hostMatchesShop } from '../server/shopHost.js';
+import { shopOnHost } from '../server/shopHost.js';
 
 // Vercel Node function: POST /api/render  { tenant, image: dataURL, spec: RenderSpec, leadId?, leadToken? }
 // waitUntil keeps usage recording and the lead's photo email alive after the response.
@@ -24,7 +24,11 @@ export async function POST(request: Request): Promise<Response> {
   const route = new URL(request.url).searchParams.get('route');
   // On a shop's own domain the request can only be for that shop (MAG-243).
   const named = (payload as { tenant?: unknown } | null)?.tenant;
-  if (typeof named === 'string' && !(await hostMatchesShop(request.headers.get('host'), named, process.env))) {
+  const onHost = typeof named === 'string' ? await shopOnHost(request.headers.get('host'), named, process.env) : 'yes';
+  if (onHost === 'unavailable') {
+    return Response.json({ error: 'The renderer is unavailable. Please try again.', code: 'unavailable' }, { status: 503, headers: { 'Cache-Control': 'no-store' } });
+  }
+  if (onHost === 'no') {
     return Response.json({ error: 'Invalid request.', code: 'wrong_shop' }, { status: 403, headers: { 'Cache-Control': 'no-store' } });
   }
   const { status, body } = route === 'describe' ? await handleDescribe(payload, ip, process.env) : await handleRender(payload, ip, process.env, waitUntil);
