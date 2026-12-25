@@ -17,11 +17,16 @@ import { patchGeo, type ToothDef } from './sculpt';
 /** A tooth in a run, with the shape its cap is dressed in (a fang, the cut). */
 export type Shaped = { slot: ToothSlot; def: ToothDef; rise: number };
 
-/** Each tooth's panel, and where its points fall across (a) and up (b) the run's front view. */
-function across(piece: Piece, run: Shaped[], inset: number, lift: number) {
+/**
+ * Each tooth's panel, and where its points fall across (a) and up (b) the run's front view. Measured with
+ * the mouth closed, wherever the jaw is now: that is how the lower row is seen, and how it is photographed.
+ */
+export function across(piece: Piece, run: Shaped[], inset: number, lift: number) {
+  const open = piece.jaw.rotation.x;
+  piece.jaw.rotation.x = 0;
   piece.root.updateMatrixWorld(true);
   const inverse = piece.root.matrixWorld.clone().invert();
-  // The run's front: the way its teeth face, on average, out of the arch (the jaw is closed, so both halves share one frame).
+  // The run's front: the way its teeth face, on average, out of the arch (with the jaw closed, both halves share one frame).
   const outward = run.reduce((sum, { slot }) => sum.add(slot.out), new THREE.Vector3()).normalize();
   const up = new THREE.Vector3(0, 1, 0);
   const right = new THREE.Vector3().crossVectors(up, outward).normalize();
@@ -45,6 +50,10 @@ function across(piece: Piece, run: Shaped[], inset: number, lift: number) {
     }
     return { slot, geometry, ab };
   });
+  if (open) {
+    piece.jaw.rotation.x = open;
+    piece.root.updateMatrixWorld(true);
+  }
   return { panels, ...box };
 }
 
