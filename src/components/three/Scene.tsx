@@ -405,6 +405,9 @@ const Scene = memo(function Scene({
   // Fixed for the life of the view. (A monitor that stepped it up and down reallocated the canvas
   // mid-drag, and with the canvas drawing on demand its frame counts were meaningless.)
   const [cap] = useState(pixelCap);
+  // A phone short of memory can drop the canvas's context. What comes back has lost the baked rooms the
+  // metal and stones are lit by (they'd be black), so start over with a new canvas, without the opening swing.
+  const [restored, setRestored] = useState(0);
   // /configurator?fps shows a frame-rate meter, for checking real phones.
   const showFps = typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('fps');
 
@@ -416,10 +419,14 @@ const Scene = memo(function Scene({
   return (
     <div className="viewer-canvas">
       <Canvas
+        key={restored}
         frameloop="demand"
         dpr={[1, cap]}
         gl={{ antialias: true, alpha: true }}
-        onCreated={onReady}
+        onCreated={(state) => {
+          state.gl.domElement.addEventListener('webglcontextrestored', () => setRestored((n) => n + 1), { once: true });
+          onReady?.(state);
+        }}
         onPointerMissed={(event) => {
           setFocus(null);
           // A tap (not the end of a drag) on no tooth.
@@ -430,7 +437,7 @@ const Scene = memo(function Scene({
       >
         {showFps && <Stats />}
         <PerspectiveCamera makeDefault position={[0, 0, 10]} fov={CAMERA_FOV} />
-        <Rig focus={focus} started={drawn} closeUp={closeUp} view={view} onUserControl={onUserControl} frame={frame} swingSeconds={swingSeconds} homeAnchor={homeAnchor} homeGapPx={homeGapPx} overlayBreakpoint={overlayBreakpoint} designKey={designKey} />
+        <Rig focus={focus} started={drawn} closeUp={closeUp} view={view} onUserControl={onUserControl} frame={frame} swingSeconds={restored ? 0 : swingSeconds} homeAnchor={homeAnchor} homeGapPx={homeGapPx} overlayBreakpoint={overlayBreakpoint} designKey={designKey} />
         {selectionLook === 'glow' && isSelectionMode && selectedTeeth.length > 0 && <GlowPass />}
         {/* No lamps: the piece is lit by the rooms its materials reflect (redesign/look.ts), with its own soft shadow. */}
         <GrillzModel
