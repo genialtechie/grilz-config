@@ -41,8 +41,8 @@ export const fromDomain = (env: EmailEnv, stream: Email['stream'] = 'transaction
 /** Display names can't carry quotes or angle brackets into the From header. */
 const safeName = (name: string) => name.replace(/["<>\r\n]/g, '').slice(0, 60);
 
-/** Per attempt. Short enough that a stalled send still gets its retry before the function's own limit. */
-const TIMEOUT_MS = 10_000;
+/** Per attempt. Two of these plus the pause must fit after the 40 second photo wait in api/leads.ts (60 seconds in all), or the claim is never given back. */
+const TIMEOUT_MS = 7_000;
 
 /** Resend was unreachable or busy: the same email may well go through later. */
 export const isTransient = (result: SendResult) => !result.ok && (result.reason === 'unreachable' || (result.reason === 'rejected' && /^(429|5\d\d)/.test(result.detail ?? '')));
