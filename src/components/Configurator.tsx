@@ -677,6 +677,7 @@ function Configurator() {
     setLead(null);
     setReceipt(null);
     sent.current = null;
+    setDepositError('');
     setShowPhoto(false);
     setDepositReached(false);
     resetAll();
@@ -806,7 +807,8 @@ function Configurator() {
           if (!response.ok || !body.url) throw new Error(body.message ?? 'Card deposits aren’t available right now. The shop will reach out to you.');
           if (tab) tab.location.href = body.url;
           else window.location.href = body.url;
-          setDepositReached(true);
+          // Not after Start over: the next design sent has its own deposit to pay.
+          if (sent.current?.receipt === receipt) setDepositReached(true);
         })
         .catch((error: Error) => {
           tab?.close();
