@@ -11,7 +11,7 @@ import {
   type SitemapShopRow,
 } from '../server/seo.js';
 import { customDomainHead, shopHead } from '../server/shopPage.js';
-import { getPublishedTenant, slugForHost, tenantCacheTag } from '../server/tenants.js';
+import { getPublishedTenant, lookupHost, slugForHost, tenantCacheTag } from '../server/tenants.js';
 import { isPlatformHost } from '../src/lib/platformHost.js';
 import { trialExpired } from '../src/lib/trial.js';
 
@@ -65,6 +65,9 @@ async function sitemapEntries(): Promise<{ xml: string; degraded: boolean }> {
     return { xml: sitemapXml(STATIC_SITEMAP), degraded: true };
   }
 }
+
+/** A shop's own domain while the database is down: the app's page would open as VVS Lab's landing page there. */
+const unavailable = () => new Response('Unavailable', { status: 503, headers: { 'Cache-Control': 'no-store', 'Retry-After': '30' } });
 
 export async function GET(request: Request): Promise<Response> {
   const url = new URL(request.url);
@@ -169,11 +172,14 @@ export async function GET(request: Request): Promise<Response> {
   }
 
   const byDomain = url.searchParams.get('domain') === '1';
-  const slug = byDomain ? await slugForHost(host, process.env) : (url.searchParams.get('slug') ?? '').toLowerCase();
+  const onHost = byDomain ? await lookupHost(host, process.env) : null;
+  if (onHost && !onHost.ok) return unavailable();
+  const slug = onHost ? onHost.slug : (url.searchParams.get('slug') ?? '').toLowerCase();
   // A /b/<slug> that doesn't exist answers 404 (the app still shows its
   // "this builder doesn't exist" card), so dead links don't look like pages.
   let status = 200;
   let noindex = false;
+  let failed = false;
   if (slug) {
     const lookup = await getPublishedTenant(slug, process.env);
     if (lookup.ok) {
@@ -190,14 +196,17 @@ export async function GET(request: Request): Promise<Response> {
       } catch {
         // Outside Vercel (tests, local): no edge cache to tag.
       }
-    } else if (!byDomain && lookup.reason !== 'unavailable') status = 404;
+    } else if (lookup.reason === 'unavailable') {
+      if (byDomain) return unavailable();
+      failed = true;
+    } else if (!byDomain) status = 404;
   } else if (!byDomain) status = 404;
   if (status === 404 || noindex) html = html.replace('</head>', '    <meta name="robots" content="noindex" />\n  </head>');
   return new Response(html, {
     status,
     headers: {
       'Content-Type': 'text/html; charset=utf-8',
-      'Cache-Control': status === 404 ? 'public, s-maxage=30' : byDomain ? 'public, s-maxage=60, stale-while-revalidate=300' : 'public, s-maxage=300, stale-while-revalidate=600',
+      'Cache-Control': failed ? 'no-store' : status === 404 ? 'public, s-maxage=30' : byDomain ? 'public, s-maxage=60, stale-while-revalidate=300' : 'public, s-maxage=300, stale-while-revalidate=600',
       ...(noindex ? { 'X-Robots-Tag': 'noindex' } : {}),
     },
   });

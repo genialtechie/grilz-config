@@ -34,6 +34,8 @@ export type TenantLookup =
 
 const SLUG = /^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$/;
 const CACHE_MS = 20_000;
+/** When the database fails, a copy up to this old is still used. Longer, and a closed shop could stay open. */
+export const STALE_MS = 10 * 60_000;
 const cache = new Map<string, { at: number; value: TenantLookup }>();
 
 export const TENANT_ZERO: PublishedTenant = {
@@ -80,6 +82,12 @@ export async function getPublishedTenant(slug: string, env: TenantEnv): Promise<
     return slug === TENANT_ZERO.slug ? { ok: true, tenant: TENANT_ZERO } : { ok: false, reason: 'unavailable' };
   }
 
+  // The database can't answer: the last good copy, then the bundled demo.
+  const fallback = (): TenantLookup => {
+    if (hit && Date.now() - hit.at < STALE_MS) return hit.value;
+    return slug === TENANT_ZERO.slug ? { ok: true, tenant: TENANT_ZERO } : { ok: false, reason: 'unavailable' };
+  };
+
   let value: TenantLookup;
   try {
     const query = new URLSearchParams({
@@ -93,8 +101,7 @@ export async function getPublishedTenant(slug: string, env: TenantEnv): Promise<
     });
     if (!response.ok) {
       console.error('tenant lookup failed', slug, response.status);
-      if (slug === TENANT_ZERO.slug) return { ok: true, tenant: TENANT_ZERO };
-      return { ok: false, reason: 'unavailable' };
+      return fallback();
     }
     const rows = (await response.json()) as Row[];
     const row = rows[0];
@@ -140,8 +147,7 @@ export async function getPublishedTenant(slug: string, env: TenantEnv): Promise<
     }
   } catch (error) {
     console.error('tenant lookup error', slug, error instanceof Error ? error.message : error);
-    if (slug === TENANT_ZERO.slug) return { ok: true, tenant: TENANT_ZERO };
-    return { ok: false, reason: 'unavailable' };
+    return fallback();
   }
   // The demo falls back to the bundled config when the database has no
   // published config for it (or the stored config is invalid) — it never
@@ -249,24 +255,34 @@ export async function configForSession(tenant: PublishedTenant, version: unknown
 
 const hostCache = new Map<string, { at: number; slug: string | null }>();
 
-/** The shop slug behind an active custom domain, or null. Cached for 60s (10s when not found, so a newly verified domain goes live quickly). */
-export async function slugForHost(host: string, env: TenantEnv): Promise<string | null> {
+/**
+ * The shop slug behind an active custom domain, or null when no shop has it. Cached for 60s (10s when not found, so
+ * a newly verified domain goes live quickly). A failed lookup is `ok: false`, unless a recent answer is still known.
+ */
+export async function lookupHost(host: string, env: TenantEnv): Promise<{ ok: true; slug: string | null } | { ok: false }> {
   const domain = host.toLowerCase().replace(/:\d+$/, '');
-  if (!/^[a-z0-9.-]{4,253}$/.test(domain)) return null;
+  if (!/^[a-z0-9.-]{4,253}$/.test(domain)) return { ok: true, slug: null };
   const hit = hostCache.get(domain);
-  if (hit && Date.now() - hit.at < (hit.slug ? 60_000 : 10_000)) return hit.slug;
-  if (!env.SUPABASE_URL || !env.SUPABASE_SERVICE_ROLE_KEY) return null;
+  if (hit && Date.now() - hit.at < (hit.slug ? 60_000 : 10_000)) return { ok: true, slug: hit.slug };
+  if (!env.SUPABASE_URL || !env.SUPABASE_SERVICE_ROLE_KEY) return { ok: true, slug: null };
+  const failed = () => (hit?.slug && Date.now() - hit.at < STALE_MS ? { ok: true as const, slug: hit.slug } : { ok: false as const });
   try {
     const query = new URLSearchParams({ domain: `eq.${domain}`, status: 'eq.active', select: 'tenants(slug,status)' });
     const response = await fetch(`${env.SUPABASE_URL.replace(/\/$/, '')}/rest/v1/tenant_domains?${query}`, {
       headers: { apikey: env.SUPABASE_SERVICE_ROLE_KEY, Authorization: `Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}` },
     });
-    if (!response.ok) return null;
+    if (!response.ok) return failed();
     const rows = (await response.json()) as { tenants: { slug: string; status: string } | null }[];
     const slug = rows[0]?.tenants?.slug ?? null;
     hostCache.set(domain, { at: Date.now(), slug });
-    return slug;
+    return { ok: true, slug };
   } catch {
-    return null;
+    return failed();
   }
+}
+
+/** The shop slug behind an active custom domain, or null when there is none or it can't be looked up. */
+export async function slugForHost(host: string, env: TenantEnv): Promise<string | null> {
+  const lookup = await lookupHost(host, env);
+  return lookup.ok ? lookup.slug : null;
 }

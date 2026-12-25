@@ -72,6 +72,9 @@ async function vercel<T>(env: DomainEnv, method: string, path: string, body?: un
   return { ok: response.ok, status: response.status, data };
 }
 
+/** Vercel failed to answer, as opposed to saying no (400: not verified yet, 404: no such domain). */
+const noAnswer = (result: { ok: boolean; status: number }) => !result.ok && ([401, 403, 429].includes(result.status) || result.status >= 500);
+
 type ProjectDomain = { name: string; verified: boolean; verification?: DomainRow['verification'] };
 type RecommendedConfig = { misconfigured?: boolean; recommendedIPv4?: { value?: string[] }[]; recommendedCNAME?: { value?: string }[] };
 
@@ -158,6 +161,11 @@ export async function checkDomain(db: Db, env: DomainEnv, tenantId: string): Pro
   let info = await vercel<ProjectDomain>(env, 'GET', `/v9/projects/${project(env)}/domains/${encodeURIComponent(row.domain)}`);
   if (info.ok && !info.data.verified) info = await vercel<ProjectDomain>(env, 'POST', `/v9/projects/${project(env)}/domains/${encodeURIComponent(row.domain)}/verify`);
   const config = await vercel<RecommendedConfig>(env, 'GET', `/v6/domains/${encodeURIComponent(row.domain)}/config`);
+  // A rate limit, an expired token or an outage at Vercel says nothing about the domain: a live one stays live.
+  if (noAnswer(info) || noAnswer(config)) {
+    console.error('vercel check domain', info.status, config.status);
+    return { status: 502, body: { error: 'vercel', message: 'Something went wrong. Try again.' } };
+  }
   const verified = Boolean(info.ok && info.data.verified);
   const pointed = Boolean(config.ok && config.data.misconfigured === false);
   const verification = info.data.verification ?? row.verification;
