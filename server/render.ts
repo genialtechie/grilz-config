@@ -1,12 +1,12 @@
 import sharp from 'sharp';
 import { buildFillPrompt, buildPhotoPrompt, buildRenderPrompt, editModel, parseRenderSpec, planMasks, type RenderSpec } from '../src/lib/renderSpec.js';
-import { editPhoto, ImageError, type ImageQuality } from './openaiImage.js';
+import { editPhoto, ImageError, renderProvider, type ImageQuality } from './openaiImage.js';
 import { checkPhoto, type PhotoCheck } from './photoCheck.js';
-import { createDb, hasDb, type Db } from './db.js';
+import { createDb, hasDb } from './db.js';
 import { verifyLeadToken, type Defer, type LeadEnv } from './leads.js';
 import { notifyLead } from './notify.js';
 import { getPublishedTenant, tenantIdFor, type TenantEnv } from './tenants.js';
-import { crossedWarning, dayGenerations, recordUsage, reserveGenerations, settleReservation, warnAllowance, type UsageCost, type UsageOutcome } from './usage.js';
+import { crossedWarning, recordUsage, reserveGenerations, settleReservation, warnAllowance, type UsageCost, type UsageOutcome } from './usage.js';
 
 // Turns the builder's 3D view into a studio product photo. Two providers:
 // - OpenAI (MAG-76, the default when OPENAI_API_KEY is set): the client's
@@ -75,16 +75,8 @@ const localSpend = new Map<string, number>();
 const dailyCap = (env: RenderEnv) => Number(env.RENDER_DAILY_GENERATIONS ?? DEFAULT_DAILY_GENERATIONS) || DEFAULT_DAILY_GENERATIONS;
 
 // Without the database (local dev), the daily budget falls back to Upstash or per-instance memory.
-const overDailyBudget = async (env: RenderEnv, generations: number, db: Db | null): Promise<boolean> => {
+const overDailyBudget = async (env: RenderEnv, generations: number): Promise<boolean> => {
   const cap = dailyCap(env);
-  // render_usage is shared by every instance, so it is the exact count when the database is reachable.
-  if (db) {
-    try {
-      return (await dayGenerations(db)) + generations > cap;
-    } catch (error) {
-      console.error('daily budget check failed', error instanceof Error ? error.message : error);
-    }
-  }
   const key = `generations:${new Date().toISOString().slice(0, 10)}`;
   const url = env.UPSTASH_REDIS_REST_URL;
   const token = env.UPSTASH_REDIS_REST_TOKEN;
@@ -134,9 +126,6 @@ export type RenderResult = { status: number; body: Record<string, unknown> };
 
 // `code` lets the client tell a temporary hiccup (retry) from paused renders (no retry).
 const fail = (status: number, error: string, code = 'failed'): RenderResult => ({ status, body: { error, code } });
-
-export const renderProvider = (env: Pick<RenderEnv, 'RENDER_PROVIDER' | 'OPENAI_API_KEY'>): 'openai' | 'flux' =>
-  env.RENDER_PROVIDER === 'flux' || env.RENDER_PROVIDER === 'openai' ? env.RENDER_PROVIDER : env.OPENAI_API_KEY ? 'openai' : 'flux';
 
 /** One photo, and one retry if the first drifts from the design. */
 const OPENAI_MAX_CALLS = 2;
@@ -424,6 +413,8 @@ async function render(payload: unknown, ip: string, env: RenderEnv, defer: Defer
     try {
       const limit = tenant.config.ai.monthlyGenerations;
       const result = await reserveGenerations(db, { tenantId, generations, monthLimit: limit, dayLimit: dailyCap(env), leadId });
+      // The lead's first photo is still being made: nothing to pause.
+      if (result.refused === 'running') return fail(409, 'This design already has its photo.', 'done');
       if (result.refused) return pause(result.refused === 'allowance' ? `monthly allowance used (${result.usedBefore}/${limit})` : 'daily budget reached');
       reservation = result.reservation;
       if (crossedWarning(result.usedBefore, result.usedBefore + generations, limit)) {
@@ -434,7 +425,7 @@ async function render(payload: unknown, ip: string, env: RenderEnv, defer: Defer
       console.error('reservation failed', error instanceof Error ? error.message : error);
       return pause('usage ledger unavailable');
     }
-  } else if (await overDailyBudget(env, generations, null)) {
+  } else if (await overDailyBudget(env, generations)) {
     return pause('daily budget reached');
   }
 
@@ -531,7 +522,10 @@ async function openaiPhoto(input: {
     try {
       result = await editPhoto({ apiKey, image: still.image, prompt, quality, model: env.OPENAI_IMAGE_MODEL, deadline });
     } catch (error) {
-      if (!(error instanceof ImageError)) throw error;
+      if (!(error instanceof ImageError)) {
+        defer(settle('failed', calls + 1, undefined, undefined, { provider: 'openai', costUsd: cost }).catch(() => {}));
+        throw error;
+      }
       if (error.code === 'paused') {
         defer(settle('paused', calls, undefined, undefined, { provider: 'openai', costUsd: cost }).catch(() => {}));
         return fail(503, PAUSED, 'paused');

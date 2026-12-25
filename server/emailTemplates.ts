@@ -84,6 +84,9 @@ export type ShopEmailInput = {
   depositOffer?: string | null;
 };
 
+/** The first email's subject. Follow-ups repeat it word for word so they stay in its thread. */
+export const shopSubject = (lead: Pick<LeadForEmail, 'name' | 'total'>, test: boolean) => `${test ? '[Test shop] ' : ''}New design from ${lead.name} · ${usd(lead.total)}`;
+
 /**
  * The jeweler's notification. Planned from the smallest form out (see
  * docs/email/vvs-lab.md): the inbox row says who and how much; the first
@@ -95,7 +98,7 @@ export async function shopEmail({ lead, config, origin, images, photoPending, te
   const reach = contactLink(lead.contact);
   const first = firstName(lead.name);
   const total = usd(lead.total);
-  const subject = `${test ? '[Test shop] ' : ''}New design from ${lead.name} · ${total}`;
+  const subject = shopSubject(lead, test);
   // Market-linked metal: the day's price it used, so the shop can check the quote.
   const market = lead.price.market
     ? ` Metal at the market price of ${new Date(lead.price.market.asOf).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'America/New_York' })} (gold ${usd(Math.round(lead.price.market.gold))}/oz, silver ${usd(Math.round(lead.price.market.silver * 100) / 100)}/oz, platinum ${usd(Math.round(lead.price.market.platinum))}/oz).`
