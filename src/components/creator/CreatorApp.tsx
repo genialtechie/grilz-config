@@ -16,7 +16,7 @@ import { confirmPhoneCode, forgetPhone, freshPhoneToken, rememberedPhone, startP
 import { METALS, SETTINGS, STYLES, VISION_MAX, groupTeeth as groupSpecTeeth, label, planMasks, type ToothDesign } from '../../lib/renderSpec';
 import type { PhotoStill } from '../../lib/photoStage';
 import type { Frame, ToothCustomization, ViewRequest } from '../../lib/types';
-import type { CreatorDesign } from './contract';
+import type { AfterDraft, CreatorDesign } from './contract';
 import { AfterFlow } from './after/AfterFlow';
 import { isDepositReturn, rememberName, rememberedName } from './after/sentRecord';
 import { AiPanel, type AiMessage, type AiStep } from './AiPanel';
@@ -195,6 +195,8 @@ export default function CreatorApp() {
   const [after, setAfter] = useState<CreatorDesign | null>(null);
   /** The estimate after Done, where the fitting, extras and a promo code change it. */
   const [afterTotal, setAfterTotal] = useState<number | null>(null);
+  /** Their extras, note and promo code on Your grill: "Keep editing" closes that screen, not what they chose. */
+  const afterDraft = useRef<AfterDraft | null>(null);
   const builds = useMemo(() => shopBuilds(shop).map((build) => ({ build, price: showPrices ? buildPrice(shop, build) : '' })), [shop, showPrices]);
   const breakdown = useMemo(() => price(shop, design), [shop, design]);
   // The next set-price tier within reach ("4 more 14K teeth → −$50/tooth", MAG-216): live in the build strip, not just the engine.
@@ -373,6 +375,7 @@ export default function CreatorApp() {
     // A new build: what they told the AI about the last one doesn't go to the shop with it.
     setIdeaWords([]);
     setIdeaPicture(null);
+    afterDraft.current = null;
     touch();
     setMode('build');
     trackAnalyticsEvent('creator_build_started', { build: buildId ?? 'empty', teeth: d.teeth.length });
@@ -892,6 +895,7 @@ export default function CreatorApp() {
     // From the start page it's a new build: the words for the last one go.
     if (text || fromStart) setIdeaWords((w) => [...(fromStart ? [] : w), ...(text ? [text] : [])]);
     if (pic || fromStart) setIdeaPicture(pic);
+    if (fromStart) afterDraft.current = null;
     if (fromStart && !wasBuilding) {
       // Seed the undo stack with what the AI build replaces, so the tracking
       // effect (a design change in build mode) pushes it onto `past` and the
@@ -1342,10 +1346,12 @@ export default function CreatorApp() {
             {mode === 'after' && after && (
               <AfterFlow
                 design={after}
+                kept={afterDraft}
                 onTotal={setAfterTotal}
                 onKeepEditing={() => setMode('build')}
                 onStartOver={() => {
                   aiRun.current += 1;
+                  afterDraft.current = null;
                   setAfter(null);
                   setDesign(blankDesign(shop));
                   setPicked(null);

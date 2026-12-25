@@ -1,6 +1,7 @@
 // The hand-off points between the four build tracks (Nov 17). Change a type here only together with
 // every track that uses it, and note it in docs/redesign/build/LOG.md.
-import type { RenderSpec } from '../../lib/renderSpec';
+import type { Promo } from '../../lib/promo';
+import type { MoldId, RenderSpec } from '../../lib/renderSpec';
 import type { PhotoStill } from '../../lib/photoStage';
 
 /** What the builder hands to the screens after Done. */
@@ -23,9 +24,23 @@ export type CreatorDesign = {
   idea?: { words?: string; picture?: string };
 };
 
+/** What they filled in on Your grill, kept while they go back to change the design. */
+export type AfterDraft = {
+  name: string;
+  phone: string;
+  note: string;
+  mold?: MoldId;
+  addOns: string[];
+  promoCode: string;
+  promo: Promo | null;
+  promoMessage: string;
+};
+
 /** Props of the after-Done flow (Your grill → phone + code → Sent). Owned by the after track. */
 export type AfterFlowProps = {
   design: CreatorDesign;
+  /** Your grill starts from this and keeps it up to date; null for a new build, or once the design is sent. */
+  kept?: { current: AfterDraft | null };
   /** The estimate as it stands here: the fitting, extras and a promo code change it. */
   onTotal?: (total: number) => void;
   /** Back to the builder with the design kept. */

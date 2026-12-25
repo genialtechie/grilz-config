@@ -5,7 +5,7 @@ import type { DescribeResult } from '../../../lib/describe';
 import { buildTenant } from '../../../lib/tenant/tenant';
 import { OWN_SITE_CONFIG } from '../../../lib/tenant/vvslab';
 import type { SceneProps } from '../../../lib/types';
-import type { AfterFlowProps } from '../contract';
+import type { AfterDraft, AfterFlowProps } from '../contract';
 import { blankDesign, setRange, toSpec } from '../model';
 import { mount, settle, type Node } from './mount';
 
@@ -225,5 +225,31 @@ describe('CreatorApp — asking the AI', () => {
     await settle(600);
     await app.tap('Send a new code');
     expect(app.text()).toContain('Too many tries. Wait a few minutes.');
+  });
+});
+
+describe('CreatorApp — Keep editing', () => {
+  it('hands back what they chose on Your grill, until a new build', async () => {
+    const draft: AfterDraft = { name: 'Marcus', phone: '', note: 'for my birthday', addOns: ['polish'], promoCode: '', promo: null, promoMessage: '' };
+    const finish = async () => {
+      await app.tap('Extras:');
+      await app.tap('Done');
+    };
+    await open();
+    await app.tap('Gold 6 top');
+    await finish();
+    expect(after().kept?.current).toBeNull();
+    after().kept!.current = draft;
+    after().onKeepEditing();
+    await settle();
+    await finish();
+    expect(after().kept?.current).toEqual(draft);
+    after().onKeepEditing();
+    await settle();
+    await app.tap('Back');
+    await app.tap('Back');
+    await app.tap('Iced 8 bottom');
+    await finish();
+    expect(after().kept?.current).toBeNull();
   });
 });
