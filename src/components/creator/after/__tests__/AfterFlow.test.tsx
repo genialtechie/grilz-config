@@ -110,4 +110,53 @@ describe('AfterFlow — sending', () => {
     expect(sent()[0].spec.vision).toBe('');
     expect(sent()[0].note).toBe('iced 6 top');
   });
+
+  it('after a code is accepted but the send fails, one tap sends it again with a new human check', async () => {
+    mocks.submitLead.mockResolvedValueOnce(refused('unavailable')).mockResolvedValue(accepted);
+    const flow = open();
+    await toCode(flow);
+    // Cloudflare takes a moment to make the next token; the retry waits for it.
+    tokenDelay = 60;
+    flow.type('one-time-code', '123456');
+    await settle();
+    expect(flow.text()).toContain('Something went wrong. Please try again.');
+    flow.tap(send);
+    await settle(100);
+    expect(sent().map((submission) => submission.turnstile)).toEqual(['token-1', 'token-2']);
+    expect(mocks.startPhoneCode).toHaveBeenCalledTimes(1);
+    expect(flow.button(send)).toBeUndefined();
+    expect(flow.text()).toContain('What happens next');
+  });
+
+  it('a phone the server no longer accepts gets a new code, then a new human check', async () => {
+    mocks.rememberedPhone.mockReturnValue({ phone: '+15550123456', token: 'old' });
+    store.set('vvs-first-name', 'Marcus');
+    mocks.submitLead.mockResolvedValueOnce(refused('unverified')).mockResolvedValue(accepted);
+    const flow = open();
+    await settle();
+    flow.tap(send);
+    await settle();
+    flow.type('one-time-code', '123456');
+    await settle();
+    expect(sent().map((submission) => [submission.phoneToken, submission.turnstile])).toEqual([
+      ['proof', 'token-1'],
+      ['proof', 'token-2'],
+    ]);
+    expect(flow.text()).toContain('What happens next');
+  });
+
+  it('two taps while the phone’s proof refreshes send one design', async () => {
+    mocks.rememberedPhone.mockReturnValue({ phone: '+15550123456', token: 'old' });
+    store.set('vvs-first-name', 'Marcus');
+    mocks.freshPhoneToken.mockImplementation(() => new Promise((resolve) => setTimeout(() => resolve('proof'), 40)));
+    mocks.submitLead.mockResolvedValue(accepted);
+    const flow = open();
+    await settle();
+    flow.tap(send);
+    await settle(5);
+    expect(flow.button('Sending…')?.props.disabled).toBe(true);
+    (flow.button('Sending…')!.props.onClick as () => void)();
+    await settle(80);
+    expect(sent()).toHaveLength(1);
+  });
 });

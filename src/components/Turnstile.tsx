@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { TURNSTILE_SITE_KEY } from '../lib/turnstile';
 import { humanCheckFrameSrc, needsHumanCheckFrame, readHumanCheckMessage } from '../lib/humanCheck';
 
@@ -10,7 +10,6 @@ import { humanCheckFrameSrc, needsHumanCheckFrame, readHumanCheckMessage } from 
 type TurnstileApi = {
   render: (element: HTMLElement, options: Record<string, unknown>) => string;
   remove: (id: string) => void;
-  reset: (id: string) => void;
 };
 
 declare global {
@@ -36,6 +35,54 @@ const loadTurnstile = () => {
   });
   return loading;
 };
+
+/** How long a send waits for a token still being made; after that the server answers, and its words are shown. */
+const TOKEN_WAIT_MS = 8_000;
+
+/**
+ * A form's side of the check. Cloudflare takes each token once, so a form that wasn't accepted needs a new one:
+ * `take()` before every send (it waits for a token still being made), `renew()` after every send that failed.
+ * Render `<Turnstile key={human.widget} onToken={human.onToken} />`; the new key makes a new widget, or iframe.
+ */
+// eslint-disable-next-line react-refresh/only-export-components
+export function useTurnstile() {
+  const [widget, setWidget] = useState(0);
+  const token = useRef<string | null>(null);
+  const taken = useRef(false);
+  const waiting = useRef<((token: string) => void) | null>(null);
+
+  const onToken = useCallback((next: string | null) => {
+    token.current = next;
+    if (next) waiting.current?.(next);
+  }, []);
+
+  const take = useCallback(async (): Promise<string | undefined> => {
+    if (!TURNSTILE_SITE_KEY) return undefined;
+    const got =
+      token.current ??
+      (await new Promise<string | undefined>((resolve) => {
+        const timer = window.setTimeout(() => resolve(undefined), TOKEN_WAIT_MS);
+        waiting.current = (next) => {
+          window.clearTimeout(timer);
+          resolve(next);
+        };
+      }));
+    waiting.current = null;
+    token.current = null;
+    taken.current = Boolean(got);
+    return got;
+  }, []);
+
+  const renew = useCallback(() => {
+    // Nothing was sent: the widget is still making its token, or asking them to tick a box.
+    if (!taken.current) return;
+    taken.current = false;
+    token.current = null;
+    setWidget((n) => n + 1);
+  }, []);
+
+  return { widget, onToken, take, renew };
+}
 
 export function Turnstile({ onToken }: { onToken: (token: string | null) => void }) {
   const container = useRef<HTMLDivElement | null>(null);

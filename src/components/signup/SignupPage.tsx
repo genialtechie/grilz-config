@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Loader2 } from 'lucide-react';
-import { Turnstile } from '../Turnstile';
+import { Turnstile, useTurnstile } from '../Turnstile';
 import { AuthPage } from '../auth/AuthPage';
 import { openShop } from '../../lib/openShop';
 import { analyticsContext } from '../../lib/analytics';
@@ -17,7 +17,7 @@ export default function SignupPage() {
   const [email, setEmail] = useState('');
   const [instagram, setInstagram] = useState('');
   const [website, setWebsite] = useState('');
-  const [turnstile, setTurnstile] = useState<string | null>(null);
+  const human = useTurnstile();
   const [state, setState] = useState<'idle' | 'sending' | 'sent'>('idle');
   const [sentMessage, setSentMessage] = useState('');
   const [error, setError] = useState<{ field?: string; message: string } | null>(null);
@@ -32,6 +32,7 @@ export default function SignupPage() {
     setError(null);
     setState('sending');
     try {
+      const turnstile = await human.take();
       const response = await fetch('/api/signup', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -39,6 +40,7 @@ export default function SignupPage() {
       });
       const body = (await response.json().catch(() => ({}))) as { message?: string; field?: string; slug?: string; session?: Session };
       if (!response.ok) {
+        human.renew();
         setError({ field: body.field, message: body.message ?? 'Something went wrong. Try again.' });
         setState('idle');
         return;
@@ -48,6 +50,7 @@ export default function SignupPage() {
       setSentMessage(body.message ?? '');
       setState('sent');
     } catch {
+      human.renew();
       setError({ message: 'Couldn’t reach VVS Lab. Check your connection and try again.' });
       setState('idle');
     }
@@ -92,7 +95,7 @@ export default function SignupPage() {
           <label>Website<input tabIndex={-1} autoComplete="off" value={website} onChange={(event) => setWebsite(event.target.value)} /></label>
         </div>
 
-        <Turnstile onToken={setTurnstile} />
+        <Turnstile key={human.widget} onToken={human.onToken} />
         {error && !error.field && <p className="auth-error" role="alert">{error.message}</p>}
 
         <button className="auth-button" type="submit" disabled={state === 'sending'}>
