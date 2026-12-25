@@ -143,9 +143,19 @@ async function invite(db: Db, user: { id: string; email?: string }, payload: Rec
   const already = await db.count('members', { tenant_id: `eq.${tenantId}`, user_id: `eq.${link.userId}` });
   if (already) return done;
 
-  await db.insert('member_invites', { tenant_id: tenantId, email, role: memberRole, invited_by: user.id });
+  const row = await db.insert<{ id: string }>('member_invites', { tenant_id: tenantId, email, role: memberRole, invited_by: user.id });
   const invitation = await inviteEmail({ shop: strip(tenant.name), inviter: strip(user.email ?? 'The shop owner'), role: memberRole, link: link.url, origin });
-  await sendEmail({ fromName: 'VVS Lab', fromLocal: 'hello', to: [email], ...invitation, headers: { 'X-Entity-Ref-ID': `invite-${tenantId}-${link.userId}` } }, env);
+  const sent = await sendEmail({ fromName: 'VVS Lab', fromLocal: 'hello', to: [email], ...invitation, headers: { 'X-Entity-Ref-ID': `invite-${tenantId}-${link.userId}` } }, env);
+  if (!sent.ok) {
+    console.error('invite email failed', tenantId, sent.reason, sent.detail);
+    // Not sent, so it doesn't use up one of the day's tries. ("unreachable" may still have arrived: that invite stays.)
+    if (sent.reason !== 'unreachable') await db.remove('member_invites', { id: `eq.${row.id}` }).catch((error: Error) => console.error('unsent invite left open', row.id, error.message));
+    return reply(502, { error: 'email', message: 'Couldn’t send the invite. Try again in a minute.' });
+  }
+  // Invited again, perhaps with another role: the newest invite is the one that counts.
+  await db
+    .update('member_invites', { tenant_id: `eq.${tenantId}`, email: `eq.${email}`, id: `neq.${row.id}`, accepted_at: 'is.null', revoked_at: 'is.null' }, { revoked_at: new Date().toISOString() })
+    .catch((error: Error) => console.error('older invites left open', tenantId, error.message));
   return done;
 }
 
