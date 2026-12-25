@@ -92,6 +92,9 @@ export function shopHead(html: string, tenant: PublishedTenant, origin: string, 
   out = out.replace('</head>', `    <meta name="vvs-builder" content="${builder}" />\n  </head>`);
   const poster = builder === 'v2' ? HOLDER_POSTER : posterFor(defaultTooth(tenant.config.catalog), defaultSet(tenant.config.catalog, tenant.config.pricing));
   if (builder === 'v2') out = out.replace('<div id="root">', () => holderShell(HOLDER_POSTER));
+  // The old builder's classic serif headings: the font with the page, so they don't change shape once it lands.
+  if (builder === 'v1' && tenant.config.brand.fontPair === 'serif-classic')
+    out = out.replace('</head>', '    <link rel="preload" href="/fonts/instrument-serif.woff2" as="font" type="font/woff2" crossorigin />\n  </head>');
   if (poster) out = preloadStill(out, poster);
   return inlineConfig(out, tenant);
 }

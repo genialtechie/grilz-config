@@ -108,7 +108,7 @@ describe('primaryDomainFor when the lookup fails', () => {
   it('keeps the last known domain, remembers the failure briefly, and never waits for long', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     let answer: () => Promise<Response> = async () => Response.json([{ domain: 'gold-primary-stale.com' }]);
-    const fetch = vi.fn((_url: string, _init?: RequestInit) => answer());
+    const fetch = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(() => answer());
     vi.stubGlobal('fetch', fetch);
     expect(await primaryDomainFor('gold-primary-stale', env)).toBe('gold-primary-stale.com');
     expect(fetch.mock.calls[0][1]?.signal).toBeInstanceOf(AbortSignal);
