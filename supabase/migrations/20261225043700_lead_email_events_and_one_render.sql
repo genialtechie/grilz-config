@@ -1,4 +1,5 @@
--- Safe to run twice. The server works with or without it.
+-- Safe to run twice. The server works with or without it, but deploy the server
+-- first: an older one takes the new 'running' answer for paused photos.
 
 -- 1. The "deposit paid" email's result can be saved: its two types were missing
 --    from the list, so every insert was refused.
