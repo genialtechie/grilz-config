@@ -23,6 +23,7 @@ const env = {
 
 type Sent = { from: string; to: string[]; subject: string; html: string; headers?: Record<string, string> };
 let sent: Sent[] = [];
+let resendDown = false;
 const realFetch = globalThis.fetch;
 const stamp = Date.now();
 const address = (name: string) => `${name}-${stamp}@example.com`;
@@ -45,6 +46,7 @@ describe.skipIf(!url || !key)('marketing email (integration)', () => {
     vi.stubGlobal('fetch', async (input: string | URL | Request, init?: RequestInit) => {
       const target = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
       if (target.startsWith('https://resend.test/')) {
+        if (resendDown) return Response.json({ message: 'down' }, { status: 503 });
         sent.push(JSON.parse(String(init?.body)) as Sent);
         return Response.json({ id: `email-${sent.length}-${stamp}` });
       }
@@ -72,6 +74,18 @@ describe.skipIf(!url || !key)('marketing email (integration)', () => {
     expect(sent[0].html).toContain(link);
     const [row] = (await (await rest(`email_sends?dedupe_key=eq.test-step:${to}&select=status,resend_id`)).json()) as { status: string; resend_id: string }[];
     expect(row).toMatchObject({ status: 'sent', resend_id: `email-1-${stamp}` });
+  });
+
+  it('tries a send again after Resend was down, once, but never one that bounced', async () => {
+    const to = address('ria');
+    resendDown = true;
+    expect(await sendMarketingEmail(send(to), env)).toBe('failed');
+    resendDown = false;
+    expect(await sendMarketingEmail(send(to), env)).toBe('sent');
+    expect(await sendMarketingEmail(send(to), env)).toBe('duplicate');
+    await rest(`email_sends?dedupe_key=eq.test-step:${to}`, { method: 'PATCH', body: JSON.stringify({ status: 'failed', detail: 'bounce' }) });
+    expect(await sendMarketingEmail(send(to), env)).toBe('duplicate');
+    expect(sent).toHaveLength(1);
   });
 
   it('only unsubscribes on POST: one-click from the mail client, or the page buttons', async () => {

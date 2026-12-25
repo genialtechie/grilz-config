@@ -68,14 +68,18 @@ export async function optOuts(db: Db, email: string): Promise<Set<Topic | 'all'>
 
 // ---------- Recipients ----------
 
-/** A shop's owner: the address the shop was created for (its first owner invite). Claim shops have no invite row, so fall back to the members table. */
+/**
+ * A shop's owner: its first owner on the team. Until they've signed in, the
+ * address the shop was created for (its first owner invite). The team comes
+ * first: a claimed shop has no invite of its own, so its oldest one may be a
+ * partner the owner invited later.
+ */
 export async function ownerEmail(db: Db, tenantId: string): Promise<string | null> {
-  const [invite] = await db.select<{ email: string }>('member_invites', { tenant_id: `eq.${tenantId}`, role: 'eq.owner', select: 'email', order: 'created_at.asc', limit: '1' });
-  if (invite?.email) return normalise(invite.email);
   const [member] = await db.select<{ user_id: string }>('members', { tenant_id: `eq.${tenantId}`, role: 'eq.owner', select: 'user_id', order: 'created_at.asc', limit: '1' });
-  if (!member) return null;
-  const user = await db.authUser(member.user_id).catch(() => null);
-  return user?.email ? normalise(user.email) : null;
+  const user = member ? await db.authUser(member.user_id).catch(() => null) : null;
+  if (user?.email) return normalise(user.email);
+  const [invite] = await db.select<{ email: string }>('member_invites', { tenant_id: `eq.${tenantId}`, role: 'eq.owner', revoked_at: 'is.null', select: 'email', order: 'created_at.asc', limit: '1' });
+  return invite?.email ? normalise(invite.email) : null;
 }
 
 /** Replies must reach a real inbox: the marketing domain doesn't receive mail. */
@@ -91,7 +95,7 @@ export type MarketingSend = {
   topic: Topic;
   /** What this email is, e.g. 'trial-day-3'. */
   kind: string;
-  /** Unique per intended send, e.g. 'trial-day-3:<tenant id>:<trial end>' — the trial end scopes a trial step to one trial cycle, so an extension lets the step fire again. */
+  /** Unique per intended send, e.g. 'trial-last-day:<tenant id>:<trial end>': the trial end scopes a warning to one trial cycle, so an extension lets it fire again. */
   dedupeKey: string;
   tenantId?: string | null;
   fromName: string;
@@ -99,6 +103,24 @@ export type MarketingSend = {
   render: (unsubscribe: string) => Promise<RenderedEmail>;
   replyTo?: string[];
 };
+
+/** A send Resend turned away while it was busy or down: nothing went out, so a later run may try again. ("unreachable" may have been delivered; a bounce or complaint must never be.) */
+const RETRYABLE = 'match.^rejected (429|5[0-9][0-9])';
+
+/**
+ * Claims a send: the unique key means only one caller ever gets past here.
+ * Null when it already went out (or is going out); a send that failed in a way
+ * worth retrying is claimed again.
+ */
+export async function claimSend(db: Db, row: { dedupe_key: string; kind: string; topic: string; email: string; tenant_id: string | null }): Promise<{ id: string } | null> {
+  try {
+    return await db.insert<{ id: string }>('email_sends', row);
+  } catch (error) {
+    if (!(error instanceof DbError && error.status === 409)) throw error;
+    const [again] = await db.update<{ id: string }>('email_sends', { dedupe_key: `eq.${row.dedupe_key}`, status: 'eq.failed', detail: RETRYABLE }, { status: 'sending', detail: null, email: row.email, updated_at: new Date().toISOString() });
+    return again ?? null;
+  }
+}
 
 export type MarketingResult = 'sent' | 'duplicate' | 'opted_out' | 'not_configured' | 'failed';
 
@@ -109,17 +131,12 @@ export async function sendMarketingEmail(send: MarketingSend, env: MarketingEnv)
   const opted = await optOuts(db, email);
   if (opted.has('all') || opted.has(send.topic)) return 'opted_out';
 
-  // Claim the send: the unique key means only one caller ever gets past here.
-  let row: { id: string };
-  try {
-    row = await db.insert<{ id: string }>('email_sends', { dedupe_key: send.dedupeKey, kind: send.kind, topic: send.topic, email, tenant_id: send.tenantId ?? null });
-  } catch (error) {
-    if (error instanceof DbError && error.status === 409) return 'duplicate';
-    throw error;
-  }
-
+  // Rendered before the claim, so an email that can't be built doesn't use up its one send.
   const link = unsubscribeUrl(email, send.topic, env);
   const rendered = await send.render(link);
+  const row = await claimSend(db, { dedupe_key: send.dedupeKey, kind: send.kind, topic: send.topic, email, tenant_id: send.tenantId ?? null });
+  if (!row) return 'duplicate';
+
   const message: Email = {
     fromName: send.fromName,
     fromLocal: 'hello',
@@ -138,7 +155,7 @@ export async function sendMarketingEmail(send: MarketingSend, env: MarketingEnv)
 
 // ---------- The unsubscribe page (GET shows it, POST acts) ----------
 
-const escape = (text: string) => text.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
+export const escape = (text: string) => text.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
 
 function page(title: string, body: string) {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Serif&display=swap"><title>${escape(title)} · VVS Lab</title>
