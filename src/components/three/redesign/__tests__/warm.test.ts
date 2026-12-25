@@ -10,8 +10,10 @@ const fakeLook = () => {
   const gold = new Map<string, THREE.MeshStandardMaterial>();
   return {
     diamondMat: std(),
-    matFor: (m: string, k: string, f: string, mask: THREE.Texture | null = null) => {
-      const key = `${m}${k}${f}${mask ? 'mask' : ''}`;
+    metalEnv: new THREE.Texture(),
+    sparkleEnv: new THREE.Texture(),
+    matFor: (m: string, k: string, f: string, mask: THREE.Texture | null = null, _pvd: null = null, cut: { id: string } | null = null) => {
+      const key = `${m}${k}${f}${mask ? 'mask' : ''}${cut?.id ?? ''}`;
       if (!gold.has(key)) gold.set(key, std());
       return gold.get(key)!;
     },
@@ -30,12 +32,26 @@ const manualIdle = () => {
 };
 
 describe('shader warm-up (MAG-246)', () => {
-  it('covers the instanced stones and beads, every finish, the opals, the masked cap, the charms, a cabochon and a photo', () => {
+  it('covers the instanced stones and beads, every finish, the opals, the masked cap, the charms, a cabochon, a photo and letters', () => {
     const meshes = warmMeshes(fakeLook());
     expect(meshes.filter((m) => m instanceof THREE.InstancedMesh)).toHaveLength(2);
-    expect(meshes.filter((m) => m.material instanceof THREE.MeshPhysicalMaterial)).toHaveLength(6);
-    expect(meshes).toHaveLength(2 + 4 + 1 + 3 + 4);
+    expect(meshes.filter((m) => m.material instanceof THREE.MeshPhysicalMaterial)).toHaveLength(6 + 2);
+    expect(meshes).toHaveLength(2 + 4 + 1 + 3 + 4 + 2);
     expect(meshes.every((m) => m.frustumCulled === false)).toBe(true);
+  });
+
+  it('covers the letters twice, plain and enamel (its picture also glows, so it is its own shader)', () => {
+    const letters = warmMeshes(fakeLook()).map((m) => m.material as THREE.MeshPhysicalMaterial).filter((m) => m.map && m.alphaTest > 0 && !m.clearcoat);
+    expect(letters.map((m) => Boolean(m.emissiveMap))).toEqual([false, true]);
+  });
+
+  it('covers the patterns the shop cuts, and only those', () => {
+    const look = fakeLook();
+    const plain = warmMeshes(look).length;
+    const cut = warmMeshes(look, [], ['princess', 'pineapple', 'nugget']);
+    expect(cut).toHaveLength(plain + 3);
+    expect(new Set(cut.slice(-3).map((m) => m.material)).size).toBe(3);
+    expect(warmMeshes(look, [], ['nugget'])).toHaveLength(plain + 1);
   });
 
   it('compiles one mesh per idle step, once per renderer, without drawing', async () => {

@@ -13,6 +13,7 @@ import { capGeo, MM, SIDE, toothGeo } from './redesign/sculpt';
 import { CAP_LAYER, GLOW_LAYER, glowMaterial, LIFT } from './redesign/glow';
 import { tapPiece } from './taps';
 import type { GrillzModelProps } from '../../lib/types';
+import { FACE_CUTS } from '../../lib/renderSpec';
 import { useTenant } from '../../lib/tenant/useTenant';
 import { mix, usableAccent } from '../../lib/tenant/theme';
 
@@ -298,7 +299,7 @@ function GrillzModel({
       // Only now: the opening swing has the main thread, so the extra shaders compile after it, one per idle moment (MAG-246).
       const glowShell = new THREE.Mesh(new THREE.PlaneGeometry(0.001, 0.001), glowMat);
       glowShell.frustumCulled = false;
-      const run = warm ? warmLook(gl, look, quietIdle, [glowShell]) : null;
+      const run = warm ? warmLook(gl, look, quietIdle, [glowShell], FACE_CUTS.filter((id) => tenant.config.catalog.extras?.includes(id))) : null;
       warmRun.current = run;
       const afterWarm = () => {
         if (wantPresculpt && !gone.current) startPresculpt();
