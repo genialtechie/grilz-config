@@ -356,6 +356,8 @@ function Configurator() {
   const priceHidden = tenant.config.pricing.display === 'hidden';
   const totalText = (value: number) => displayTotal(tenant.config.pricing, value, formatPrice).text;
   const totalCost = pricing.total;
+  /** A shop with no photo allowance never gets one: don't offer it. */
+  const takesPhotos = tenant.config.ai.monthlyGenerations > 0;
   // "Roll it" prefill: $200 above the floored $100 of the current total, so
   // the roll always has at least $100 of headroom ($101-$200) to improve on
   // what the customer already has (a prefill equal to the total, or $1
@@ -568,7 +570,7 @@ function Configurator() {
     if (!capture) return 'Something went wrong with the 3D view. Refresh and try again.';
     // Renders start only once the lead is stored: each one costs money, and
     // visitors who abandon the form never see it.
-    const photo = render.rendersLeft > 0 && tenant.config.ai.monthlyGenerations > 0;
+    const photo = render.rendersLeft > 0 && takesPhotos;
     const outcome = await submitLead({
       tenant: tenant.slug,
       configVersion: tenant.version,
@@ -592,7 +594,9 @@ function Configurator() {
     }
     setLead(submitted);
     setReceipt(outcome.receipt);
-    setShowPhoto(true);
+    sent.current = { spec: JSON.stringify(capture.spec), receipt: outcome.receipt };
+    // No photo coming: the 3D model stays in view.
+    setShowPhoto(photo);
     // The demo's leads are Magpollo's own prospects; a shop's customers stay out of our analytics.
     trackAnalyticsEvent('sample_lead_submitted', {
       ...designProperties(),
@@ -1618,7 +1622,7 @@ function Configurator() {
                     onShowPhoto={() => setShowPhoto(true)}
                   />
 
-                  {lead && render.status === 'idle' && (
+                  {lead && takesPhotos && render.status === 'idle' && (
                     <button className="secondary-button" type="button" onClick={regenerate} disabled={render.rendersLeft === 0}>
                       Get a photo of this version
                     </button>
