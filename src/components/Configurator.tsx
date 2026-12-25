@@ -261,7 +261,10 @@ function Configurator() {
   const render = useAiRender(tenant.slug);
   const [lead, setLead] = useState<Lead | null>(null);
   const [receipt, setReceipt] = useState<LeadReceipt | null>(null);
+  /** The design as it was sent, with its receipt. */
+  const sent = useRef<{ spec: string; receipt: LeadReceipt | null } | null>(null);
   const [depositError, setDepositError] = useState('');
+  const [depositBusy, setDepositBusy] = useState(false);
   const [showPhoto, setShowPhoto] = useState(false);
   // "Roll it" (MAG-213): null until the customer types, then their budget in
   // whole dollars; the roll message holds the nothing-fits note when no set fits.
@@ -353,13 +356,16 @@ function Configurator() {
   const deposit = depositFor(tenant.config.deposit, pricing.total);
   const brand = tenant.config.brand;
   const priceHidden = tenant.config.pricing.display === 'hidden';
+  /** A shop with no photo allowance never gets one: don't offer it. */
+  const takesPhotos = tenant.config.ai.monthlyGenerations > 0;
   const totalText = (value: number) => displayTotal(tenant.config.pricing, value, formatPrice).text;
   const totalCost = pricing.total;
   // "Roll it" prefill: $200 above the floored $100 of the current total, so
   // the roll always has at least $100 of headroom ($101-$200) to improve on
   // what the customer already has (a prefill equal to the total, or $1
-  // above it, could only keep or downgrade).
-  const rollPrefill = Math.max(1, Math.floor(totalCost / 100) * 100 + 200);
+  // above it, could only keep or downgrade). A shop that hides its prices
+  // starts empty: the prefill would give the total away.
+  const rollPrefill = priceHidden ? '' : String(Math.max(1, Math.floor(totalCost / 100) * 100 + 200));
 
   // What the 3D model shows: every tooth in the set wears its design from the
   // first frame (the builder opens on a finished set, and choosing teeth adds
@@ -557,7 +563,8 @@ function Configurator() {
 
   const startRender = async () => {
     const capture = await captureDesign();
-    if (capture) renderCapture(capture, null);
+    // Trying again for the design that was sent: its photo still belongs with the lead.
+    if (capture) renderCapture(capture, sent.current && JSON.stringify(capture.spec) === sent.current.spec ? sent.current.receipt : null);
   };
 
   const handleLeadSubmit = async (submitted: Lead, extras: LeadExtras): Promise<string | null> => {
@@ -566,7 +573,7 @@ function Configurator() {
     if (!capture) return 'Something went wrong with the 3D view. Refresh and try again.';
     // Renders start only once the lead is stored: each one costs money, and
     // visitors who abandon the form never see it.
-    const photo = render.rendersLeft > 0 && tenant.config.ai.monthlyGenerations > 0;
+    const photo = render.rendersLeft > 0 && takesPhotos;
     const outcome = await submitLead({
       tenant: tenant.slug,
       configVersion: tenant.version,
@@ -590,7 +597,9 @@ function Configurator() {
     }
     setLead(submitted);
     setReceipt(outcome.receipt);
-    setShowPhoto(true);
+    sent.current = { spec: JSON.stringify(capture.spec), receipt: outcome.receipt };
+    // No photo coming: the 3D model stays in view.
+    setShowPhoto(photo);
     // The demo's leads are Magpollo's own prospects; a shop's customers stay out of our analytics.
     trackAnalyticsEvent('sample_lead_submitted', {
       ...designProperties(),
@@ -667,6 +676,8 @@ function Configurator() {
     render.reset();
     setLead(null);
     setReceipt(null);
+    sent.current = null;
+    setDepositError('');
     setShowPhoto(false);
     setDepositReached(false);
     resetAll();
@@ -699,7 +710,7 @@ function Configurator() {
   // what this shop sells. Only the teeth and their designs change — the cut,
   // fit, add-ons and any text stay as they are.
   const rollRandomSet = () => {
-    const budget = Math.floor(Number((budgetInput ?? String(rollPrefill)).replace(/[^0-9.]/g, '')));
+    const budget = Math.floor(Number((budgetInput ?? rollPrefill).replace(/[^0-9.]/g, '')));
     if (!Number.isFinite(budget) || budget <= 0) {
       setRollMessage('Enter a budget in whole dollars.');
       return;
@@ -789,17 +800,23 @@ function Configurator() {
       // isn't blocked as a popup, then send it to Stripe's checkout page.
       const tab = window.open('', '_blank');
       setDepositError('');
+      setDepositBusy(true);
       void fetch('/api/deposit', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ leadId: receipt.leadId, token: receipt.token }) })
         .then(async (response) => {
           const body = (await response.json().catch(() => ({}))) as { url?: string; message?: string };
           if (!response.ok || !body.url) throw new Error(body.message ?? 'Card deposits aren’t available right now. The shop will reach out to you.');
           if (tab) tab.location.href = body.url;
           else window.location.href = body.url;
+          // Not after Start over: the next design sent has its own deposit to pay.
+          if (sent.current?.receipt === receipt) setDepositReached(true);
         })
         .catch((error: Error) => {
           tab?.close();
           setDepositError(error.message);
-        });
+        })
+        .finally(() => setDepositBusy(false));
+      // The button stays until Stripe's page opens, so a failure shows and can be tried again.
+      return;
     }
     setDepositReached(true);
   };
@@ -1038,7 +1055,7 @@ function Configurator() {
                         type="text"
                         inputMode="numeric"
                         aria-label="Budget in dollars"
-                        value={budgetInput ?? String(rollPrefill)}
+                        value={budgetInput ?? rollPrefill}
                         onChange={(event) => {
                           setBudgetInput(event.target.value);
                           setRollMessage(null);
@@ -1611,7 +1628,7 @@ function Configurator() {
                     onShowPhoto={() => setShowPhoto(true)}
                   />
 
-                  {lead && render.status === 'idle' && (
+                  {lead && takesPhotos && render.status === 'idle' && (
                     <button className="secondary-button" type="button" onClick={regenerate} disabled={render.rendersLeft === 0}>
                       Get a photo of this version
                     </button>
@@ -1620,7 +1637,7 @@ function Configurator() {
                   {lead && !depositReached && (
                     <>
                       {deposit !== null && (tenant.demo || tenant.config.deposit.mode === 'link' || (tenant.config.deposit.mode === 'stripe' && receipt)) && (
-                        <button className="primary-button" type="button" onClick={reserveDeposit}>
+                        <button className="primary-button" type="button" onClick={reserveDeposit} disabled={depositBusy}>
                           <CreditCard size={17} />
                           {priceHidden ? 'Hold your spot' : 'Reserve with deposit'}
                           <span>{formatPrice(deposit)}</span>

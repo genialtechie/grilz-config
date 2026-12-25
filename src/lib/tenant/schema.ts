@@ -11,7 +11,6 @@ import {
   KARATS,
   METALS,
   MOLDS,
-  PVD_COLORS,
   SETTINGS,
   STONES,
   STYLES,
@@ -34,7 +33,6 @@ export const StoneIdSchema = z.enum(ids(STONES));
 export const GradeIdSchema = z.enum(ids(DIAMOND_GRADES));
 export const GemIdSchema = z.enum(ids(GEMS));
 export const ExtraIdSchema = z.enum(ids(TOOTH_EXTRAS));
-export const PvdColorIdSchema = z.enum(ids(PVD_COLORS));
 export const CutIdSchema = z.enum(ids(CUTS));
 export const MoldIdSchema = z.enum(ids(MOLDS));
 export const InscriptionStyleIdSchema = z.enum(ids(INSCRIPTION_STYLES));
@@ -270,37 +268,13 @@ export const DepositSchema = z.object({
   link: z.string().url().optional(),
 });
 
-/** The pricing with cut prices kept only for the cuts on offer (none left = no `cuts` table). */
-export const pruneCutPrices = <P extends { cuts?: Partial<Record<string, unknown>> }>(pricing: P, offered: readonly string[]): P => {
-  if (!pricing.cuts) return pricing;
-  const kept = Object.fromEntries(Object.entries(pricing.cuts).filter(([id]) => offered.includes(id)));
-  const { cuts: _drop, ...rest } = pricing;
-  return (Object.keys(kept).length ? { ...rest, cuts: kept } : rest) as P;
-};
-
-/** The pricing with extra prices kept only for the extras on offer (none left = no `extraPerTooth` table). */
-export const pruneExtraPrices = <P extends { extraPerTooth?: Partial<Record<string, unknown>> }>(pricing: P, offered: readonly string[]): P => {
-  if (!pricing.extraPerTooth) return pricing;
-  const kept = Object.fromEntries(Object.entries(pricing.extraPerTooth).filter(([id]) => offered.includes(id)));
-  const { extraPerTooth: _drop, ...rest } = pricing;
-  return (Object.keys(kept).length ? { ...rest, extraPerTooth: kept } : rest) as P;
-};
-
-/** The pricing with grade prices kept only for the tiers on offer (none left = no `gradePerTooth` table). */
-export const pruneGradePrices = <P extends { gradePerTooth?: Partial<Record<string, unknown>> }>(pricing: P, offered: readonly string[]): P => {
-  if (!pricing.gradePerTooth) return pricing;
-  const kept = Object.fromEntries(Object.entries(pricing.gradePerTooth).filter(([id]) => offered.includes(id)));
-  const { gradePerTooth: _drop, ...rest } = pricing;
-  return (Object.keys(kept).length ? { ...rest, gradePerTooth: kept } : rest) as P;
-};
-
-/** The pricing with coloured-stone prices kept only for the stones on offer (none left = no `gemPerTooth` table). */
-export const pruneGemPrices = <P extends { gemPerTooth?: Partial<Record<string, unknown>> }>(pricing: P, offered: readonly string[]): P => {
-  if (!pricing.gemPerTooth) return pricing;
-  const kept = Object.fromEntries(Object.entries(pricing.gemPerTooth).filter(([id]) => offered.includes(id)));
-  const next = { ...pricing, gemPerTooth: kept };
-  if (!Object.keys(kept).length) delete (next as { gemPerTooth?: unknown }).gemPerTooth;
-  return next as P;
+/** The pricing with one price table kept only for the options on offer (none left = no table). */
+const prunePrices = <P extends object>(pricing: P, key: keyof P, offered: readonly string[] = []): P => {
+  if (!pricing[key]) return pricing;
+  const kept = Object.fromEntries(Object.entries(pricing[key]).filter(([id]) => offered.includes(id)));
+  const next = { ...pricing, [key]: kept };
+  if (!Object.keys(kept).length) delete next[key];
+  return next;
 };
 
 /**
@@ -369,7 +343,7 @@ export const TenantConfigSchema = z
   })
   // Pricing only ever charges for cuts the shop offers: drop entries left over from cuts turned off.
   // The same for named extras and diamond grade tiers.
-  .transform((config) => ({ ...config, builderVersion: config.builderVersion ?? 'v1', catalog: offerPricedCharms(config.catalog, config.pricing), pricing: pruneGemPrices(pruneGradePrices(pruneExtraPrices(pruneCutPrices(config.pricing, config.catalog.cuts), config.catalog.extras ?? []), config.catalog.grades ?? []), config.catalog.gems ?? []) }));
+  .transform((config) => ({ ...config, builderVersion: config.builderVersion ?? 'v1', catalog: offerPricedCharms(config.catalog, config.pricing), pricing: prunePrices(prunePrices(prunePrices(prunePrices(config.pricing, 'cuts', config.catalog.cuts), 'extraPerTooth', config.catalog.extras), 'gradePerTooth', config.catalog.grades), 'gemPerTooth', config.catalog.gems) }));
 
 export type TenantConfig = z.infer<typeof TenantConfigSchema>;
 export type TenantCatalog = TenantConfig['catalog'];
