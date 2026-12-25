@@ -13,7 +13,7 @@ import { randomizeDesign } from '../../lib/randomize';
 import { hasDesignHash, saveDesign, startingDesign } from '../../lib/savedDesign';
 import { describeBuild } from '../../lib/describe';
 import { confirmPhoneCode, forgetPhone, freshPhoneToken, rememberedPhone, startPhoneCode } from '../../lib/phoneAuth';
-import { METALS, SETTINGS, STYLES, groupTeeth as groupSpecTeeth, label, planMasks, type ToothDesign } from '../../lib/renderSpec';
+import { METALS, SETTINGS, STYLES, VISION_MAX, groupTeeth as groupSpecTeeth, label, planMasks, type ToothDesign } from '../../lib/renderSpec';
 import type { PhotoStill } from '../../lib/photoStage';
 import type { Frame, ToothCustomization, ViewRequest } from '../../lib/types';
 import type { CreatorDesign } from './contract';
@@ -370,6 +370,9 @@ export default function CreatorApp() {
     setInsPick(NO_PICK);
     setWaiting(false);
     setStartBig(false);
+    // A new build: what they told the AI about the last one doesn't go to the shop with it.
+    setIdeaWords([]);
+    setIdeaPicture(null);
     touch();
     setMode('build');
     trackAnalyticsEvent('creator_build_started', { build: buildId ?? 'empty', teeth: d.teeth.length });
@@ -456,11 +459,12 @@ export default function CreatorApp() {
       // no 3D (WebGL off): the design still goes on without a still
     }
     const total = breakdown.total;
-    const words = [...ideaWords, design.idea.trim()].filter(Boolean).join(' / ');
-    const picture = ideaPicture ?? inspo;
+    // What they typed comes first: the shop's copy is cut to length.
+    const words = [design.idea.trim(), ...ideaWords].filter(Boolean).join(' / ');
+    const picture = inspo ?? ideaPicture;
     setAfterTotal(null);
     setAfter({
-      spec,
+      spec: { ...spec, vision: words.slice(0, VISION_MAX) },
       summary: summary(design),
       total,
       deposit: depositFor(config.deposit, total),
@@ -874,8 +878,9 @@ export default function CreatorApp() {
     const allIced = next.teeth.every((k) => next.designs[k].type === 'iced');
     setLeft(result.buildsLeft);
     writeLeft(phone, result.buildsLeft);
-    if (text) setIdeaWords((w) => [...w, text]);
-    if (pic) setIdeaPicture(pic);
+    // From the start page it's a new build: the words for the last one go.
+    if (text || fromStart) setIdeaWords((w) => [...(fromStart ? [] : w), ...(text ? [text] : [])]);
+    if (pic || fromStart) setIdeaPicture(pic);
     if (fromStart) {
       // Seed the undo stack with what the AI build replaces, so the tracking
       // effect (a design change in build mode) pushes it onto `past` and the
