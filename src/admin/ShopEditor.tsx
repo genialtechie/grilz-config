@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { Archive, ArrowLeft, Eye, EyeOff, Pause, Play, Rocket, Save, Trash2, Upload, X } from 'lucide-react';
 import { CHARMS, CUTS, DIAMOND_GRADES, GEM_LAYOUTS, GEMS, GRILLZ_TYPES, INSCRIPTION_STYLES, KARATS, MAX_ADD_ONS, METALS, MOLDS, SETTINGS, STONES, STYLES, TOOTH_EXTRAS, type CutId, type ExtraId, type GradeId } from '../lib/renderSpec';
@@ -6,20 +6,22 @@ import { describeChanges } from '../lib/tenant/diff';
 import { CUT_UNITS, FONT_PAIRS, PRICE_DISPLAYS, parseTenantConfig, type ICED_KEYS, type TenantConfig, type TenantPricing } from '../lib/tenant/schema';
 import { cutPrice, feeLabel, icedOpalPrice, icedOpenFacePrice, metalPerTooth, patchIcedOpal, patchIcedOpenFace, type CutPrice } from '../lib/pricing';
 import { contrast, usableAccent } from '../lib/tenant/theme';
-import { getTenant, offboardShop, publish, publishAsMember, saveDraft, setStatus, STATUS_LABEL, uploadLogo, extendTrial, latestTrialExtension, latestBuilderFlip, type BuilderFlip, type ConfigRow, type TenantRow, type TrialExtension } from './data';
+import { getTenant, currentRow, goLive, offboardShop, pauseShop, publishAsMember, saveDraft, setStatus, STATUS_LABEL, tenantConfigs, uploadLogo, extendTrial, latestTrialExtension, latestBuilderFlip, type BuilderFlip, type ConfigRow, type TenantRow, type TrialExtension } from './data';
 import { BUILDER_VERSION_LABEL, builderVersionOf, switchBackDeadline, type BuilderVersion } from '../lib/tenant/builderVersion';
-import { adminStatus, ADMIN_STATUS_LABEL, hasCard, trialDisplay } from '../lib/trial';
+import { adminStatus, ADMIN_STATUS_LABEL, hasCard, trialDisplay, trialExpired } from '../lib/trial';
 import { LeadsPanel } from './LeadsPanel';
 import { TeamPanel } from '../dashboard/TeamPanel';
 import { ClaimLinkCard } from './ClaimLinkCard';
 import { WebsitePanel } from '../dashboard/WebsitePanel';
 import { MARKET_DEFAULTS } from '../lib/metalMarket';
-import { commitPolicyText, DEFAULT_POLICIES, POLICY_QUESTIONS, type PolicyKey, setPolicyText } from '../lib/tenant/policies';
+import { commitPolicyText, DEFAULT_POLICIES, POLICY_QUESTIONS, policyNeedsCommit, type PolicyKey, setPolicyText } from '../lib/tenant/policies';
 import { MarketPricing } from './MarketPricing';
 import { StripeConnect } from '../dashboard/StripeConnect';
 import { SAMPLE_PRICING } from './templates';
 import { toggleOption, type OptionList } from './toggleOption';
 import { moneyKeystroke } from './moneyInput';
+import { commitSetSize } from './setSize';
+import { logoFile } from '../dashboard/shrinkImage';
 
 // One page per shop: edit the config as a draft, preview it, publish it, and
 // switch the shop live or paused. Validation is the same zod schema the API
@@ -31,7 +33,8 @@ import { moneyKeystroke } from './moneyInput';
 // controls (status, AI allowance, footer, test-shop notes) are hidden.
 
 type Mode = 'admin' | 'shop';
-type EditorProps = { mode?: Mode; slug?: string; role?: 'admin' | 'owner' | 'staff' };
+/** `unsaved` holds the save for edits typed in the last moment, for the cards above the editor (see ShopTab). */
+type EditorProps = { mode?: Mode; slug?: string; role?: 'admin' | 'owner' | 'staff'; unsaved?: MutableRefObject<(() => Promise<unknown>) | null> };
 
 type Option = { id: string; label: string };
 type Loaded = { tenant: TenantRow; configs: ConfigRow[] };
@@ -51,7 +54,7 @@ const parseRow = (row: ConfigRow | undefined): TenantConfig | null => {
 };
 
 const startingConfig = (configs: ConfigRow[]): TenantConfig | null => {
-  const row = configs.find((item) => item.status === 'draft') ?? configs.find((item) => item.status === 'published') ?? configs[0];
+  const row = currentRow(configs);
   if (!row) return null;
   const parsed = parseTenantConfig(row.config);
   return parsed.ok ? parsed.config : (row.config as TenantConfig);
@@ -175,6 +178,30 @@ function IcedTable({ pricing, catalog, onChange }: { pricing: TenantPricing; cat
   );
 }
 
+/** A set size. What's typed is kept as typed until Enter or leaving the box, so 1 on the way to 16 isn't turned into 2. */
+function SetSizeInput({ size, onCommit }: { size: number; onCommit: (text: string) => void }) {
+  const [text, setText] = useState(String(size));
+  useEffect(() => { setText(String(size)); }, [size]);
+  return (
+    <input
+      type="number"
+      inputMode="numeric"
+      min={2}
+      max={32}
+      step={1}
+      aria-label="Set size in teeth"
+      value={text}
+      onChange={(event) => setText(event.target.value)}
+      onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur(); }}
+      onBlur={() => {
+        // Back to the saved size; a new one arrives through `size`.
+        setText(String(size));
+        onCommit(text);
+      }}
+    />
+  );
+}
+
 /** Set prices (MAG-204): a row per metal (gold by karat), a column per set size. A cell is what the whole set costs in that metal; blank means no set price, so that metal stays per tooth. */
 /** The most set-price tiers a shop can keep, plain and iced together (the schema's limit). */
 const SET_TIER_LIMIT = 8;
@@ -187,34 +214,25 @@ function SetPricesTable({ pricing, catalog, kind, onChange }: { pricing: TenantP
   const table = all.filter((tier) => (tier.type === 'iced') === iced);
   const save = (next: NonNullable<TenantPricing['setPrices']>) =>
     onChange([...all.filter((tier) => (tier.type === 'iced') !== iced), ...next.map((tier) => (iced ? { ...tier, type: 'iced' as const } : tier))]);
-  const setCell = (size: number, key: IcedKey, text: string) => {
-    const next = table.map((tier) => (tier.size === size ? { ...tier, prices: { ...tier.prices } } : tier));
-    const tier = next.find((item) => item.size === size)!;
+  const setCell = (index: number, key: IcedKey, text: string) => {
+    const next = table.map((tier, at) => (at === index ? { ...tier, prices: { ...tier.prices } } : tier));
+    const tier = next[index];
     if (text === '') delete tier.prices[key];
     else tier.prices[key] = Math.max(0, Number(text));
     save(next);
   };
-  const setSize = (oldSize: number, text: string) => {
-    const size = Math.max(2, Math.min(32, Math.round(Number(text) || oldSize)));
-    save(table.map((tier) => (tier.size === oldSize ? { ...tier, size } : tier)));
+  const setSize = (index: number, text: string) => {
+    const next = commitSetSize(table, index, text);
+    if (next) save(next);
   };
   return (
     <div>
       <div className="admin-iced-table" style={{ gridTemplateColumns: `minmax(110px, 1.4fr) repeat(${table.length}, minmax(64px, 1fr))` }}>
         <span />
-        {table.map((tier) => (
-          <span key={tier.size} className="admin-set-size">
-            <input
-              type="number"
-              inputMode="numeric"
-              min={2}
-              max={32}
-              step={1}
-              aria-label="Set size in teeth"
-              value={tier.size}
-              onChange={(event) => setSize(tier.size, event.target.value)}
-            />
-            <button className="admin-icon-button" type="button" aria-label={`Remove the ${tier.size}-tooth set size`} onClick={() => save(table.filter((item) => item.size !== tier.size))}>
+        {table.map((tier, index) => (
+          <span key={index} className="admin-set-size">
+            <SetSizeInput size={tier.size} onCommit={(text) => setSize(index, text)} />
+            <button className="admin-icon-button" type="button" aria-label={`Remove the ${tier.size}-tooth set size`} onClick={() => save(table.filter((_, at) => at !== index))}>
               <X size={13} />
             </button>
           </span>
@@ -222,9 +240,9 @@ function SetPricesTable({ pricing, catalog, kind, onChange }: { pricing: TenantP
         {rows.map((row) => (
           <Fragment key={row.key}>
             <strong>{row.label}</strong>
-            {table.map((tier) => (
+            {table.map((tier, index) => (
               <input
-                key={tier.size}
+                key={index}
                 type="number"
                 inputMode="decimal"
                 min={0}
@@ -232,7 +250,7 @@ function SetPricesTable({ pricing, catalog, kind, onChange }: { pricing: TenantP
                 placeholder="—"
                 aria-label={`${row.label}, ${tier.size} teeth, whole set price`}
                 value={tier.prices[row.key] ?? ''}
-                onChange={(event) => setCell(tier.size, row.key, event.target.value)}
+                onChange={(event) => setCell(index, row.key, event.target.value)}
               />
             ))}
           </Fragment>
@@ -289,7 +307,10 @@ function Checks({ options, selected, onToggle }: { options: readonly Option[]; s
 
 const fmtDate = (iso: string) => new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
 
-export function ShopEditor({ mode = 'admin', slug: slugProp, role = 'admin' }: EditorProps = {}) {
+// The last save per shop. An editor that opens while the one before it is still saving waits for it.
+const saves = new Map<string, Promise<unknown>>();
+
+export function ShopEditor({ mode = 'admin', slug: slugProp, role = 'admin', unsaved }: EditorProps = {}) {
   const params = useParams();
   const slug = slugProp ?? params.slug ?? '';
   const shop = mode === 'shop';
@@ -309,9 +330,11 @@ export function ShopEditor({ mode = 'admin', slug: slugProp, role = 'admin' }: E
   const [extendDate, setExtendDate] = useState('');
   const [lastExtension, setLastExtension] = useState<TrialExtension | null>(null);
   const [lastFlip, setLastFlip] = useState<BuilderFlip | null>(null);
-  const saving = useRef<Promise<unknown> | null>(null);
+  const ownUnsaved = useRef<(() => Promise<unknown>) | null>(null);
+  const pending = unsaved ?? ownUnsaved;
 
   const reload = useCallback(async () => {
+    await saves.get(slug);
     const result = await getTenant(slug);
     setLoaded(result);
     const start = result ? startingConfig(result.configs) : null;
@@ -346,29 +369,47 @@ export function ShopEditor({ mode = 'admin', slug: slugProp, role = 'admin' }: E
   const parsed = useMemo(() => (config ? parseTenantConfig(config) : null), [config]);
   const issues = useMemo(() => new Map(parsed && !parsed.ok ? parsed.issues.map((issue) => [issue.path, issue.message]) : []), [parsed]);
 
+  // Leaving (another tab, closing Advanced) saves what the timer below hasn't yet.
+  // Declared first: on the way out it runs before that effect clears the save.
+  useEffect(() => () => void pending.current?.(), [pending]);
+
   // Shop mode: save the draft a moment after they stop typing, then refresh the
   // preview. The form keeps what they typed meanwhile.
   useEffect(() => {
     if (!shop || !dirty || !loaded || !config || !parsed?.ok) return;
-    const timer = window.setTimeout(() => {
+    let work: Promise<unknown> | null = null;
+    const save = () => {
+      window.clearTimeout(timer);
+      if (work) return work;
       const snapshot = JSON.stringify(config);
-      const work = (async () => {
-        await saving.current;
-        const fresh = await getTenant(slug);
-        if (!fresh) return;
-        await saveDraft(fresh.tenant, fresh.configs, config);
-        const after = await getTenant(slug);
-        if (after) setLoaded(after);
+      const { tenant } = loaded;
+      const before = saves.get(slug);
+      work = (async () => {
+        await before;
+        // Read again for the versions: a teammate may have started or published a draft since.
+        const configs = await tenantConfigs(tenant.id);
+        const row = await saveDraft(tenant, configs, config, false);
+        // The row as the database has it, which can reset what the plan controls.
+        setLoaded({ tenant, configs: [row, ...configs.filter((item) => item.id !== row.id)].sort((a, b) => b.version - a.version) });
         setConfig((current) => {
           if (current && JSON.stringify(current) === snapshot) setDirty(false);
           return current;
         });
         setPreviewKey((key) => key + 1);
-      })().catch((reason: Error) => setNotice({ kind: 'error', text: `Couldn't save: ${reason.message}` }));
-      saving.current = work;
-    }, 1200);
-    return () => window.clearTimeout(timer);
-  }, [shop, dirty, loaded, config, parsed, slug]);
+      })().catch((reason: Error) => {
+        work = null;
+        setNotice({ kind: 'error', text: `Couldn't save: ${reason.message}` });
+      });
+      saves.set(slug, work);
+      return work;
+    };
+    const timer = window.setTimeout(save, 1200);
+    pending.current = save;
+    return () => {
+      window.clearTimeout(timer);
+      pending.current = null;
+    };
+  }, [shop, dirty, loaded, config, parsed, slug, pending]);
 
   if (!loaded && !notice) return <main className="admin-main"><p className="admin-muted">Loading…</p></main>;
   if (!loaded || !config) {
@@ -433,9 +474,9 @@ export function ShopEditor({ mode = 'admin', slug: slugProp, role = 'admin' }: E
   };
 
   const save = async () => {
-    await saving.current;
+    await saves.get(slug);
     const fresh = shop ? await getTenant(slug) : loaded;
-    const row = await saveDraft(fresh?.tenant ?? tenant, fresh?.configs ?? configs, config);
+    const row = await saveDraft(fresh?.tenant ?? tenant, fresh?.configs ?? configs, config, !shop);
     await reload();
     setPreviewKey((key) => key + 1);
     return row;
@@ -466,13 +507,18 @@ export function ShopEditor({ mode = 'admin', slug: slugProp, role = 'admin' }: E
   const onPublish = () =>
     run('publish', async () => {
       const row = dirty || !draft ? await save() : draft;
-      const version = await publish(row.id);
+      // Through the server, which also clears the cached shop page.
+      const { version } = await publishAsMember(row.id);
       await reload();
       return tenant.status === 'live' ? `v${version} is live. Customers see it within a minute.` : `v${version} published. Switch the shop live when it's ready.`;
     });
   const onStatus = (next: Exclude<TenantRow['status'], 'offboarded'>) =>
     run('status', async () => {
-      await setStatus(tenant.id, next);
+      // Through the server, which also clears the cached shop page. It refuses to put a closed shop or one
+      // whose trial has ended back live; an admin still can.
+      if (next === 'paused' && tenant.status !== 'offboarded') await pauseShop(tenant.id);
+      else if (next === 'live' && tenant.status !== 'offboarded' && !trialExpired(tenant)) await goLive(tenant.id);
+      else await setStatus(tenant.id, next);
       await reload();
       return next === 'live' ? `${config.brand.name} is live at /b/${tenant.slug}.` : `${config.brand.name} is ${STATUS_LABEL[next].toLowerCase()}.`;
     });
@@ -498,7 +544,7 @@ export function ShopEditor({ mode = 'admin', slug: slugProp, role = 'admin' }: E
     if (!file) return;
     if (file.size > 2 * 1024 * 1024) return setNotice({ kind: 'error', text: 'Logos must be under 2 MB.' });
     await run('logo', async () => {
-      const url = await uploadLogo(tenant.id, file);
+      const url = await uploadLogo(tenant.id, await logoFile(file));
       update((next) => {
         next.brand.logo = url;
       });
@@ -749,7 +795,7 @@ export function ShopEditor({ mode = 'admin', slug: slugProp, role = 'admin' }: E
                     maxLength={400}
                     rows={3}
                     onChange={(event) => update((next) => { next.policies = setPolicyText(next.policies, key, event.target.value); })}
-                    onBlur={() => update((next) => { next.policies = commitPolicyText(next.policies, key); })}
+                    onBlur={() => { if (policyNeedsCommit(config.policies, key)) update((next) => { next.policies = commitPolicyText(next.policies, key); }); }}
                   />
                   <Issue issues={issues} path={`policies.${key}`} />
                 </label>

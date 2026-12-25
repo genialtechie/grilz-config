@@ -45,6 +45,9 @@ export const setPolicyText = (policies: Policies | undefined, key: PolicyKey, ra
   return Object.values(next).some(Boolean) ? next : undefined;
 };
 
+/** Whether leaving the box changes anything: an untouched or already trimmed answer doesn't. */
+export const policyNeedsCommit = (policies: Policies | undefined, key: PolicyKey): boolean => commitPolicyText(policies, key)?.[key] !== policies?.[key];
+
 /** On blur (and so before Save): trim, and a blank answer becomes undefined (the generic one). */
 export const commitPolicyText = (policies: Policies | undefined, key: PolicyKey): Policies | undefined => {
   const next: Policies = { ...policies, [key]: (policies?.[key] ?? '').trim() || undefined };

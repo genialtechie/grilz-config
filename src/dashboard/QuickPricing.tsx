@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Check, Pencil } from 'lucide-react';
-import { publishAsMember, saveDraft, type MyShop } from '../admin/data';
-import { loadShopConfig, quickPricingFits, type Loaded } from './shopConfig';
+import { type MyShop } from '../admin/data';
+import { loadShopConfig, publishChange, quickPricingFits, withQuickPrices, type Loaded } from './shopConfig';
 import { checkLines, editLine, quickAnswers, quickPricing, type CheckLine, type QuickAnswers } from '../lib/quickPricing';
 import { feeLabel } from '../lib/pricing';
 import type { TenantConfig } from '../lib/tenant/schema';
@@ -17,7 +17,7 @@ const number = (value: string) => (value.trim() === '' ? NaN : Number(value));
  * costs. Tapping a line changes the price behind it; Save publishes.
  * `prompt`: shown on Leads while the shop still has the starting prices.
  */
-export function QuickPricing({ shop, prompt = false, onSaved }: { shop: MyShop; prompt?: boolean; onSaved?: () => void }) {
+export function QuickPricing({ shop, prompt = false, beforeSave, onSaved }: { shop: MyShop; prompt?: boolean; beforeSave?: () => Promise<unknown>; onSaved?: () => void }) {
   const owner = shop.role !== 'staff';
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   // Whether the shop was on the starting prices when the page opened: the Leads prompt stays through a save, to show it worked.
@@ -31,14 +31,14 @@ export function QuickPricing({ shop, prompt = false, onSaved }: { shop: MyShop; 
   const [notice, setNotice] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
 
   useEffect(() => {
-    void loadShopConfig(shop.slug).then((result) => {
+    loadShopConfig(shop.slug).then((result) => {
       setLoaded(result);
       if (!result) return;
       setStartedOnDefault(result.config.pricing.source === 'default');
       const current = quickAnswers(result.config.pricing);
       setAnswers({ gold: String(current.gold), iced: String(current.iced), feeKind: current.fee.kind, fee: current.fee.amount ? String(current.fee.amount) : '' });
       setStep(owner && result.config.pricing.source === 'default' ? 'questions' : 'summary');
-    });
+    }).catch(() => undefined); // Without an answer the card stays hidden.
   }, [shop.slug, owner]);
 
   if (!loaded || !quickPricingFits(loaded.config)) return null;
@@ -62,12 +62,15 @@ export function QuickPricing({ shop, prompt = false, onSaved }: { shop: MyShop; 
     setBusy(true);
     setNotice(null);
     try {
-      // On top of the newest config, so nothing else changes with the prices.
-      const fresh = (await loadShopConfig(shop.slug)) ?? loaded;
-      const config = { ...fresh.config, pricing: { ...pricing, source: 'quick' as const } };
-      const row = await saveDraft(fresh.tenant, fresh.configs, config);
-      await publishAsMember(row.id);
-      setLoaded({ ...fresh, config });
+      await beforeSave?.();
+      const now = await loadShopConfig(shop.slug, true);
+      if (now && !quickPricingFits(now.config)) {
+        // Prices were set by hand in the editor since this card opened: they stay, and the card steps aside as it does on the next visit.
+        setLoaded(now);
+        onSaved?.();
+        return;
+      }
+      setLoaded(await publishChange(shop.slug, (config) => withQuickPrices(config, pricing)));
       setStep('summary');
       setNotice({ kind: 'ok', text: 'Saved. Customers see your prices within a minute.' });
       onSaved?.();
