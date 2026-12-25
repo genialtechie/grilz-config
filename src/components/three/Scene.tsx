@@ -424,7 +424,12 @@ const Scene = memo(function Scene({
         dpr={[1, cap]}
         gl={{ antialias: true, alpha: true }}
         onCreated={(state) => {
-          state.gl.domElement.addEventListener('webglcontextrestored', () => setRestored((n) => n + 1), { once: true });
+          const startOver = () => {
+            // The new camera opens on the whole piece, so no tooth is being looked at.
+            setFocus(null);
+            setRestored((n) => n + 1);
+          };
+          state.gl.domElement.addEventListener('webglcontextrestored', startOver, { once: true });
           onReady?.(state);
         }}
         onPointerMissed={(event) => {
