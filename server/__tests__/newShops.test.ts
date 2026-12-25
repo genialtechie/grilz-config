@@ -178,12 +178,16 @@ describe('inviting someone to the team', () => {
   const invite = (role: string) => handleDashboard('invite', { tenantId: TENANT, email: 'new@x.test', role }, 'tok', env);
   const setup = (): Record<string, Row[]> => ({ tenants: [{ id: TENANT, slug: 'gold', name: 'Gold', kind: 'shop', status: 'live' }], members: [{ tenant_id: TENANT, user_id: 'owner', role: 'owner' }], member_invites: [] });
 
-  it("says so when the invite wasn't sent, and doesn't count it", async () => {
+  it("says so when the invite wasn't sent, and only counts it when the address was refused", async () => {
     const tables = setup();
     fakeSupabase(tables, services());
-    resend = () => Response.json({ message: 'no' }, { status: 422 });
-    expect(await invite('staff')).toMatchObject({ status: 502, body: { message: 'Couldn’t send the invite. Try again in a minute.' } });
+    const refused = { status: 502, body: { message: 'Couldn’t send the invite. Try again in a minute.' } };
+    resend = down;
+    expect(await invite('staff')).toMatchObject(refused); // sendEmail retries once, 2 seconds later
     expect(tables.member_invites).toEqual([]);
+    resend = () => Response.json({ message: 'no' }, { status: 422 });
+    expect(await invite('staff')).toMatchObject(refused);
+    expect(tables.member_invites).toMatchObject([{ revoked_at: expect.any(String) }]); // kept for the daily limit, but can't be used
   });
 
   it('a second invite with another role replaces the first', async () => {

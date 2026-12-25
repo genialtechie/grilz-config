@@ -143,8 +143,8 @@ describe('subscription webhooks', () => {
 });
 
 describe('switching the builder on without paying', () => {
-  const goLive = async (extra: Row) => {
-    const tables = { tenants: [shop(extra)], members: [{ tenant_id: TENANT, user_id: 'u1', role: 'owner' }], platform_admins: [] };
+  const goLive = async (extra: Row, admin = false) => {
+    const tables = { tenants: [shop(extra)], members: [{ tenant_id: TENANT, user_id: 'u1', role: 'owner' }], platform_admins: admin ? [{ user_id: 'u1' }] : [] };
     fakeSupabase(tables, (call) => (call.path === '/auth/v1/user' ? Response.json({ id: 'u1', email: 'o@x.test' }) : undefined));
     return { status: (await handleDashboard('go_live', { tenantId: TENANT }, 'tok', env)).status, shop: tables.tenants[0].status };
   };
@@ -153,6 +153,10 @@ describe('switching the builder on without paying', () => {
   it('is refused for a cancelled plan and for a payment that failed over a week ago', async () => {
     expect(await goLive({ status: 'paused', plan: 'canceled', billing_status: 'canceled' })).toEqual({ status: 402, shop: 'paused' });
     expect(await goLive({ status: 'paused', billing_status: 'past_due', past_due_since: ago(8) })).toEqual({ status: 402, shop: 'paused' });
+  });
+
+  it('still works for a VVS Lab admin, who may have agreed something with the shop', async () => {
+    expect(await goLive({ status: 'paused', plan: 'canceled', billing_status: 'canceled' }, true)).toEqual({ status: 200, shop: 'live' });
   });
 
   it('still works for paying shops, shops in the grace week, founding shops and running trials', async () => {

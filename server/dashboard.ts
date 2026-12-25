@@ -148,8 +148,11 @@ async function invite(db: Db, user: { id: string; email?: string }, payload: Rec
   const sent = await sendEmail({ fromName: 'VVS Lab', fromLocal: 'hello', to: [email], ...invitation, headers: { 'X-Entity-Ref-ID': `invite-${tenantId}-${link.userId}` } }, env);
   if (!sent.ok) {
     console.error('invite email failed', tenantId, sent.reason, sent.detail);
-    // Not sent, so it doesn't use up one of the day's tries. ("unreachable" may still have arrived: that invite stays.)
-    if (sent.reason !== 'unreachable') await db.remove('member_invites', { id: `eq.${row.id}` }).catch((error: Error) => console.error('unsent invite left open', row.id, error.message));
+    // Our side was down, so it doesn't use up one of the day's tries. An address that was refused does, or the
+    // daily limit wouldn't hold (every try can create an account). ("unreachable" may still have arrived: that invite stays.)
+    const ours = sent.reason === 'not_configured' || /^(429|5\d\d)/.test(sent.detail ?? '');
+    const undo = ours ? db.remove('member_invites', { id: `eq.${row.id}` }) : sent.reason === 'rejected' ? db.update('member_invites', { id: `eq.${row.id}` }, { revoked_at: new Date().toISOString() }) : null;
+    await undo?.catch((error: Error) => console.error('unsent invite left open', row.id, error.message));
     return reply(502, { error: 'email', message: 'Couldn’t send the invite. Try again in a minute.' });
   }
   // Invited again, perhaps with another role: the newest invite is the one that counts.
@@ -234,7 +237,8 @@ async function setLive(db: Db, userId: string, action: string, payload: Record<s
   const [tenant] = await db.select<{ slug: string; status: string; published_version: number | null; past_due_since: string | null } & TrialFields>('tenants', { id: `eq.${tenantId}`, select: 'slug,status,published_version,plan,trial_ends_at,billing_status,past_due_since' });
   if (!tenant || tenant.status === 'offboarded') return reply(409, { error: 'closed', message: 'This shop is closed. Message VVS Lab.' });
   if (action === 'go_live' && trialExpired(tenant)) return reply(402, { error: 'trial_over', message: 'Your free trial has ended. Start your plan to switch your builder back on.' });
-  const unpaid = action === 'go_live' ? unpaidReason(tenant) : null;
+  // Admins still can: they switch a shop on by hand when they've agreed something with it.
+  const unpaid = action === 'go_live' && role !== 'admin' ? unpaidReason(tenant) : null;
   if (unpaid) return reply(402, { error: unpaid, message: unpaid === 'canceled' ? 'Start your plan first.' : 'Your last payment didn’t go through. Update your card to keep your builder on.' });
   if (action === 'go_live' && tenant.published_version === null) return reply(409, { error: 'unpublished', message: 'Publish your page first.' });
   const status = action === 'go_live' ? 'live' : 'paused';
