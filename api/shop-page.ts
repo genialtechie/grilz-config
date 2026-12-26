@@ -10,8 +10,8 @@ import {
   STATIC_SITEMAP,
   type SitemapShopRow,
 } from '../server/seo.js';
-import { customDomainHead, shopHead } from '../server/shopPage.js';
-import { getPublishedTenant, slugForHost, tenantCacheTag } from '../server/tenants.js';
+import { configuratorPage, customDomainHead, shopHead } from '../server/shopPage.js';
+import { getPublishedTenant, lookupHost, slugForHost, tenantCacheTag } from '../server/tenants.js';
 import { isPlatformHost } from '../src/lib/platformHost.js';
 import { trialExpired } from '../src/lib/trial.js';
 
@@ -65,6 +65,18 @@ async function sitemapEntries(): Promise<{ xml: string; degraded: boolean }> {
     return { xml: sitemapXml(STATIC_SITEMAP), degraded: true };
   }
 }
+
+/** The page is purged with the shop's other cached answers when it publishes or its billing changes. */
+async function tagPage(slug: string) {
+  try {
+    await addCacheTag(tenantCacheTag(slug));
+  } catch {
+    // Outside Vercel (tests, local): no edge cache to tag.
+  }
+}
+
+/** A shop's own domain while the database is down: the app's page would open as VVS Lab's landing page there. */
+const unavailable = () => new Response('Unavailable', { status: 503, headers: { 'Cache-Control': 'no-store', 'Retry-After': '30' } });
 
 export async function GET(request: Request): Promise<Response> {
   const url = new URL(request.url);
@@ -139,13 +151,7 @@ export async function GET(request: Request): Promise<Response> {
       getTenant: (shopSlug) => getPublishedTenant(shopSlug, process.env),
     });
     // Publishing purges the shop's cached card along with its page.
-    if (ogRoute === 'og-shop' && slug) {
-      try {
-        await addCacheTag(tenantCacheTag(slug));
-      } catch {
-        // Outside Vercel (tests, local): no edge cache to tag.
-      }
-    }
+    if (ogRoute === 'og-shop' && slug) await tagPage(slug);
     return response;
   }
 
@@ -155,12 +161,18 @@ export async function GET(request: Request): Promise<Response> {
   const headers: Record<string, string> = { accept: 'text/html' };
   const cookie = request.headers.get('cookie');
   if (process.env.VERCEL_ENV === 'preview' && cookie) headers.cookie = cookie;
-  const page = await fetch(`${origin}/index.html`, { headers });
-  if (!page.ok) return new Response('Unavailable', { status: 502, headers: { 'Cache-Control': 'no-store' } });
-  let html = await page.text();
+  const fetchShell = async () => {
+    const page = await fetch(`${origin}/index.html`, { headers });
+    return page.ok ? page.text() : null;
+  };
+  const noShell = () => new Response('Unavailable', { status: 502, headers: { 'Cache-Control': 'no-store' } });
 
   if (isSeoRoute(route)) {
-    return new Response(seoHead(html, route), {
+    const [shell, own] = await Promise.all([fetchShell(), route === 'configurator' ? getPublishedTenant('vvslab', process.env) : null]);
+    if (shell === null) return noShell();
+    // Publishing the demo purges its page, like a shop's.
+    if (own) await tagPage('vvslab');
+    return new Response(own ? configuratorPage(shell, own.ok ? own.tenant : null) : seoHead(shell, route), {
       headers: {
         'Content-Type': 'text/html; charset=utf-8',
         'Cache-Control': 'public, s-maxage=300, stale-while-revalidate=600',
@@ -169,13 +181,23 @@ export async function GET(request: Request): Promise<Response> {
   }
 
   const byDomain = url.searchParams.get('domain') === '1';
-  const slug = byDomain ? await slugForHost(host, process.env) : (url.searchParams.get('slug') ?? '').toLowerCase();
+  const findShop = async () => {
+    const onHost = byDomain ? await lookupHost(host, process.env) : { ok: true as const, slug: (url.searchParams.get('slug') ?? '').toLowerCase() };
+    if (!onHost.ok) return null;
+    return { lookup: onHost.slug ? await getPublishedTenant(onHost.slug, process.env) : null };
+  };
+  // Neither waits for the other: the visitor sees nothing until both are here.
+  const [shell, shop] = await Promise.all([fetchShell(), findShop()]);
+  if (shell === null) return noShell();
+  if (!shop) return unavailable();
+  const { lookup } = shop;
+  let html = shell;
   // A /b/<slug> that doesn't exist answers 404 (the app still shows its
   // "this builder doesn't exist" card), so dead links don't look like pages.
   let status = 200;
   let noindex = false;
-  if (slug) {
-    const lookup = await getPublishedTenant(slug, process.env);
+  let failed = false;
+  if (lookup) {
     if (lookup.ok) {
       // The demo builder duplicates /configurator; that page is the canonical one.
       const canonical = !byDomain && lookup.tenant.kind === 'demo' ? `${SITE_ORIGIN}/configurator` : undefined;
@@ -185,19 +207,18 @@ export async function GET(request: Request): Promise<Response> {
       noindex =
         lookup.tenant.status !== 'live' || lookup.tenant.kind === 'fixture' || url.searchParams.has('preview') || url.searchParams.has('embed');
       // The page carries the shop's config, so it is purged with /api/tenant when the shop publishes or its billing changes.
-      try {
-        await addCacheTag(tenantCacheTag(lookup.tenant.slug));
-      } catch {
-        // Outside Vercel (tests, local): no edge cache to tag.
-      }
-    } else if (!byDomain && lookup.reason !== 'unavailable') status = 404;
+      await tagPage(lookup.tenant.slug);
+    } else if (lookup.reason === 'unavailable') {
+      if (byDomain) return unavailable();
+      failed = true;
+    } else if (!byDomain) status = 404;
   } else if (!byDomain) status = 404;
   if (status === 404 || noindex) html = html.replace('</head>', '    <meta name="robots" content="noindex" />\n  </head>');
   return new Response(html, {
     status,
     headers: {
       'Content-Type': 'text/html; charset=utf-8',
-      'Cache-Control': status === 404 ? 'public, s-maxage=30' : byDomain ? 'public, s-maxage=60, stale-while-revalidate=300' : 'public, s-maxage=300, stale-while-revalidate=600',
+      'Cache-Control': failed ? 'no-store' : status === 404 ? 'public, s-maxage=30' : byDomain ? 'public, s-maxage=60, stale-while-revalidate=300' : 'public, s-maxage=300, stale-while-revalidate=600',
       ...(noindex ? { 'X-Robots-Tag': 'noindex' } : {}),
     },
   });

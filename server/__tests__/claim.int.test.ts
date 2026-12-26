@@ -148,7 +148,7 @@ describe.skipIf(!url || !key || !anon)('claim links (integration)', () => {
     const link = ((await handleDashboard('claim_create', { tenantId: tenantIds[3] }, adminToken, env)).body as { url: string }).url;
     const claimed = await handleClaim({ claim: tokenOf(link), email: jeweler, elapsedMs: 10_000 }, ip(6), env);
     expect(claimed.status).toBe(200);
-    expect(claimed.body).not.toHaveProperty('signIn');
+    expect(claimed.body).not.toHaveProperty('session');
     expect((claimed.body as { message: string }).message).toContain(`check ${jeweler}`);
     const owners = await rest(`members?tenant_id=eq.${tenantIds[3]}&select=role,user_id`);
     expect(owners).toHaveLength(1);

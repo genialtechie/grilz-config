@@ -1,4 +1,4 @@
-import { parseTenantConfig, type TenantConfig } from './schema';
+import type { TenantConfig } from './schema';
 
 export type LoadedTenant =
   | { state: 'ok'; slug: string; demo: boolean; status: 'live' | 'paused' | 'offboarded'; version: number; config: TenantConfig; preview: boolean; promos: boolean }
@@ -24,10 +24,18 @@ function earlyResponse(slug: string, preview: boolean): Promise<Response | null>
 
 type TenantBody = { slug: string; kind: string; status: 'live' | 'paused' | 'offboarded'; version: number; config: unknown; promos?: boolean };
 
+/**
+ * A config this app can read. The server already checked it against the whole schema (server/tenants.ts,
+ * server/preview.ts), so shoppers don't download the schema library to check it again.
+ */
+const readable = (config: unknown): config is TenantConfig => {
+  const value = config as Partial<TenantConfig> | null | undefined;
+  return value?.schemaVersion === 1 && Boolean(value.brand && value.catalog && value.pricing);
+};
+
 function fromBody(body: TenantBody, preview: boolean): LoadedTenant {
-  const parsed = parseTenantConfig(body.config);
-  if (!parsed.ok) return { state: 'not_found' };
-  return { state: 'ok', slug: body.slug, demo: body.kind === 'demo', status: body.status, version: body.version, config: parsed.config, preview, promos: body.promos === true };
+  if (!readable(body.config)) return { state: 'not_found' };
+  return { state: 'ok', slug: body.slug, demo: body.kind === 'demo', status: body.status, version: body.version, config: body.config, preview, promos: body.promos === true };
 }
 
 /**
@@ -49,7 +57,7 @@ export function inlineTenant(slug: string): LoadedTenant | null {
   }
 }
 
-/** Fetches a shop's published config from /api/tenant and validates it. */
+/** Fetches a shop's published config from /api/tenant. */
 export async function loadTenant(slug: string, signal?: AbortSignal, preview?: { version: number; token: string | null }): Promise<LoadedTenant> {
   try {
     const query = preview ? `?preview=${preview.version}` : '';

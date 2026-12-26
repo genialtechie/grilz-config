@@ -1,4 +1,4 @@
-import type { TenantConfig } from './schema';
+import type { TenantConfig } from './schema.js';
 
 /** Which builder a shop's customers get (MAG-212, per-shop opt-in). */
 export const BUILDER_VERSIONS = ['v1', 'v2'] as const;
@@ -17,7 +17,3 @@ export const builderVersionOf = (config: Pick<TenantConfig, 'builderVersion'> | 
 
 /** The last day a shop that flipped to v2 on `flippedAt` may switch back. */
 export const switchBackDeadline = (flippedAt: string | Date): Date => new Date(new Date(flippedAt).getTime() + SWITCH_BACK_DAYS * 86_400_000);
-
-/** Whether a v2→v1 flip is still inside the 30-day window. No flip on record means no window has started. */
-export const canSwitchBack = (flippedAt: string | Date | null | undefined, now: number = Date.now()): boolean =>
-  flippedAt == null ? true : now <= switchBackDeadline(flippedAt).getTime();

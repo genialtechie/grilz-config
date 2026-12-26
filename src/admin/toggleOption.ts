@@ -10,7 +10,7 @@ const PRICES = { metals: 'metalPerTooth', karats: 'karatMultiplier', styles: 'st
 /**
  * Turns an option on or off in a draft (mutates it). Turning one on gives it a sample price so the config stays valid.
  * A cut's price is deliberately kept when the cut is turned off, so turning it back on restores it exactly;
- * the parse/save transform (`pruneCutPrices`) is what drops prices for cuts the shop doesn't offer.
+ * the parse/save transform (`prunePrices`) is what drops prices for cuts the shop doesn't offer.
  */
 export const toggleOption = (next: TenantConfig, list: OptionList, id: string, on: boolean) => {
   const current = next.catalog[list] as string[];

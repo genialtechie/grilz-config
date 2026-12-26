@@ -570,12 +570,16 @@ export const priceBreakdown = (pricing: TenantPricing, teeth: RenderTooth[], set
   };
 };
 
-/** The deposit for an estimate, or null when the shop takes no deposit. */
-export const depositFor = (deposit: TenantDeposit, total: number): number | null => {
+/**
+ * The deposit for an estimate, or null when the shop takes no deposit or nothing is owed. Never more than
+ * the order itself. A fixed amount is only capped when `display` says the prices are shown: a shop that
+ * hides its prices may keep placeholders, so its total means nothing (it can't use a percentage).
+ */
+export const depositFor = (deposit: TenantDeposit, total: number, display?: TenantPricing['display']): number | null => {
   if (deposit.mode === 'none') return null;
   const { rule } = deposit;
-  if (rule.type === 'fixed') return rule.amount;
-  return Math.max(rule.min, Math.round((total * rule.value) / 100 / rule.roundTo) * rule.roundTo);
+  if (rule.type === 'fixed') return !display || display === 'hidden' ? rule.amount : Math.min(rule.amount, total) || null;
+  return Math.min(total, Math.max(rule.min, Math.round((total * rule.value) / 100 / rule.roundTo) * rule.roundTo)) || null;
 };
 
 const usd = (value: number) => `$${value}`;
@@ -594,11 +598,12 @@ export const priceHints = (pricing: TenantPricing) => {
       // A set price changes what the tooth actually costs at set sizes, so
       // say so on the card instead of showing only the per-tooth list price
       // (MAG-204 review): the smallest set size with a price for this metal.
+      // Iced set prices are left out: the card is the plain metal's price.
       // No note for all-in iced or market-quoted metal — set prices apply to
       // neither.
       const setCell = icedStone || metalQuoted(pricing, metal, karat)
         ? undefined
-        : (pricing.setPrices ?? []).filter((tier) => tier.prices[icedKey(metal, karat)] !== undefined).sort((a, b) => a.size - b.size)[0];
+        : (pricing.setPrices ?? []).filter((tier) => tier.type !== 'iced' && tier.prices[icedKey(metal, karat)] !== undefined).sort((a, b) => a.size - b.size)[0];
       const setNote = setCell ? ` · ${setCell.size} teeth $${setCell.prices[icedKey(metal, karat)]}` : '';
       return hint(`${usd(price + surcharge)} / tooth${setNote}`);
     },

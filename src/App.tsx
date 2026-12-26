@@ -4,6 +4,8 @@ import { Route, Routes } from 'react-router-dom';
 import HumanCheck from './components/HumanCheck';
 import { CreatorShell } from './components/creator/CreatorShell';
 import LandingPage from './components/landing/LandingPage';
+import { useTabTitle } from './components/landing/pageHooks';
+import { CONFIGURATOR_TITLE } from './components/landing/titles';
 import { OwnSiteTenant } from './lib/tenant/ownSite';
 import './App.css';
 
@@ -36,6 +38,16 @@ function ConfiguratorLoader() {
   );
 }
 
+/** VVS Lab's own builder. */
+function ConfiguratorPage() {
+  useTabTitle(CONFIGURATOR_TITLE);
+  return (
+    <OwnSiteTenant>
+      <CreatorApp fallback={<CreatorShell />} />
+    </OwnSiteTenant>
+  );
+}
+
 function App() {
   return (
     <Routes>
@@ -53,11 +65,7 @@ function App() {
       />
       <Route
         path="/configurator"
-        element={
-          <OwnSiteTenant>
-            <CreatorApp fallback={<CreatorShell />} />
-          </OwnSiteTenant>
-        }
+        element={<ConfiguratorPage />}
       />
       <Route
         path="/b/:slug/*"

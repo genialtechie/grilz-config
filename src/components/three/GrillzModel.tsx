@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef } from 'react';
 import { useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
 import * as THREE from 'three';
 import { loadInscriptionFont, INSCRIPTION_DECAL } from './inscriptions';
-import { loadPhoto, PHOTO_DECAL, photoRuns } from './photoDecals';
+import { loadPhoto, PHOTO_DECAL, photoLayoutKey, photoRuns } from './photoDecals';
 import { PRESCULPT_STEPS, presculptSteps, runSteps, warmLook, type Idle } from './redesign/warm';
 import { capShape, dressTooth, toothLook, type ToothLook } from './redesign/dress';
 import { Glints } from './redesign/glints';
@@ -11,7 +11,9 @@ import { clearOverlay, layLetters, layPhoto, type Shaped } from './redesign/over
 import { buildPiece, noRaycast, SCENE_SCALE, setJaw, type ToothSlot } from './redesign/piece';
 import { capGeo, MM, SIDE, toothGeo } from './redesign/sculpt';
 import { CAP_LAYER, GLOW_LAYER, glowMaterial, LIFT } from './redesign/glow';
+import { tapPiece } from './taps';
 import type { GrillzModelProps } from '../../lib/types';
+import { FACE_CUTS } from '../../lib/renderSpec';
 import { useTenant } from '../../lib/tenant/useTenant';
 import { mix, usableAccent } from '../../lib/tenant/theme';
 
@@ -20,28 +22,10 @@ import { mix, usableAccent } from '../../lib/tenant/theme';
 // approved prototype in docs/redesign/prototype). The piece is built once, in
 // code (nothing is downloaded), and only the teeth that change are redressed.
 
-const toothNameRegex = /^(top|bottom)_teeth(\d{3})$/;
 /** The outline round a tooth picked to style on its own: a slightly bigger back-face shell. */
 const MARK_GROW = 1.12;
 /** How far a glint stands off its stone, in the scene's units (the prototype's, scaled up). */
 const GLINT_LIFT = 0.012 * SCENE_SCALE;
-
-const getToothIndexFromName = (name: string): number | null => {
-  const match = name.match(toothNameRegex);
-  if (!match) return null;
-  const [, row, numberString] = match;
-  const toothNumber = Number.parseInt(numberString, 10) - 1;
-  return row === 'top' ? toothNumber : 16 + toothNumber;
-};
-
-/** The tooth a picked object belongs to. */
-const findTooth = (object: THREE.Object3D): number | null => {
-  for (let current: THREE.Object3D | null = object; current; current = current.parent) {
-    const index = getToothIndexFromName(current.name);
-    if (index !== null) return index;
-  }
-  return null;
-};
 
 /** The prototype numbers each row the other way round; glints pick their stones by its numbering, so they fall as there. */
 const prototypeOrder = (index: number) => (index < 16 ? 0 : 16) + 15 - (index % 16);
@@ -315,7 +299,7 @@ function GrillzModel({
       // Only now: the opening swing has the main thread, so the extra shaders compile after it, one per idle moment (MAG-246).
       const glowShell = new THREE.Mesh(new THREE.PlaneGeometry(0.001, 0.001), glowMat);
       glowShell.frustumCulled = false;
-      const run = warm ? warmLook(gl, look, quietIdle, [glowShell]) : null;
+      const run = warm ? warmLook(gl, look, quietIdle, [glowShell], FACE_CUTS.filter((id) => tenant.config.catalog.extras?.includes(id))) : null;
       warmRun.current = run;
       const afterWarm = () => {
         if (wantPresculpt && !gone.current) startPresculpt();
@@ -373,7 +357,7 @@ function GrillzModel({
 
   // Photo teeth: the customer's picture (or the stand-in) across each run of neighbouring photo teeth.
   const photoTeeth = looks.flatMap((t, index) => (t?.type === 'photo' ? [index] : []));
-  const photoKey = `${photoTeeth.join(',')}|${shapeKey}`;
+  const photoKey = photoLayoutKey(looks);
   useEffect(() => {
     const disposed = new Set<THREE.Material>();
     piece.teeth.forEach((slot) => clearOverlay(slot, PHOTO_DECAL, disposed));
@@ -398,36 +382,33 @@ function GrillzModel({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [piece, look, photoKey, photoImage, invalidate]);
 
-  const handleToothClick = (event: ThreeEvent<MouseEvent>) => {
-    if (!isSelectionMode) {
-      // Outside selection, a tap on the set glides in for a closer look.
-      event.stopPropagation();
-      onFocusTooth?.(event.point.clone());
-      return;
-    }
-    const toothIndex = findTooth(event.object);
-    // The holder: let the tap carry on to whatever tooth lies behind it.
-    if (toothIndex === null) return;
-    event.stopPropagation();
-    toggleToothSelection(toothIndex);
-  };
+  const handleToothClick = (event: ThreeEvent<MouseEvent>) => tapPiece(event, { isSelectionMode, toggleToothSelection, onFocusTooth });
+
+  // The pointing hand, only where there is a mouse and teeth can be picked: a hover handler makes
+  // every pointer move test the whole piece (245,000 triangles).
+  const hovers = isSelectionMode && canHover();
+  useEffect(() => {
+    if (!hovers) return;
+    return () => {
+      document.body.style.cursor = 'default';
+    };
+  }, [hovers]);
 
   return (
     <>
-      <primitive
-        object={piece.root}
-        onClick={handleToothClick}
-        onPointerOver={() => {
-          if (isSelectionMode) document.body.style.cursor = 'pointer';
-        }}
-        onPointerOut={() => {
-          document.body.style.cursor = 'default';
-        }}
-      />
+      <primitive object={piece.root} onClick={handleToothClick} onPointerOver={hovers ? showHand : undefined} onPointerOut={hovers ? hideHand : undefined} />
       <primitive object={glints.points} />
     </>
   );
 }
+
+const canHover = () => typeof window !== 'undefined' && Boolean(window.matchMedia?.('(hover: hover)').matches);
+const showHand = () => {
+  document.body.style.cursor = 'pointer';
+};
+const hideHand = () => {
+  document.body.style.cursor = 'default';
+};
 
 const reducedMotion = () => typeof window !== 'undefined' && Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
 

@@ -20,6 +20,7 @@ import {
   livePicks,
   money,
   partValue,
+  price as priceDesign,
   rowsOf,
   runRow,
   setOptions,
@@ -94,7 +95,6 @@ type Props = {
   /** Live set-price hints for this set ("4 more 14K teeth → −$50/tooth", MAG-216). */
   volumeHints: VolumeHint[];
   grab: ReactNode;
-  onHeadPointerDown?: (event: React.PointerEvent) => void;
   act: (a: BuildAct) => void;
 };
 
@@ -303,7 +303,8 @@ export function PartBody(props: Props) {
   const targets = pk.length ? pk : d.teeth;
   const whole = !pk.length;
   const cc = current(d, picks);
-  const cost = (c: Choice) => (showPrices ? delta(shop, d, apply(shop, d, targets, c, whole)) : '');
+  const now = showPrices ? priceDesign(shop, d).total : 0;
+  const cost = (c: Choice) => (showPrices ? delta(shop, now, apply(shop, d, targets, c, whole)) : '');
   const choose = (choice: Choice) => act({ type: 'choice', choice });
   const [top, bottom] = counts(d);
 
@@ -721,7 +722,7 @@ export function BuildPanel(props: Props) {
           );
         })}
       </div>
-      <div className="thead" onPointerDown={props.onHeadPointerDown}>
+      <div className="thead">
         <h2>{PARTS[i].label}</h2>
       </div>
       <div className="tbody" role="tabpanel" aria-label={PARTS[i].label}>

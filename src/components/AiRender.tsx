@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { Box, Camera, Check, Download, Inbox, Loader2, RefreshCw, Send } from 'lucide-react';
 import { displayContact, isEmail, normaliseContact } from '../lib/contact';
 import { TURNSTILE_SITE_KEY } from '../lib/turnstile';
-import { Turnstile } from './Turnstile';
+import { Turnstile, useTurnstile } from './Turnstile';
 import type { RenderStatus } from '../lib/hooks/useAiRender';
 
 export type Lead = {
@@ -49,7 +49,7 @@ export function LeadCapture({
   const [email, setEmail] = useState('');
   const [note, setNote] = useState('');
   const [website, setWebsite] = useState('');
-  const [turnstile, setTurnstile] = useState<string | null>(null);
+  const human = useTurnstile();
   const [formError, setFormError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
 
@@ -119,12 +119,20 @@ export function LeadCapture({
     if (name.trim().length < 2) return setFormError('Add your name.');
     if (!normaliseContact(contact)) return setFormError('Add your Instagram handle (like @yourname) or a US phone number.');
     if (email.trim() && !isEmail(email.trim())) return setFormError('Check your email address, or leave it blank.');
-    if (TURNSTILE_SITE_KEY && !turnstile) return setFormError('One moment, checking you are human…');
     setFormError(null);
     setSending(true);
+    const turnstile = (await human.take()) ?? null;
+    if (TURNSTILE_SITE_KEY && !turnstile) {
+      human.renew();
+      setSending(false);
+      return setFormError('One moment, checking you are human…');
+    }
     const error = await onSubmit({ name: name.trim(), contact: contact.trim(), email: email.trim(), note: note.trim() }, { turnstile, website });
     setSending(false);
-    if (error) setFormError(error);
+    if (error) {
+      human.renew();
+      setFormError(error);
+    }
   };
 
   return (
@@ -169,7 +177,7 @@ export function LeadCapture({
           <input tabIndex={-1} autoComplete="off" value={website} onChange={(event) => setWebsite(event.target.value)} />
         </label>
       </div>
-      <Turnstile onToken={setTurnstile} />
+      <Turnstile key={human.widget} onToken={human.onToken} />
       {formError && <div className="inline-note" role="alert">{formError}</div>}
       <button className="primary-button" type="submit" disabled={sending}>
         {sending ? <Loader2 className="spin" size={16} /> : <Send size={16} />}

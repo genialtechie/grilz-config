@@ -108,6 +108,19 @@ describe('pricing', () => {
     expect(depositFor({ mode: 'none', rule: { type: 'fixed', amount: 150 } }, 9999)).toBeNull();
   });
 
+  it('never asks for a deposit above the order total', () => {
+    const rule = VVSLAB_CONFIG.deposit; // 25%, at least $100
+    expect(depositFor(rule, 50)).toBe(50);
+    expect(depositFor(rule, 0)).toBeNull();
+    const fixed = { mode: 'stripe' as const, rule: { type: 'fixed' as const, amount: 150 } };
+    expect(depositFor(fixed, 80, 'exact')).toBe(80);
+    expect(depositFor(fixed, 0, 'from')).toBeNull();
+    expect(depositFor(fixed, 9999, 'exact')).toBe(150);
+    // Hidden prices may be placeholders, and without the display we can't tell: the amount stays as set.
+    expect(depositFor(fixed, 80, 'hidden')).toBe(150);
+    expect(depositFor(fixed, 80)).toBe(150);
+  });
+
   it('follows the price display mode', () => {
     const fmt = (v: number) => `$${v}`;
     const c = clone();

@@ -24,6 +24,8 @@ export type YourGrillProps = {
   phone: string;
   onName: (value: string) => void;
   onPhone: (value: string) => void;
+  /** They're on the name or phone: the code is next. */
+  onContactFocus: () => void;
   error: ContactError | null;
   /** The text failed for a reason that isn't their number: offer sending the lead unverified. */
   sendAnyway: boolean;
@@ -68,7 +70,7 @@ export function YourGrill(props: YourGrillProps) {
           <h3 className="sec" id={`${id}-text`}>
             {words.contact}
           </h3>
-          <div className={props.verified ? 'fgroup' : 'pair'}>
+          <div className={props.verified ? 'fgroup' : 'pair'} onFocus={props.onContactFocus}>
           {(!props.verified || !knownName) && (
             <div className="field">
               <label htmlFor={`${id}-name`}>First name</label>

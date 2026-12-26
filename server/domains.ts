@@ -30,6 +30,13 @@ export function normaliseDomain(input: string): { ok: true; domain: string } | {
   return { ok: true, domain };
 }
 
+/** Endings that are two parts long, so the shop's own domain is three (goldmouth.co.uk). */
+const TWO_PART_ENDING = /\.(?:(?:co|org|me|ltd|plc)\.uk|(?:com|net|org|id)\.au|(?:co|net|org)\.(?:nz|za|il)|co\.(?:in|jp|kr|id|ke|th)|com\.(?:ar|bd|br|cn|co|cy|do|ec|eg|gh|gt|hk|jm|kw|lb|mt|mx|my|ng|pa|pe|ph|pk|pr|py|qa|sa|sg|tr|tt|tw|ua|uy|ve|vn))$/;
+
+/** The part a shop registered: goldmouth.com for build.goldmouth.com. The bare domain is its own base. */
+const baseDomain = (domain: string) => domain.split('.').slice(TWO_PART_ENDING.test(domain) ? -3 : -2).join('.');
+const isBare = (domain: string) => baseDomain(domain) === domain;
+
 /** The values Vercel recommends for this project (MAG-243). The defaults are used when Vercel doesn't say. */
 export type DnsValues = { a: string; cname: string };
 const DEFAULT_DNS: DnsValues = { a: '76.76.21.21', cname: 'cname.vercel-dns.com' };
@@ -46,16 +53,15 @@ export function dnsValuesFrom(config: { recommendedIPv4?: { value?: string[] }[]
  * redirects to the apex (MAG-243).
  */
 export function dnsRecords(domain: string, verification: DomainRow['verification'] = [], values: DnsValues = DEFAULT_DNS): DnsRecord[] {
-  const parts = domain.split('.');
-  const apex = parts.length === 2;
-  const records: DnsRecord[] = apex
+  const base = baseDomain(domain);
+  const records: DnsRecord[] = isBare(domain)
     ? [
         { type: 'A', name: '@', value: values.a, why: 'Points your domain at VVS Lab' },
         { type: 'CNAME', name: 'www', value: values.cname, why: 'Sends www to your domain' },
       ]
-    : [{ type: 'CNAME', name: parts.slice(0, -2).join('.'), value: values.cname, why: 'Points this address at VVS Lab' }];
+    : [{ type: 'CNAME', name: domain.slice(0, -base.length - 1), value: values.cname, why: 'Points this address at VVS Lab' }];
   for (const item of verification) {
-    if (item.type === 'TXT') records.push({ type: 'TXT', name: item.domain.replace(`.${parts.slice(-2).join('.')}`, ''), value: item.value, why: 'Proves you own the domain' });
+    if (item.type === 'TXT') records.push({ type: 'TXT', name: item.domain.replace(`.${base}`, ''), value: item.value, why: 'Proves you own the domain' });
   }
   return records;
 }
@@ -71,6 +77,9 @@ async function vercel<T>(env: DomainEnv, method: string, path: string, body?: un
   const data = (await response.json().catch(() => ({}))) as T & { error?: { code?: string; message?: string } };
   return { ok: response.ok, status: response.status, data };
 }
+
+/** Vercel failed to answer, as opposed to saying no (400: not verified yet, 404: no such domain). */
+const noAnswer = (result: { ok: boolean; status: number }) => !result.ok && ([401, 403, 429].includes(result.status) || result.status >= 500);
 
 type ProjectDomain = { name: string; verified: boolean; verification?: DomainRow['verification'] };
 type RecommendedConfig = { misconfigured?: boolean; recommendedIPv4?: { value?: string[] }[]; recommendedCNAME?: { value?: string }[] };
@@ -136,7 +145,7 @@ export async function addDomain(db: Db, env: DomainEnv, tenantId: string, userId
   }
   const verification = added.data.verification ?? [];
   // A bare domain also gets www, which Vercel redirects to the bare domain (MAG-243). A subdomain doesn't.
-  if (parsed.domain.split('.').length === 2) {
+  if (isBare(parsed.domain)) {
     const www = await vercel(env, 'POST', `/v10/projects/${project(env)}/domains`, { name: `www.${parsed.domain}`, redirect: parsed.domain, redirectStatusCode: 308 });
     if (!www.ok && www.data.error?.code !== 'domain_already_in_use_by_project') console.error('vercel add www', www.status, www.data.error?.code ?? '');
   }
@@ -158,6 +167,11 @@ export async function checkDomain(db: Db, env: DomainEnv, tenantId: string): Pro
   let info = await vercel<ProjectDomain>(env, 'GET', `/v9/projects/${project(env)}/domains/${encodeURIComponent(row.domain)}`);
   if (info.ok && !info.data.verified) info = await vercel<ProjectDomain>(env, 'POST', `/v9/projects/${project(env)}/domains/${encodeURIComponent(row.domain)}/verify`);
   const config = await vercel<RecommendedConfig>(env, 'GET', `/v6/domains/${encodeURIComponent(row.domain)}/config`);
+  // A rate limit, an expired token or an outage at Vercel says nothing about the domain: a live one stays live.
+  if (noAnswer(info) || noAnswer(config)) {
+    console.error('vercel check domain', info.status, config.status);
+    return { status: 502, body: { error: 'vercel', message: 'Something went wrong. Try again.' } };
+  }
   const verified = Boolean(info.ok && info.data.verified);
   const pointed = Boolean(config.ok && config.data.misconfigured === false);
   const verification = info.data.verification ?? row.verification;
@@ -176,7 +190,7 @@ export async function removeDomain(db: Db, env: DomainEnv, tenantId: string): Pr
   if (hasDomains(env)) {
     const removed = await vercel(env, 'DELETE', `/v9/projects/${project(env)}/domains/${encodeURIComponent(row.domain)}`);
     if (!removed.ok && removed.status !== 404) return { status: 502, body: { error: 'vercel', message: 'Couldn’t remove the domain. Try again.' } };
-    if (row.domain.split('.').length === 2) await vercel(env, 'DELETE', `/v9/projects/${project(env)}/domains/${encodeURIComponent(`www.${row.domain}`)}`);
+    if (isBare(row.domain)) await vercel(env, 'DELETE', `/v9/projects/${project(env)}/domains/${encodeURIComponent(`www.${row.domain}`)}`);
   }
   await db.remove('tenant_domains', { id: `eq.${row.id}` });
   return { status: 200, body: { removed: true } };

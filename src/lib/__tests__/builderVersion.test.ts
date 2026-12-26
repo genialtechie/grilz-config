@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { describeChanges } from '../tenant/diff';
-import { BUILDER_VERSION_LABEL, builderVersionOf, canSwitchBack, switchBackDeadline } from '../tenant/builderVersion';
+import { BUILDER_VERSION_LABEL, builderVersionOf, switchBackDeadline } from '../tenant/builderVersion';
 import { parseTenantConfig } from '../tenant/schema';
 import { VVSLAB_CONFIG } from '../tenant/vvslab';
 import { TEMPLATES } from '../../admin/templates';
@@ -32,12 +32,6 @@ describe('builderVersion (MAG-212)', () => {
   it('the switch-back window is 30 days from the flip', () => {
     const flipped = new Date('2026-11-01T12:00:00.000Z');
     expect(switchBackDeadline(flipped).toISOString()).toBe('2026-12-01T12:00:00.000Z');
-    // Day 30, to the minute: still inside; day 31: closed.
-    expect(canSwitchBack(flipped, Date.parse('2026-12-01T11:59:59.000Z'))).toBe(true);
-    expect(canSwitchBack(flipped, Date.parse('2026-12-01T12:00:00.000Z'))).toBe(true);
-    expect(canSwitchBack(flipped, Date.parse('2026-12-01T12:00:01.000Z'))).toBe(false);
-    // No flip on record (e.g. a shop created on v2): no window has started.
-    expect(canSwitchBack(null)).toBe(true);
   });
 
   it('the publish-confirm dialog names the builder flip', () => {

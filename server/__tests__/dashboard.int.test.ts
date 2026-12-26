@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { handleDashboard } from '../dashboard';
 import { slugForHost } from '../tenants';
+import { TRIAL_DAYS } from '../../src/lib/trial';
 import { VVSLAB_CONFIG } from '../../src/lib/tenant/vvslab';
 
 // Throwaway accounts in the local test database; generated so no password sits in the repo.
@@ -146,6 +147,38 @@ describe.skipIf(!url || !key || !anon)('dashboard API (integration)', () => {
     const quiet = await handleDashboard('invite', { tenantId, email: idle, role: 'owner' }, ownerToken, env);
     expect(quiet).toMatchObject({ status: 200, body: { invited: true } });
     expect(await rest(`member_invites?tenant_id=eq.${tenantId}&email=eq.${idle}&select=id`)).toHaveLength(0);
+  });
+
+  it('an owner invite starts the 14-day trial for the first owner only, and the newest invite sets the role', async () => {
+    const shop = async (name: string, kind = 'shop') => (await rest('tenants', { method: 'POST', body: JSON.stringify({ slug: `${name}-${stamp}`, name, kind, status: 'live' }) }))[0].id as string;
+    const join = async (email: string) => {
+      const token = await signIn(email);
+      return realFetch(`${url}/rest/v1/rpc/accept_member_invites`, { method: 'POST', headers: { apikey: anon!, Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: '{}' }).then((r) => r.json());
+    };
+    const read = async (id: string) => (await rest(`tenants?id=eq.${id}&select=plan,trial_started_at,trial_ends_at`))[0];
+    const [first, partner] = [`first-${stamp}@int.test`, `partner-${stamp}@int.test`];
+    const [firstId, partnerId] = [await used(first), await used(partner)];
+    const [fresh, owned, demo] = [await shop('fresh'), await shop('owned'), await shop('demo-shop', 'demo')];
+    try {
+      await rest('members', { method: 'POST', body: JSON.stringify({ tenant_id: owned, user_id: firstId, role: 'owner' }) });
+      const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+      await rest('member_invites', { method: 'POST', body: JSON.stringify([
+        { tenant_id: fresh, email: first, role: 'staff', created_at: ago(10) },
+        { tenant_id: fresh, email: first, role: 'owner', created_at: ago(5) },
+        { tenant_id: owned, email: partner, role: 'owner', created_at: ago(5) },
+        { tenant_id: demo, email: partner, role: 'owner', created_at: ago(5) },
+      ]) });
+      await join(first);
+      await join(partner);
+      expect(await rest(`members?tenant_id=eq.${fresh}&select=role`)).toEqual([{ role: 'owner' }]);
+      const started = await read(fresh);
+      expect(started.plan).toBe('trial');
+      expect((Date.parse(started.trial_ends_at) - Date.parse(started.trial_started_at)) / 864e5).toBeCloseTo(TRIAL_DAYS, 3);
+      expect(await rest(`members?tenant_id=eq.${owned}&user_id=eq.${partnerId}&select=role`)).toEqual([{ role: 'owner' }]);
+      for (const id of [owned, demo]) expect((await read(id)).plan).toBe('founding');
+    } finally {
+      await rest(`tenants?id=in.(${fresh},${owned},${demo})`, { method: 'DELETE' });
+    }
   });
 
   it("a member's draft can't change plan fields, even before publishing", async () => {

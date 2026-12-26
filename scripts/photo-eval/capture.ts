@@ -6,8 +6,9 @@ import { EVAL_DESIGNS } from './designs';
 // Captures each eval design's 3D preview from the dev /lab page: the exact
 // image the AI photo starts from. Free (no model calls).
 //   npx tsx scripts/photo-eval/capture.ts <origin> <out dir> [label]
+// run.ts reads the default label, 'still'.
 
-const [origin = 'http://127.0.0.1:5199', out = 'photo-eval-out', label = 'capture'] = process.argv.slice(2);
+const [origin = 'http://127.0.0.1:5199', out = 'photo-eval-out', label = 'still'] = process.argv.slice(2);
 mkdirSync(out, { recursive: true });
 const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
 for (const design of EVAL_DESIGNS) {

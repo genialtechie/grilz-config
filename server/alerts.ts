@@ -1,15 +1,18 @@
 import { createDb, hasDb } from './db.js';
 import { sendEmail, type EmailEnv } from './email.js';
 import { latestSpot, STALE_MS } from './metalPrices.js';
+import { resendLeads, type NotifyEnv } from './notify.js';
 import type { TenantEnv } from './tenants.js';
 
 // Daily spend and error alerts, run by the cron after retention and billing.
+// First sends any shop emails that couldn't go out when their lead came in.
 // Emails ALERT_EMAIL (or PLATFORM_LEADS_EMAIL) only when something needs a
 // look; a quiet day sends nothing. Covers what /api/health can't: money
 // running out and failures that already happened.
 
 export type AlertEnv = TenantEnv &
-  EmailEnv & {
+  EmailEnv &
+  NotifyEnv & {
     FLUX_API_KEY?: string;
     RENDER_DAILY_GENERATIONS?: string;
     ALERT_EMAIL?: string;
@@ -35,13 +38,17 @@ async function bflCredits(apiKey: string | undefined): Promise<number | null> {
   }
 }
 
-export async function dailyAlerts(env: AlertEnv, now = Date.now()) {
+export async function dailyAlerts(env: AlertEnv, now = Date.now(), problems: string[] = []) {
   if (!hasDb(env)) return { ok: false, error: 'database not configured' };
   const db = createDb(env);
+  const resent = await resendLeads(env, now).catch((error) => {
+    console.error('lead resend failed', error instanceof Error ? error.message : error);
+    return { sent: 0, failed: 0 };
+  });
   const since = new Date(now - 864e5).toISOString();
   const [usage, failedEmails, credits, spot] = await Promise.all([
     db.select<{ generations: number; outcome: string }>('render_usage', { created_at: `gte.${since}`, select: 'generations,outcome' }),
-    db.count('lead_events', { type: 'eq.email_failed', created_at: `gte.${since}` }),
+    db.count('lead_events', { type: 'in.(email_failed,confirmation_failed,deposit_email_failed)', created_at: `gte.${since}` }),
     bflCredits(env.FLUX_API_KEY),
     latestSpot(env),
   ]);
@@ -61,8 +68,9 @@ export async function dailyAlerts(env: AlertEnv, now = Date.now()) {
   // Only matters once a shop prices metal from the market; the last good price keeps quoting meanwhile.
   if (spot && now - Date.parse(spot.asOf) > STALE_MS) add('Metal prices stale', `Metal prices haven't updated since ${spot.asOf.slice(0, 10)} (Yahoo Finance and gold-api.com both failing). Market-linked quotes are using that price.`);
   if (failedEmails) add('Emails failing', `${failedEmails} email${failedEmails === 1 ? '' : 's'} to shops or customers failed to send. Leads are saved; check Resend logs.`);
+  for (const problem of problems) add('Nightly job failed', problem);
 
-  const summary = { ok: true, generations, paused, failed, failedEmails, credits, alerted: reasons.length > 0 };
+  const summary = { ok: true, generations, paused, failed, failedEmails, resent, credits, alerted: reasons.length > 0 };
   const to = env.ALERT_EMAIL || env.PLATFORM_LEADS_EMAIL;
   if (!reasons.length || !to) return summary;
 

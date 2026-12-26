@@ -13,7 +13,8 @@ import { primaryDomainFor } from './server/primaryDomain.js';
 //   * /api/* is left alone: the shop's forms post there, and the endpoints check the shop matches the host.
 //
 // On vvslab.io, /b/<slug> goes to the shop's active custom domain (308), so a shop has one main address.
-// An embed (`?embed`) keeps the vvslab.io page: embed.js frames it from our origin.
+// An embed (`?embed`) keeps the vvslab.io page: embed.js frames it from our origin. So does a draft
+// (`?preview=`): only the vvslab.io page has the shop member's sign-in.
 
 /** VVS Lab's own pages. A shop's domain sends these to vvslab.io. */
 export const VVS_PAGES = ['/signup', '/jewelers', '/pricing', '/claim', '/admin', '/dashboard', '/login', '/privacy', '/terms', '/configurator', '/lab', '/human-check'];
@@ -49,7 +50,7 @@ export function customDomainRoute(url: URL, host: string): Response {
 /** On our own hosts: /b/<slug> goes to the shop's active custom domain, when it has one. */
 async function primaryRedirect(url: URL): Promise<Response | null> {
   const match = /^\/b\/([^/]+)\/?$/.exec(url.pathname);
-  if (!match || url.searchParams.has('embed')) return null;
+  if (!match || url.searchParams.has('embed') || url.searchParams.has('preview')) return null;
   const domain = await primaryDomainFor(decodeURIComponent(match[1]), process.env);
   if (!domain) return null;
   return redirect(`https://${domain}/${url.search}`);

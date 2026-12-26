@@ -1,6 +1,6 @@
 import { parseTenantConfig } from '../src/lib/tenant/schema.js';
 import { createDb, hasDb } from './db.js';
-import { isValidSlug, publicTenant, type TenantEnv } from './tenants.js';
+import { hasActivePromo, isValidSlug, publicTenant, quotedPricing, type TenantEnv } from './tenants.js';
 import type { ApiResult } from './tenantApi.js';
 
 // GET /api/tenant/<slug>?preview=<version> with the signed-in user's access token:
@@ -29,7 +29,9 @@ export async function handlePreview(slug: string, version: number, token: string
     if (!row) return { status: 404, body: { error: 'not_found' }, headers: NO_STORE };
     const parsed = parseTenantConfig(row.config);
     if (!parsed.ok) return { status: 422, body: { error: 'invalid_config', issues: parsed.issues.slice(0, 10) }, headers: NO_STORE };
-    const view = publicTenant({ id: tenant.id, slug: tenant.slug, name: parsed.config.brand.name, status: 'live', kind: tenant.kind, version: row.version, config: parsed.config });
+    // As customers will see it once published: today's metal prices and the promo code field.
+    const [pricing, promos] = await Promise.all([quotedPricing(parsed.config.pricing, env), hasActivePromo(tenant.id, env)]);
+    const view = publicTenant({ id: tenant.id, slug: tenant.slug, name: parsed.config.brand.name, status: 'live', kind: tenant.kind, version: row.version, config: { ...parsed.config, pricing }, promos });
     return { status: 200, body: { ...view, preview: true }, headers: NO_STORE };
   } catch (error) {
     console.error('preview failed', slug, error instanceof Error ? error.message : error);

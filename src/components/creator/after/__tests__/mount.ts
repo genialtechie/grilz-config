@@ -1,0 +1,100 @@
+import type { ReactNode } from 'react';
+import createReconciler from 'react-reconciler';
+import { DefaultEventPriority, LegacyRoot } from 'react-reconciler/constants';
+
+// The repo has no DOM test setup. This mounts a component on plain objects (the reconciler react-three-fiber
+// already brings), so a test can press its buttons and wait for its effects.
+
+type Props = Record<string, unknown>;
+export type Node = { type: string; props: Props; children: (Node | string)[]; focus: () => void; scrollIntoView: () => void; scrollTo: () => void; querySelector: () => null; querySelectorAll: () => [] };
+
+const nothing = () => undefined;
+const make = (type: string, props: Props): Node => ({ type, props, children: [], focus: nothing, scrollIntoView: nothing, scrollTo: nothing, querySelector: () => null, querySelectorAll: () => [] });
+const add = (parent: Node, child: Node | string) => {
+  const at = parent.children.indexOf(child);
+  if (at >= 0) parent.children.splice(at, 1);
+  parent.children.push(child);
+};
+const insert = (parent: Node, child: Node | string, before: Node | string) => {
+  const at = parent.children.indexOf(child);
+  if (at >= 0) parent.children.splice(at, 1);
+  parent.children.splice(parent.children.indexOf(before), 0, child);
+};
+const drop = (parent: Node, child: Node | string) => {
+  parent.children.splice(parent.children.indexOf(child), 1);
+};
+type Text = { type: '#text'; text: string } & Node;
+
+const reconciler = createReconciler({
+  supportsMutation: true,
+  supportsPersistence: false,
+  supportsHydration: false,
+  isPrimaryRenderer: true,
+  noTimeout: -1,
+  scheduleTimeout: setTimeout,
+  cancelTimeout: clearTimeout,
+  getRootHostContext: () => null,
+  getChildHostContext: () => null,
+  getPublicInstance: (node: unknown) => node,
+  prepareForCommit: () => null,
+  resetAfterCommit: nothing,
+  preparePortalMount: nothing,
+  shouldSetTextContent: () => false,
+  createInstance: (type: string, props: Props) => make(type, props),
+  createTextInstance: (text: string) => Object.assign(make('#text', {}), { text }),
+  appendInitialChild: add,
+  appendChild: add,
+  appendChildToContainer: add,
+  insertBefore: insert,
+  insertInContainerBefore: insert,
+  removeChild: drop,
+  removeChildFromContainer: drop,
+  clearContainer: (root: Node) => void (root.children = []),
+  finalizeInitialChildren: () => false,
+  prepareUpdate: () => true,
+  commitUpdate: (node: Node, _payload: unknown, _type: string, _old: Props, next: Props) => void (node.props = next),
+  commitTextUpdate: (node: Text, _old: string, next: string) => void (node.text = next),
+  getCurrentEventPriority: () => DefaultEventPriority,
+  getInstanceFromNode: () => null,
+  beforeActiveInstanceBlur: nothing,
+  afterActiveInstanceBlur: nothing,
+  prepareScopeUpdate: nothing,
+  getInstanceFromScope: () => null,
+  detachDeletedInstance: nothing,
+} as unknown as Parameters<typeof createReconciler>[0]);
+
+const words = (node: Node | string): string => (typeof node === 'string' ? node : node.type === '#text' ? (node as Text).text : node.children.map(words).join(''));
+const all = (node: Node): Node[] => [node, ...node.children.flatMap((child) => (typeof child === 'string' ? [] : all(child)))];
+
+/** Lets promises, timers and effects run. */
+export const settle = async (ms = 20) => {
+  await new Promise((resolve) => setTimeout(resolve, ms));
+  reconciler.flushPassiveEffects();
+  await new Promise((resolve) => setTimeout(resolve, 5));
+};
+
+export const mount = (element: ReactNode) => {
+  const root = make('#root', {});
+  const container = reconciler.createContainer(root, LegacyRoot, null, false, null, '', nothing, null);
+  reconciler.updateContainer(element, container, null, nothing);
+  const find = (test: (node: Node) => boolean) => all(root).find(test);
+  const button = (label: string) => find((node) => node.type === 'button' && words(node) === label);
+  return {
+    text: () => words(root),
+    find,
+    button,
+    /** Taps a button by its words, as a browser would: a disabled one does nothing. */
+    tap: (label: string) => {
+      const node = button(label);
+      if (!node) throw new Error(`No button "${label}" in: ${words(root)}`);
+      if (!node.props.disabled) (node.props.onClick as () => void)();
+    },
+    /** Types into the input with this autocomplete. */
+    type: (autoComplete: string, value: string) => {
+      const node = find((item) => item.type === 'input' && item.props.autoComplete === autoComplete);
+      if (!node) throw new Error(`No ${autoComplete} input in: ${words(root)}`);
+      (node.props.onChange as (event: unknown) => void)({ target: { value } });
+    },
+    unmount: () => reconciler.updateContainer(null, container, null, nothing),
+  };
+};

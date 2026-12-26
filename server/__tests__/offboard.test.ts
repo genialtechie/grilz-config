@@ -1,6 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { handleDashboard } from '../dashboard';
 import { runRetention } from '../retention';
+import { tenantCacheTag } from '../tenants';
+import { GET as nightly } from '../../api/cron/retention';
+
+const purge = vi.hoisted(() => vi.fn(async () => undefined));
+vi.mock('@vercel/functions', () => ({ dangerouslyDeleteByTag: purge }));
 
 const TENANT = '11111111-1111-1111-1111-111111111111';
 const env = {
@@ -24,7 +29,7 @@ function fakeServices(options: { role: 'admin' | 'owner' | 'staff'; status?: str
     if (url.includes('/rest/v1/platform_admins')) return new Response(null, { status: 200, headers: { 'content-range': `*/${options.role === 'admin' ? 1 : 0}` } });
     if (url.includes('/rest/v1/members')) return Response.json(options.role === 'admin' ? [] : [{ role: options.role }]);
     if (url.includes('/rest/v1/tenants') && method === 'GET') {
-      return Response.json([{ id: TENANT, name: 'Gold Mouth', status: options.status ?? 'live', stripe_subscription_id: options.subscription ?? null, billing_status: options.billing ?? 'none' }]);
+      return Response.json([{ id: TENANT, slug: 'gold-mouth', name: 'Gold Mouth', status: options.status ?? 'live', stripe_subscription_id: options.subscription ?? null, billing_status: options.billing ?? 'none' }]);
     }
     if (url.includes('/rest/v1/tenants') && method === 'PATCH') return Response.json([{ id: TENANT }]);
     if (url.includes('/rest/v1/tenant_domains') && method === 'GET') return Response.json(options.domain ? [{ id: 'd1', domain: options.domain }] : []);
@@ -57,6 +62,15 @@ describe('offboarding', () => {
     expect(result.body).toMatchObject({ message: expect.stringContaining('No further charges.') });
     expect(calls.some((call) => call.method === 'DELETE' && call.url.startsWith('https://api.vercel.com/v9/projects/prj_test/domains/build.goldmouth.test'))).toBe(true);
     expect(calls.some((call) => call.method === 'DELETE' && call.url.includes('/rest/v1/tenant_domains'))).toBe(true);
+  });
+
+  it('drops the cached page and link-preview card, and again when it is run again', async () => {
+    for (const status of ['live', 'offboarded']) {
+      purge.mockClear();
+      fakeServices({ role: 'admin', status });
+      await handleDashboard('offboard', { tenantId: TENANT }, 'tok', env);
+      expect(purge.mock.calls).toEqual([[tenantCacheTag('gold-mouth')]]);
+    }
   });
 
   it('skips Stripe when there is no paid plan, and is safe to run again', async () => {
@@ -167,5 +181,34 @@ describe('retention: logos of offboarded shops', () => {
     }));
     expect(await runRetention(env, true)).toMatchObject({ dryRun: true, assets: { shops: 1, files: 0 } });
     expect(calls.some((call) => call.method === 'DELETE' || call.method === 'PATCH' || call.url.includes('/storage/'))).toBe(false);
+  });
+});
+
+describe('the nightly job', () => {
+  it('a storage error in the cleanup still runs billing, metal prices and alerts, and answers 500', async () => {
+    vi.stubEnv('CRON_SECRET', 'cron');
+    vi.stubEnv('SUPABASE_URL', env.SUPABASE_URL);
+    vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY', env.SUPABASE_SERVICE_ROLE_KEY);
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    const calls: string[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+      const url = String(input);
+      calls.push(`${init?.method ?? 'GET'} ${url}`);
+      if (url.includes('/rpc/expired_leads')) return Response.json([{ id: 'l1', tenant_id: TENANT, preview_path: 'a.jpg', photo_path: null, reason: 'old' }]);
+      if (url.includes('/storage/')) return new Response('storage down', { status: 500 });
+      return Response.json([]);
+    }));
+    try {
+      const response = await nightly(new Request('https://x.test/api/cron/retention', { headers: { authorization: 'Bearer cron' } }));
+      expect(response.status).toBe(500);
+      const report = (await response.json()) as Record<string, unknown>;
+      expect(report.retention).toMatchObject({ ok: false, error: expect.stringContaining('storage down') });
+      expect(report.billing).toMatchObject({ paused: 0 });
+      expect(report.alerts).toMatchObject({ ok: true });
+      expect(calls.some((call) => call.startsWith('PATCH') && call.includes('/rest/v1/tenants'))).toBe(true);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });

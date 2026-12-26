@@ -104,7 +104,7 @@ const MAX_PLANNED_CHARMS = 12;
 
 const enumOrNull = (ids: readonly string[]) => ({ type: ['string', 'null'], enum: [...ids, null] });
 
-/** The JSON schema for the model's answer, its enums cut to this shop's catalogue (strict structured output). */
+/** The JSON schema for the model's answer, its enums cut to this shop's catalogue (strict structured output, which refuses keywords like uniqueItems and maxLength: planToSpec enforces those). */
 export function planSchema(catalog: Catalog) {
   const shop = shopCatalog(catalog);
   const ids = (list: readonly { id: string }[]) => list.map((item) => item.id);
@@ -116,7 +116,7 @@ export function planSchema(catalog: Catalog) {
             type: 'object',
             additionalProperties: false,
             required: ['text', 'style', 'font'],
-            properties: { text: { type: 'string', maxLength: INSCRIPTION_MAX }, style: { type: 'string', enum: ids(shop.inscriptionStyles) }, font: { type: 'string', enum: ids(INSCRIPTION_FONTS) } },
+            properties: { text: { type: 'string' }, style: { type: 'string', enum: ids(shop.inscriptionStyles) }, font: { type: 'string', enum: ids(INSCRIPTION_FONTS) } },
           },
           { type: 'null' },
         ],
@@ -142,7 +142,7 @@ export function planSchema(catalog: Catalog) {
   const extras = shop.extras.length
     ? {
         anyOf: [
-          { type: 'array', maxItems: TOOTH_EXTRAS.length, uniqueItems: true, items: { type: 'string', enum: ids(shop.extras) } },
+          { type: 'array', maxItems: TOOTH_EXTRAS.length, items: { type: 'string', enum: ids(shop.extras) } },
           { type: 'null' },
         ],
       }
@@ -189,7 +189,7 @@ export function planSchema(catalog: Catalog) {
       inscription,
       charms,
       extras,
-      differences: { type: 'array', maxItems: 4, items: { type: 'string', maxLength: 160 } },
+      differences: { type: 'array', maxItems: 4, items: { type: 'string' } },
     },
   };
 }
@@ -409,7 +409,13 @@ export function planToSpec(raw: unknown, current: RenderSpec | null, config: Ten
   if (top !== null || bottom !== null) {
     const nextTop = top ?? (fresh ? 0 : currentTop);
     const nextBottom = bottom ?? (fresh ? 0 : currentBottom);
-    indices = nextTop + nextBottom === 0 ? [...centred(6, 'top'), ...centred(6, 'bottom')] : [...centred(nextTop, 'top'), ...centred(nextBottom, 'bottom')];
+    // A row whose count didn't change keeps the teeth picked, wherever they are (fangs need the upper canines).
+    const kept = (row: 'top' | 'bottom') => indices.filter((index) => index < 16 === (row === 'top'));
+    const keepTop = nextTop === currentTop && !(wantsFangs && !kept('top').some((index) => FANG_TEETH.includes(index)));
+    indices =
+      nextTop + nextBottom === 0
+        ? [...centred(6, 'top'), ...centred(6, 'bottom')]
+        : [...(keepTop ? kept('top') : centred(nextTop, 'top')), ...(nextBottom === currentBottom ? kept('bottom') : centred(nextBottom, 'bottom'))];
   }
   if (!indices.length) indices = [...centred(6, 'top'), ...centred(6, 'bottom')];
 
@@ -430,8 +436,8 @@ export function planToSpec(raw: unknown, current: RenderSpec | null, config: Ten
   // and only on plain teeth). Null keeps the current ones; [] takes them off.
   const askedExtras = Array.isArray(plan.extras) ? plan.extras.filter((id): id is ExtraId => has(catalog.extras ?? [], id)) : null;
   if (askedExtras !== null) patch.extras = onePerTooth(askedExtras);
-  // Choosing a plain-metal finish on an iced set means plain metal.
-  if (patch.style && !['solid', 'open-face'].includes(patch.style) && !patch.type) patch.type = 'plain';
+  // Choosing a plain-metal finish on an iced set means plain metal; iced teeth keep their stones for the finishes they take.
+  if (patch.style && !['solid', 'open-face', ...(fresh ? [] : icedFinishes(catalog))].includes(patch.style) && !patch.type) patch.type = 'plain';
   // Asking for a diamond grade means iced teeth (fitTooth drops it again
   // when the stone takes no grade — moissanite — and says so).
   if (patch.grade && !patch.type) patch.type = 'iced';

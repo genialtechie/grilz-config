@@ -81,15 +81,17 @@ export function checkLines(pricing: TenantPricing): CheckLine[] {
   // The teeth alone, priced the way these questions set them: no service fee, minimum or fit price (a
   // per-tooth deep cut would read as metal), and no all-in iced table (its full editor sets that).
   const teethOnly = { ...pricing, base: 0, minimumOrder: 0, cuts: undefined, icedPerTooth: undefined };
-  const six = (design: Partial<ToothDesign>) => priceBreakdown(teethOnly, SIX_TOP.map((index): RenderTooth => ({ ...tooth(design), index })), DEFAULT_SET).total;
-  const lines: Omit<CheckLine, 'perTooth'>[] = [
-    { id: 'gold10k', label: '10K gold', total: six({}) },
-    { id: 'gold14k', label: '14K gold', total: six({ karat: '14k' }) },
-    { id: 'gold18k', label: '18K gold', total: six({ karat: '18k' }) },
-    { id: 'iced', label: 'Iced, moissanite (10K)', total: six({ type: 'iced' }) },
-    { id: 'icedLab', label: 'Iced, lab diamonds (10K)', total: six({ type: 'iced', stone: 'lab' }) },
+  const six = (pricing: TenantPricing, design: Partial<ToothDesign>) => priceBreakdown(pricing, SIX_TOP.map((index): RenderTooth => ({ ...tooth(design), index })), DEFAULT_SET).total;
+  // The per-tooth price is the one editLine changes, so a set price or a set discount stays out of it.
+  const listOnly = { ...teethOnly, setPrices: undefined, volume: undefined };
+  const line = (id: CheckLine['id'], label: string, design: Partial<ToothDesign>): CheckLine => ({ id, label, total: six(teethOnly, design), perTooth: Math.round(six(listOnly, design) / SIX_TOP.length) });
+  return [
+    line('gold10k', '10K gold', {}),
+    line('gold14k', '14K gold', { karat: '14k' }),
+    line('gold18k', '18K gold', { karat: '18k' }),
+    line('iced', 'Iced, moissanite (10K)', { type: 'iced' }),
+    line('icedLab', 'Iced, lab diamonds (10K)', { type: 'iced', stone: 'lab' }),
   ];
-  return lines.map((line) => ({ ...line, perTooth: Math.round(line.total / SIX_TOP.length) }));
 }
 
 /** Tapping a line and changing its per-tooth price: the one price behind it changes. */

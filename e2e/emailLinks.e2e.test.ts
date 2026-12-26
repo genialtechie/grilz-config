@@ -188,28 +188,9 @@ describe.skipIf(!url || !key || !anon)('emailed sign-in links (e2e)', () => {
 
   it('team invite: the invite email signs the teammate in and adds them to the shop', async () => {
     const slug = `e2e-invite-${stamp}`;
-    const ownerEmail = `inviter-${stamp}@e2e.test`;
     const invitee = `staff-${stamp}@e2e.test`;
-    const owner = (await authAdmin('users', { email: ownerEmail, password: PASSWORD, email_confirm: true })) as { id: string };
-    const [tenant] = await rest('tenants', { method: 'POST', body: JSON.stringify({ slug, name: 'E2E Invite Shop', kind: 'fixture', status: 'live' }) });
-    tenantIds.push(tenant.id);
-    const config = structuredClone(VVSLAB_CONFIG);
-    config.brand = { ...config.brand, name: 'E2E Invite Shop' };
-    await rest('tenant_configs', { method: 'POST', body: JSON.stringify({ tenant_id: tenant.id, version: 1, config, status: 'published', published_at: new Date().toISOString() }) });
-    await rest(`tenants?id=eq.${tenant.id}`, { method: 'PATCH', body: JSON.stringify({ published_version: 1 }) });
-    await rest('members', { method: 'POST', body: JSON.stringify({ tenant_id: tenant.id, user_id: owner.id, role: 'owner' }) });
-    const session = (await (await fetch(`${url}/auth/v1/token?grant_type=password`, {
-      method: 'POST',
-      headers: { apikey: anon!, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: ownerEmail, password: PASSWORD }),
-    })).json()) as { access_token: string };
-
-    const invited = await fetch(`${origin}/api/dashboard/invite`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` },
-      body: JSON.stringify({ tenantId: tenant.id, email: invitee, role: 'staff' }),
-    });
-    expect(invited.status).toBe(200);
+    const { tenantId, invite } = await shopWithOwner(slug, 'E2E Invite Shop');
+    expect((await invite(invitee)).status).toBe(200);
 
     const { mail, link } = await linkFor(invitee);
     expect(mail.from).toBe('VVS Lab <hello@vvslab.magpollo.com>');
@@ -219,7 +200,7 @@ describe.skipIf(!url || !key || !anon)('emailed sign-in links (e2e)', () => {
     await page.waitForURL(`${origin}/dashboard/${slug}`, { timeout: 60_000 });
     await expect.poll(() => page.locator('.admin-header__brand').textContent(), { timeout: 30_000 }).toBe('E2E Invite Shop');
     expect(page.url()).not.toContain('token_hash');
-    const members = (await rest(`members?tenant_id=eq.${tenant.id}&select=role`)) as { role: string }[];
+    const members = (await rest(`members?tenant_id=eq.${tenantId}&select=role`)) as { role: string }[];
     expect(members.map((member) => member.role).sort()).toEqual(['owner', 'staff']);
     await context.close();
   }, 180_000);

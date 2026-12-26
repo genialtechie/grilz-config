@@ -1,4 +1,5 @@
-import { offerPricedCharms, type TenantConfig } from './schema.js';
+import { offerPricedCharms } from './offerPricedCharms.js';
+import type { TenantConfig } from './schema.js';
 
 /** Tenant zero: the public VVS Lab demo. Its prices are the sample prices shown on the site. */
 export const VVSLAB_CONFIG: TenantConfig = {
@@ -17,7 +18,7 @@ export const VVSLAB_CONFIG: TenantConfig = {
     fangs: true,
     inscription: { enabled: true, styles: ['cut', 'iced', 'engraved'] },
     vision: true,
-    // Every charm. Shops only offer the ones they price (offerPricedCharms in schema.ts); the own site has none priced yet.
+    // Every charm. Shops only offer the ones they price (offerPricedCharms.ts); the own site has none priced yet.
     charms: { enabled: true, ids: ['crest', 'emblem', 'winged-heart', 'crown', 'hat', 'broom', 'owl', 'ruby-potion', 'emerald-potion', 'sapphire'] },
   },
   pricing: {

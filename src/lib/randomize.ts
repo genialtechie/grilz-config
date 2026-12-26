@@ -5,7 +5,7 @@
 // picked that the shop hasn't priced.
 
 import { inscriptionsFrom, placeDrafts } from './inscriptionDrafts.js';
-import { colourPerTooth, metalPerTooth, metalQuoted, nearestOffered, priceBreakdown } from './pricing.js';
+import { colourPerTooth, metalPerTooth, metalQuoted, nearestOffered, offered, priceBreakdown } from './pricing.js';
 import { validSnapshot, type DesignSnapshot } from './savedDesign.js';
 import {
   FANG_TEETH,
@@ -173,27 +173,58 @@ const prune = (candidate: Candidate): Candidate => {
 const toTeeth = (candidate: Candidate): RenderTooth[] =>
   teethFor(candidate.size).map((index) => ({ index, ...(candidate.overrides[index] ?? candidate.base) }));
 
+/** The customer's own set options on a rolled set: a charm whose tooth isn't in it comes off, as when they take that tooth out themselves. */
+const keepSet = (keep: DesignSnapshot, teeth: readonly number[], fangs: boolean): DesignSnapshot['set'] => ({
+  ...keep.set,
+  fangs,
+  ...(keep.set.charms ? { charms: keep.set.charms.filter((charm) => teeth.includes(charm.tooth)) } : {}),
+});
+
 /** The candidate as the engine prices it: the customer's own cut, fit, add-ons and text stay in. */
-const toSet = (candidate: Candidate, keep: DesignSnapshot, teeth: number[]): SetOptions => {
+const toSet = (fangs: boolean, keep: DesignSnapshot, teeth: number[]): SetOptions => {
   const inSet = new Set(teeth);
-  return { ...keep.set, fangs: candidate.fangs, inscriptions: inscriptionsFrom(placeDrafts(keep.drafts, inSet), inSet) };
+  return { ...keepSet(keep, teeth, fangs), inscriptions: inscriptionsFrom(placeDrafts(keep.drafts, inSet), inSet) };
 };
 
-/** The cheapest set the roll can make: a 2-piece in the cheapest metal, plain, no extras, no fangs. */
+/** A shop that sells iced teeth but no plain ones: the roll can't fall back to plain there. */
+const icedOnly = (shop: RandomizeShop) => shop.catalog.types.some((type) => type.id === 'iced') && !shop.catalog.types.some((type) => type.id === 'plain');
+
+/** The cheapest iced tooth the shop sells in one of these metals, by what the engine charges for it; undefined when it prices none. */
+const cheapestIced = (shop: RandomizeShop, combos: MetalCombo[]): ToothDesign | undefined => {
+  const { pricing } = shop.config;
+  const priced = pricedStyles(shop);
+  const pool = ICED_STYLES.filter((style) => priced.includes(style));
+  const styles = pool.length ? pool : [cheapestStyle(shop)];
+  let cheapest: { design: ToothDesign; total: number } | undefined;
+  for (const combo of combos) {
+    for (const { id: stone } of shop.catalog.stones) {
+      for (const { id: setting } of shop.catalog.settings) {
+        for (const style of styles) {
+          const design: ToothDesign = { ...shop.defaultTooth, ...combo, type: 'iced', stone, setting, style };
+          if (!offered(pricing, design)) continue;
+          const teeth = centeredRow(2, 0).map((index) => ({ index, ...design }));
+          const { total } = priceBreakdown({ ...pricing, minimumOrder: 0 }, teeth, { fangs: false, cut: shop.defaultSet.cut, inscriptions: [], vision: '' });
+          if (!cheapest || total < cheapest.total) cheapest = { design, total };
+        }
+      }
+    }
+  }
+  return cheapest?.design;
+};
+
+/** The tooth of the cheapest set: the cheapest metal, plain (the cheapest iced tooth where plain isn't sold). */
+const cheapestBase = (shop: RandomizeShop, combos: MetalCombo[]): ToothDesign =>
+  (icedOnly(shop) && cheapestIced(shop, combos)) || { ...shop.defaultTooth, metal: combos[0].metal, karat: combos[0].karat, type: 'plain', style: cheapestStyle(shop) };
+
+/** The cheapest set the roll can make: a 2-piece of the cheapest tooth, no extras, no fangs. */
 const cheapestTotal = (shop: RandomizeShop, keep: DesignSnapshot): number => {
   const combos = sortedCombos(shop);
   const teeth = centeredRow(2, 0);
   if (!combos.length) {
     return priceBreakdown(shop.config.pricing, [], { ...keep.set, fangs: false, inscriptions: [] }, shop.config.catalog.addOns ?? []).total;
   }
-  const cheapest = combos[0];
-  const base: ToothDesign = { ...shop.defaultTooth, metal: cheapest.metal, karat: cheapest.karat, type: 'plain', style: cheapestStyle(shop) };
-  const set: SetOptions = {
-    ...keep.set,
-    fangs: false,
-    inscriptions: inscriptionsFrom(placeDrafts(keep.drafts, new Set(teeth)), new Set(teeth)),
-  };
-  return priceBreakdown(shop.config.pricing, teeth.map((index) => ({ index, ...base })), set, shop.config.catalog.addOns ?? []).total;
+  const base = cheapestBase(shop, combos);
+  return priceBreakdown(shop.config.pricing, teeth.map((index) => ({ index, ...base })), toSet(false, keep, teeth), shop.config.catalog.addOns ?? []).total;
 };
 
 /**
@@ -208,9 +239,9 @@ const cheapestSnapshot = (shop: RandomizeShop, keep: DesignSnapshot): DesignSnap
   const teeth = centeredRow(2, 0);
   const snapshot: DesignSnapshot = {
     teeth,
-    base: { ...shop.defaultTooth, metal: combos[0].metal, karat: combos[0].karat, type: 'plain', style: cheapestStyle(shop) },
+    base: cheapestBase(shop, combos),
     overrides: {},
-    set: { ...keep.set, fangs: false },
+    set: keepSet(keep, teeth, false),
     drafts: keep.drafts,
   };
   return validSnapshot(snapshot, { slug: shop.slug, config: shop.config }) ? snapshot : null;
@@ -240,7 +271,9 @@ const rollBase = (shop: RandomizeShop, styles: StyleId[], combos: MetalCombo[], 
   };
   if (type !== 'iced') return base;
   if (!settings.length || !stones.length) return { ...base, type: 'plain', style: cheapestStyle(shop) };
-  return nearestOffered(pricing, base, stones, karats) ?? { ...base, type: 'plain', style: cheapestStyle(shop) };
+  const resolved = nearestOffered(pricing, base, stones, karats);
+  if (resolved) return resolved;
+  return icedOnly(shop) ? cheapestBase(shop, combos) : { ...base, type: 'plain', style: cheapestStyle(shop) };
 };
 
 /** The front two teeth in a second metal, when the set has them and the shop sells another metal. */
@@ -412,7 +445,7 @@ export function randomizeDesign(shop: RandomizeShop, budget: number, keep: Desig
     if (calls >= MAX_PRICE_CALLS) return null;
     calls += 1;
     const teeth = toTeeth(candidate);
-    return priceBreakdown(shop.config.pricing, teeth, toSet(candidate, keep, teeth.map((tooth) => tooth.index)), shop.config.catalog.addOns ?? []).total;
+    return priceBreakdown(shop.config.pricing, teeth, toSet(candidate.fangs, keep, teeth.map((tooth) => tooth.index)), shop.config.catalog.addOns ?? []).total;
   };
   const first = rollCandidate(shop, styles, extras, combos, rng);
   if (!first) return { ok: false, minTotal };
@@ -455,6 +488,16 @@ export function randomizeDesign(shop: RandomizeShop, budget: number, keep: Desig
       ...next,
       base: plain(next.base),
       overrides: Object.fromEntries(Object.entries(next.overrides).map(([index, design]) => [index, plain(design)])),
+    });
+  };
+
+  /** Where plain isn't sold: every tooth to the cheapest stone, setting and finish in its own metal. */
+  const toCheapestIced = (next: Candidate): Candidate | null => {
+    const convert = (design: ToothDesign): ToothDesign => cheapestIced(shop, [{ metal: design.metal, karat: design.karat }]) ?? design;
+    return prune({
+      ...next,
+      base: convert(next.base),
+      overrides: Object.fromEntries(Object.entries(next.overrides).map(([index, design]) => [index, convert(design)])),
     });
   };
 
@@ -524,7 +567,7 @@ export function randomizeDesign(shop: RandomizeShop, budget: number, keep: Desig
   // plain, the finish to the cheapest one, a cheaper metal, a smaller set —
   // adopting only a step that actually brings the total down, so a set price
   // can never flip a downgrade into a surcharge.
-  const steps = [dropExtras, dropFangs, dropTwoTone, toPlain, toCheapestFinish];
+  const steps = [dropExtras, dropFangs, dropTwoTone, ...(icedOnly(shop) ? [toCheapestIced] : [toPlain, toCheapestFinish])];
   while (total > dollars) {
     let advanced = false;
     for (const step of steps) {
@@ -557,10 +600,9 @@ export function randomizeDesign(shop: RandomizeShop, budget: number, keep: Desig
     }
     if (!advanced) break;
   }
-  // Out of the loop over budget: out of price calls, the cheapest set is
-  // the answer (see onExhausted); a stall with calls to spare is a real
-  // no-fit — the repair tried every step it has.
-  if (total > dollars) return calls >= MAX_PRICE_CALLS ? onExhausted() : { ok: false, minTotal };
+  // Still over budget, out of price calls or out of steps: the cheapest set
+  // fits (see onExhausted), so it is the answer.
+  if (total > dollars) return onExhausted();
   // Under budget with room: keep upgrading — one fitting upgrade per round,
   // in a fresh shuffled order each round — until the roll reaches
   // SPEND_UP_SHARE of the budget, or no upgrade kind yields a fitting
@@ -609,11 +651,12 @@ export function randomizeDesign(shop: RandomizeShop, budget: number, keep: Desig
     }
     if (!advanced) break;
   }
+  const teeth = teethFor(candidate.size);
   const snapshot: DesignSnapshot = {
-    teeth: teethFor(candidate.size),
+    teeth,
     base: candidate.base,
     overrides: candidate.overrides,
-    set: { ...keep.set, fangs: candidate.fangs },
+    set: keepSet(keep, teeth, candidate.fangs),
     drafts: keep.drafts,
   };
   if (!validSnapshot(snapshot, { slug: shop.slug, config: shop.config })) return { ok: false, minTotal };

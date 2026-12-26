@@ -13,17 +13,19 @@ import { randomizeDesign } from '../../lib/randomize';
 import { hasDesignHash, saveDesign, startingDesign } from '../../lib/savedDesign';
 import { describeBuild } from '../../lib/describe';
 import { confirmPhoneCode, forgetPhone, freshPhoneToken, rememberedPhone, startPhoneCode } from '../../lib/phoneAuth';
-import { METALS, SETTINGS, STYLES, groupTeeth as groupSpecTeeth, label, planMasks, type ToothDesign } from '../../lib/renderSpec';
+import { METALS, SETTINGS, STYLES, VISION_MAX, groupTeeth as groupSpecTeeth, label, planMasks, type ToothDesign } from '../../lib/renderSpec';
 import type { PhotoStill } from '../../lib/photoStage';
 import type { Frame, ToothCustomization, ViewRequest } from '../../lib/types';
-import type { CreatorDesign } from './contract';
+import type { AfterDraft, CreatorDesign } from './contract';
 import { AfterFlow } from './after/AfterFlow';
+import { contactError, phoneDigits, type ContactError } from './after/afterLogic';
 import { isDepositReturn, rememberName, rememberedName } from './after/sentRecord';
 import { AiPanel, type AiMessage, type AiStep } from './AiPanel';
 import { BuildPanel, type BuildAct } from './BuildPanel';
 import { JawIcon, SparkIcon, TapIcon, ToothIcon, TurnIcon, UndoIcon } from './icons';
 import { QuickQuestion, type Bubble } from './QuickQuestion';
 import { StartPanel } from './StartPanel';
+import { inRestPose } from './restPose';
 import { useGrab } from './useGrab';
 import { loadable } from '../../lib/loadable';
 import { HOLDER_POSTER } from '../../lib/poster';
@@ -31,7 +33,6 @@ import { ViewerPoster } from '../ViewerPoster';
 import { canUndo, freshHistory, openPart, track, undo as undoStep, back as backStep, type History } from './history';
 import { nextTurn } from './views';
 import { nextQuestion, seemsStuck, QUIET_AFTER_CLOSE_MS, QUIET_AFTER_KEEP_MS, UNDO_MS, type QuestionId } from './guide';
-import { contactError, digits } from './phone';
 import {
   PARTS,
   apply,
@@ -52,6 +53,7 @@ import {
   offeredGroups,
   placeCharm,
   price,
+  quickStones,
   selectionWord,
   setOptions,
   setRange,
@@ -69,6 +71,7 @@ import {
   type Line,
   type PartId,
 } from './model';
+import logoMark from './logo-mark.webp';
 import '@fontsource/geist/400.css';
 import '@fontsource/geist/500.css';
 import '@fontsource/geist/600.css';
@@ -112,7 +115,7 @@ const buzz = () => {
 const readLeft = (phone: string | undefined): number | null => {
   if (!phone) return null;
   try {
-    const v = localStorage.getItem(AI_LEFT_KEY + digits(phone));
+    const v = localStorage.getItem(AI_LEFT_KEY + phoneDigits(phone));
     return v === null ? null : Number(v);
   } catch {
     return null;
@@ -120,7 +123,7 @@ const readLeft = (phone: string | undefined): number | null => {
 };
 const writeLeft = (phone: string, left: number) => {
   try {
-    localStorage.setItem(AI_LEFT_KEY + digits(phone), String(left));
+    localStorage.setItem(AI_LEFT_KEY + phoneDigits(phone), String(left));
   } catch {
     // private mode: the count lives on the server anyway
   }
@@ -194,6 +197,8 @@ export default function CreatorApp() {
   const [after, setAfter] = useState<CreatorDesign | null>(null);
   /** The estimate after Done, where the fitting, extras and a promo code change it. */
   const [afterTotal, setAfterTotal] = useState<number | null>(null);
+  /** Their extras, note and promo code on Your grill: "Keep editing" closes that screen, not what they chose. */
+  const afterDraft = useRef<AfterDraft | null>(null);
   const builds = useMemo(() => shopBuilds(shop).map((build) => ({ build, price: showPrices ? buildPrice(shop, build) : '' })), [shop, showPrices]);
   const breakdown = useMemo(() => price(shop, design), [shop, design]);
   // The next set-price tier within reach ("4 more 14K teeth → −$50/tooth", MAG-216): live in the build strip, not just the engine.
@@ -236,7 +241,7 @@ export default function CreatorApp() {
   const [verified, setVerified] = useState(() => rememberedPhone());
   const [left, setLeft] = useState<number | null>(() => readLeft(rememberedPhone()?.phone));
   const [contact, setContact] = useState(() => ({ name: rememberedName(), phone: '' }));
-  const [contactErr, setContactErr] = useState<ReturnType<typeof contactError>>(null);
+  const [contactErr, setContactErr] = useState<ContactError | null>(null);
   const [code, setCode] = useState('');
   const [codeErr, setCodeErr] = useState('');
   const [resendAt, setResendAt] = useState(0);
@@ -321,7 +326,7 @@ export default function CreatorApp() {
     if (!isDepositReturn()) return;
     const spec = toSpec(design) ?? { ...setOptions(design), teeth: [] };
     const total = price(shop, design).total;
-    setAfter({ spec, summary: summary(design), total, deposit: depositFor(config.deposit, total), preview: '' });
+    setAfter({ spec, summary: summary(design), total, deposit: depositFor(config.deposit, total, config.pricing.display), preview: '' });
     setWaiting(false);
     setMode('after');
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -369,6 +374,12 @@ export default function CreatorApp() {
     setInsPick(NO_PICK);
     setWaiting(false);
     setStartBig(false);
+    // A new build: what they told the AI about the last one doesn't go to the shop with it.
+    setIdeaWords([]);
+    setIdeaPicture(null);
+    // Nor does their inspiration photo. A rolled set starts from the design they had, so it keeps its idea.
+    if (buildId || !d.teeth.length) setInspo(null);
+    afterDraft.current = null;
     touch();
     setMode('build');
     trackAnalyticsEvent('creator_build_started', { build: buildId ?? 'empty', teeth: d.teeth.length });
@@ -425,7 +436,7 @@ export default function CreatorApp() {
     const spec = toSpec(design);
     if (!spec) return;
     let preview = '';
-    let masks: { kind: string; indices: number[]; mask: string }[] = [];
+    let masks: CreatorDesign['masks'];
     let photo: PhotoStill | null = null;
     try {
       // The capture code comes with three.js, so it loads with the 3D, not with the panel.
@@ -433,32 +444,37 @@ export default function CreatorApp() {
       const { capturePhotoStill } = await import('../../lib/photoStage');
       if (three.current) {
         const state = three.current;
-        preview = capturePreview(state, spec.teeth.map((t) => t.index), groupSpecTeeth(spec.teeth).length > 1);
-        // Mixed designs: one mask per tooth group that differs (the old builder's capture, MAG-76).
-        masks = planMasks(spec).map((plan) => ({
-          kind: plan.kind,
-          indices: plan.indices,
-          mask: captureToothMask(state, plan.indices, plan.kind === 'fangs' ? 90 : 0),
-        }));
-        // The photo stage's still: the exact piece, posed and lit for the AI photo.
-        try {
-          photo = capturePhotoStill(state, spec.teeth.map((t) => t.index));
-        } catch {
-          photo = null;
-        }
+        inRestPose(state.scene, () => {
+          preview = capturePreview(state, spec.teeth.map((t) => t.index), groupSpecTeeth(spec.teeth).length > 1);
+          // The photo stage's still: the exact piece, posed and lit for the AI photo.
+          try {
+            photo = capturePhotoStill(state, spec.teeth.map((t) => t.index));
+          } catch {
+            photo = null;
+          }
+          // Only the photo made without a still uses masks: one per tooth group that differs (MAG-76). Each is slow to draw.
+          if (!photo)
+            masks = planMasks(spec).map((plan) => ({
+              kind: plan.kind,
+              indices: plan.indices,
+              mask: captureToothMask(state, plan.indices, plan.kind === 'fangs' ? 90 : 0),
+            }));
+        });
+        state.invalidate();
       }
     } catch {
       // no 3D (WebGL off): the design still goes on without a still
     }
     const total = breakdown.total;
-    const words = [...ideaWords, design.idea.trim()].filter(Boolean).join(' / ');
-    const picture = ideaPicture ?? inspo;
+    // What they typed comes first: the shop's copy is cut to length.
+    const words = [design.idea.trim(), ...ideaWords].filter(Boolean).join(' / ');
+    const picture = inspo ?? ideaPicture;
     setAfterTotal(null);
     setAfter({
-      spec,
+      spec: { ...spec, vision: words.slice(0, VISION_MAX) },
       summary: summary(design),
       total,
-      deposit: depositFor(config.deposit, total),
+      deposit: depositFor(config.deposit, total, config.pricing.display),
       preview,
       masks,
       photo,
@@ -772,7 +788,7 @@ export default function CreatorApp() {
     }
     if (q === 'stones') {
       msg = v === 'none' ? `No stones on ${scopeWords()}` : `${label(SETTINGS, v)} stones on ${scopeWords()}`;
-      next = paintAll((t) => (v === 'none' ? { ...t, type: 'plain' } : { ...t, type: 'iced', setting: v as ToothDesign['setting'], style: 'solid' }));
+      next = paintAll((t) => (v === 'none' ? { ...t, type: 'plain' } : quickStones(t, v as ToothDesign['setting'])));
     }
     if (q === 'extras') {
       if (v === 'fangs') {
@@ -832,19 +848,19 @@ export default function CreatorApp() {
     void fileToUrl(file).then((url) => url && setAi((a) => ({ ...a, picture: url, error: '' })));
   };
 
+  // What is on screen when the AI answers: they can leave its screen and carry on while it works.
+  const latest = useRef({ design, visited, picks, mode });
+  latest.current = { design, visited, picks, mode };
+  /** A code or a build is being asked for: set at once, where `ai.busy` waits for a render. */
+  const asking = useRef(false);
+  /** Counts "start over": an answer for the design before it is dropped. */
+  const aiRun = useRef(0);
+
   const runAI = async (token: string, phone: string, from: 'door' | 'build') => {
     const text = ai.text.trim();
     const pic = ai.picture;
     const fromStart = from === 'door';
-    // MAG-211: an AI build from the start page undoes to the build that was
-    // waiting there (restored from this device), not to a blank set — the
-    // undo stack and the "AI built it" bubble both restore `before`. Before
-    // this, a restored build was lost from Undo the moment AI rebuilt it.
-    const before = fromStart
-      ? design.teeth.length
-        ? snap()
-        : { design: blankDesign(shop), visited: {}, picks: [] }
-      : snap();
+    const run = aiRun.current;
     setAi((a) => ({ ...a, busy: true, error: '', step: 'talk' }));
     const result = await describeBuild({ tenant: tenant.slug, words: text || undefined, picture: pic ?? undefined, phoneToken: token, current: fromStart ? undefined : toSpec(design) ?? undefined });
     if (!result.ok) {
@@ -863,20 +879,35 @@ export default function CreatorApp() {
       trackAnalyticsEvent('creator_ai_failed', { code: result.code });
       return;
     }
-    const next = fromSpec(shop, result.spec, fromStart ? blankDesign(shop) : design);
+    setLeft(result.buildsLeft);
+    writeLeft(phone, result.buildsLeft);
+    const now = latest.current;
+    // They finished, or started over, while it worked: that design and what they typed after it stay.
+    if (now.mode === 'after' || run !== aiRun.current) {
+      setAi((a) => ({ ...a, busy: false }));
+      return;
+    }
+    // MAG-211: an AI build undoes to the build it replaces, as it is when the answer
+    // lands (from the start page: the one waiting there, or a blank set) — the undo
+    // stack and the "AI built it" bubble both restore `before`.
+    const wasBuilding = now.mode === 'build';
+    const before: Snap = now.design.teeth.length || !fromStart ? { design: now.design, visited: now.visited, picks: now.picks } : { design: blankDesign(shop), visited: {}, picks: [] };
+    const next = fromSpec(shop, result.spec, fromStart ? blankDesign(shop) : now.design);
     const note = result.note.replace(/^Built (it|the closest match)[.:]?\s*/i, '').trim();
     const [t, b] = counts(next);
     const allIced = next.teeth.every((k) => next.designs[k].type === 'iced');
-    setLeft(result.buildsLeft);
-    writeLeft(phone, result.buildsLeft);
-    if (text) setIdeaWords((w) => [...w, text]);
-    if (pic) setIdeaPicture(pic);
-    if (fromStart) {
+    // From the start page it's a new build: the words for the last one go.
+    if (text || fromStart) setIdeaWords((w) => [...(fromStart ? [] : w), ...(text ? [text] : [])]);
+    if (pic || fromStart) setIdeaPicture(pic);
+    if (fromStart) afterDraft.current = null;
+    if (fromStart && !wasBuilding) {
       // Seed the undo stack with what the AI build replaces, so the tracking
       // effect (a design change in build mode) pushes it onto `past` and the
       // Undo tool steps back over the AI build to it.
       setHistory({ past: [], last: JSON.stringify(before.design) });
       setNav([]);
+      // The last build's photo would go to the shop in place of the one the AI built from.
+      setInspo(null);
     }
     setAi((a) => ({
       ...a,
@@ -888,9 +919,12 @@ export default function CreatorApp() {
     }));
     setDesign(next);
     setPicked(null);
-    setPart('teeth');
+    // Already back in the builder: they stay on the part they have open.
+    if (!wasBuilding) {
+      setPart('teeth');
+      setPicks([]);
+    }
     setVisited((v) => ({ ...v, teeth: true }));
-    setPicks([]);
     setWaiting(false);
     touch();
     setMode('build');
@@ -898,28 +932,40 @@ export default function CreatorApp() {
     trackAnalyticsEvent('creator_ai_built', { closest: result.closest, left: result.buildsLeft, picture: Boolean(pic) });
   };
 
-  const aiSend = (from: 'door' | 'build' = ai.from) => {
+  const aiSend = async (from: 'door' | 'build' = ai.from) => {
     touch();
-    if (!ai.text.trim() && !ai.picture) return;
+    if (asking.current || (!ai.text.trim() && !ai.picture)) return;
     if (verified) {
       if (left === 0) return;
-      const v = verified;
-      void freshPhoneToken().then((token) => runAI(token ?? v.token, v.phone, from));
+      asking.current = true;
+      setAi((a) => ({ ...a, busy: true, error: '' }));
+      try {
+        const token = await freshPhoneToken();
+        await runAI(token ?? verified.token, verified.phone, from);
+      } finally {
+        asking.current = false;
+      }
       return;
     }
     setContactErr(null);
     setAi((a) => ({ ...a, from, step: 'contact', error: '' }));
   };
   const sendCode = async (again = false) => {
-    const e = contactError(contact.name, contact.phone);
+    if (asking.current) return;
+    const e = contactError(contact);
     setContactErr(e);
     if (e) {
       document.getElementById(e.field === 'name' ? 'aname' : 'aphone')?.focus();
       return;
     }
+    asking.current = true;
     setAi((a) => ({ ...a, busy: true, error: '' }));
-    const r = await startPhoneCode(digits(contact.phone));
-    setAi((a) => ({ ...a, busy: false, ...(r.ok ? { step: 'code' as const } : { error: r.error }) }));
+    setCodeErr('');
+    const r = await startPhoneCode(phoneDigits(contact.phone));
+    asking.current = false;
+    // The code screen shows its own error, so a new code that couldn't be sent says so there.
+    setAi((a) => ({ ...a, busy: false, ...(r.ok ? { step: 'code' as const } : again ? {} : { error: r.error }) }));
+    if (!r.ok && again) setCodeErr(r.error);
     if (r.ok) {
       setCode('');
       setCodeErr('');
@@ -930,10 +976,12 @@ export default function CreatorApp() {
   const enterCode = async (value: string) => {
     setCode(value);
     setCodeErr('');
-    if (value.length < 6) return;
+    if (value.length < 6 || asking.current) return;
+    asking.current = true;
     setAi((a) => ({ ...a, busy: true }));
-    const r = await confirmPhoneCode(digits(contact.phone), value);
+    const r = await confirmPhoneCode(phoneDigits(contact.phone), value);
     if (!r.ok) {
+      asking.current = false;
       setAi((a) => ({ ...a, busy: false }));
       setCodeErr(r.error);
       return;
@@ -943,7 +991,7 @@ export default function CreatorApp() {
     setVerified(v);
     setLeft(readLeft(r.phone));
     rememberName(contact.name);
-    void runAI(r.token, r.phone, ai.from);
+    await runAI(r.token, r.phone, ai.from).finally(() => (asking.current = false));
   };
   useEffect(() => {
     if (ai.step !== 'code' || mode !== 'ai') return;
@@ -1095,7 +1143,7 @@ export default function CreatorApp() {
         <header className="bar gut">
           {own ? (
             <Link className="mark own" to="/" aria-label="VVS Lab, home">
-              <img className="vvs" src="/assets/vvs/logo-mark.png" alt="" width="640" height="281" />
+              <img className="vvs" src={logoMark} alt="" width="640" height="281" />
               <span>Lab</span>
             </Link>
           ) : (
@@ -1216,7 +1264,7 @@ export default function CreatorApp() {
             onAiPicture={aiPicture}
             onAiSend={() => {
               openAI('door');
-              aiSend('door');
+              void aiSend('door');
             }}
             rollBudget={rollBudget}
             rollMsg={rollMsg}
@@ -1278,7 +1326,7 @@ export default function CreatorApp() {
                 grab={grabButton}
                 onText={(text) => setAi((a) => ({ ...a, text }))}
                 onPicture={aiPicture}
-                onSend={() => aiSend()}
+                onSend={() => void aiSend()}
                 onBack={() => {
                   if (ai.step === 'talk' || (ai.from === 'door' && ai.step === 'contact')) leaveAI();
                   else setAi((a) => ({ ...a, step: 'talk' }));
@@ -1286,11 +1334,11 @@ export default function CreatorApp() {
                 onHand={() => setMode('build')}
                 onName={(name) => {
                   setContact((c) => ({ ...c, name }));
-                  if (contactErr && !contactError(name, contact.phone)) setContactErr(null);
+                  if (contactErr && !contactError({ ...contact, name })) setContactErr(null);
                 }}
                 onPhone={(phone) => {
                   setContact((c) => ({ ...c, phone }));
-                  if (contactErr && !contactError(contact.name, phone)) setContactErr(null);
+                  if (contactErr && !contactError({ ...contact, phone })) setContactErr(null);
                 }}
                 onSendCode={() => void sendCode()}
                 onCode={(value) => void enterCode(value)}
@@ -1304,9 +1352,12 @@ export default function CreatorApp() {
             {mode === 'after' && after && (
               <AfterFlow
                 design={after}
+                kept={afterDraft}
                 onTotal={setAfterTotal}
                 onKeepEditing={() => setMode('build')}
                 onStartOver={() => {
+                  aiRun.current += 1;
+                  afterDraft.current = null;
                   setAfter(null);
                   setDesign(blankDesign(shop));
                   setPicked(null);

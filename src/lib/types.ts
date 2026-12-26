@@ -1,7 +1,6 @@
 import type { GemId, GemLayoutId, CharmId, CutId, FaceCutId, Inscription, KaratId, MetalId, OpalId, PvdColorId, SettingId, ShapeId, ShapeLook, StyleId } from './renderSpec';
 export type Material = 'gold' | 'silver' | 'default';
 export type DiamondType = 'moissanite' | 'lab';
-export type CutStyle = 'deep' | 'permanent';
 
 export type ToothCustomization = {
   material: Material;

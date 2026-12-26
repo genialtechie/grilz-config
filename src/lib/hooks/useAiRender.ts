@@ -23,6 +23,22 @@ const writeUsage = (value: number) => {
   }
 };
 
+/**
+ * Asks for the photo, for the lead when there is one. A lead that no longer takes a photo (it already has
+ * one, or its 30-minute token ran out) must not stop the shopper seeing theirs: ask again without it.
+ */
+export const requestRender = async (design: Record<string, unknown>, lead: LeadReceipt | null, signal: AbortSignal): Promise<Response> => {
+  const post = (receipt: LeadReceipt | null) =>
+    fetch('/api/render', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...design, leadId: receipt?.leadId, leadToken: receipt?.token }),
+      signal,
+    });
+  const response = await post(lead);
+  return lead && (response.status === 409 || response.status === 403) ? post(null) : response;
+};
+
 export const useAiRender = (tenant = 'vvslab') => {
   const [status, setStatus] = useState<RenderStatus>('idle');
   const [image, setImage] = useState<string | null>(null);
@@ -80,12 +96,7 @@ export const useAiRender = (tenant = 'vvslab') => {
     setStartedAt(Date.now());
 
     try {
-      const response = await fetch('/api/render', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ tenant, image: preview, spec, inspiration: inspiration ?? undefined, masks, photo: photo ?? undefined, leadId: lead?.leadId, leadToken: lead?.token }),
-        signal: abort.signal,
-      });
+      const response = await requestRender({ tenant, image: preview, spec, inspiration: photo ? undefined : inspiration ?? undefined, masks: photo ? undefined : masks, photo: photo ?? undefined }, lead, abort.signal);
       const body = (await response.json().catch(() => ({}))) as {
         image?: string;
         seconds?: number;

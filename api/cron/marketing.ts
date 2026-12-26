@@ -20,6 +20,6 @@ export async function GET(request: Request): Promise<Response> {
   const metals = dryRun ? { skipped: true } : await refreshMetalPrices(process.env).catch((error: Error) => ({ error: error.message }));
   const report = { trial, winback, announcements, metals, dryRun };
   console.log('marketing', JSON.stringify(report));
-  const failed = [trial, winback, announcements].some((part) => 'error' in part);
+  const failed = [trial, winback, announcements].some((part) => 'error' in part || ('error' in part.results && Boolean(part.results.error)));
   return Response.json(report, { status: failed ? 500 : 200, headers: { 'Cache-Control': 'no-store' } });
 }

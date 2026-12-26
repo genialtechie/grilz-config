@@ -31,10 +31,16 @@ const e164 = (phone: string) => {
 
 type Firebase = { auth: import('firebase/auth').Auth; sdk: typeof import('firebase/auth') };
 let loading: Promise<Firebase> | null = null;
+const download = () => Promise.all([import('firebase/app'), import('firebase/auth')]);
+
+/** Downloads the Firebase SDK ahead of the tap that needs it (about 52 KB); no sign-in traffic, no text. */
+export const warmPhoneCode = () => {
+  if (firebaseOn()) void download().catch(() => undefined); // the tap itself tries again
+};
 
 const firebase = () =>
   (loading ??= (async () => {
-    const [{ initializeApp, getApps }, sdk] = await Promise.all([import('firebase/app'), import('firebase/auth')]);
+    const [{ initializeApp, getApps }, sdk] = await download();
     const app = getApps()[0] ?? initializeApp(config);
     const auth = sdk.getAuth(app);
     auth.useDeviceLanguage();
@@ -163,27 +169,52 @@ const expiresAt = (token: string) => {
   }
 };
 
+/** The remembered phone's token has 5+ minutes left (or is a dev one), so it can be sent as it is. */
+const stillGood = (token: string) => token.startsWith('dev:') || expiresAt(token) * 1000 > Date.now() + 5 * 60_000;
+
+/** Whether sending with the remembered phone will need Firebase, to warm it early. */
+export const phoneTokenIsOld = () => {
+  const remembered = rememberedPhone();
+  return Boolean(remembered && !stillGood(remembered.token));
+};
+
+/** Failures that say nothing about the phone: the SDK didn't download, or Firebase couldn't be reached. */
+const couldNotAsk = (error: unknown) => {
+  const code = (error as { code?: string })?.code ?? '';
+  return !code.startsWith('auth/') || ['auth/network-request-failed', 'auth/timeout', 'auth/too-many-requests', 'auth/internal-error'].includes(code);
+};
+
 /**
  * A current token for the remembered phone: the stored one while it has 5+ minutes left, else a new one
- * from Firebase (the sign-in stays on the device). Null when the phone needs a new code.
+ * from Firebase (the sign-in stays on the device). Null when the phone needs a new code; throws when
+ * Firebase couldn't be asked (no connection), which is no reason to forget the phone.
  */
-export async function freshPhoneToken(): Promise<string | null> {
+export async function refreshPhoneToken(): Promise<string | null> {
   const remembered = rememberedPhone();
   if (!remembered) return null;
-  if (remembered.token.startsWith('dev:') || expiresAt(remembered.token) * 1000 > Date.now() + 5 * 60_000) return remembered.token;
+  if (stillGood(remembered.token)) return remembered.token;
   if (!firebaseOn()) return null;
+  let token: string;
   try {
     const { auth } = await firebase();
     await auth.authStateReady();
     const user = auth.currentUser;
     if (!user || !user.phoneNumber || user.phoneNumber !== e164(remembered.phone)) return null;
-    const token = await user.getIdToken();
-    localStorage.setItem(KEY, JSON.stringify({ phone: remembered.phone, token }));
-    return token;
-  } catch {
+    token = await user.getIdToken();
+  } catch (error) {
+    if (couldNotAsk(error)) throw error;
     return null;
   }
+  try {
+    localStorage.setItem(KEY, JSON.stringify({ phone: remembered.phone, token }));
+  } catch {
+    /* storage full or private mode: the token still works now */
+  }
+  return token;
 }
+
+/** The same, for callers that fall back to the stored token whatever went wrong. */
+export const freshPhoneToken = (): Promise<string | null> => refreshPhoneToken().catch(() => null);
 
 /** Forget the verified phone on this device (when the server says it's no longer verified). */
 export function forgetPhone() {

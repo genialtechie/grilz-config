@@ -4,7 +4,7 @@
 // here. A shop that hasn't written its own gets the platform's generic
 // answers, which say the shop confirms the details — no timeline or promise
 // is invented for a shop that never gave one.
-import type { TenantConfig } from './schema';
+import type { TenantConfig } from './schema.js';
 
 export type PolicyKey = 'delivery' | 'returns' | 'warranty';
 export type Policies = { [K in PolicyKey]?: string };
@@ -44,6 +44,9 @@ export const setPolicyText = (policies: Policies | undefined, key: PolicyKey, ra
   const next: Policies = { ...policies, [key]: raw };
   return Object.values(next).some(Boolean) ? next : undefined;
 };
+
+/** Whether leaving the box changes anything: an untouched or already trimmed answer doesn't. */
+export const policyNeedsCommit = (policies: Policies | undefined, key: PolicyKey): boolean => commitPolicyText(policies, key)?.[key] !== policies?.[key];
 
 /** On blur (and so before Save): trim, and a blank answer becomes undefined (the generic one). */
 export const commitPolicyText = (policies: Policies | undefined, key: PolicyKey): Policies | undefined => {

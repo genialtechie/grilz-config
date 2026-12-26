@@ -1,7 +1,10 @@
 import * as THREE from 'three';
+import type { FaceCutId, Inscription } from '../../../lib/renderSpec';
+import { letterMaterial } from '../inscriptions';
 import type { Look } from './look';
+import { faceCut } from './faceCuts';
 import { OPAL_INSET } from './dress';
-import { beadGeo, capGeo, gemGeo, maskTex, RIM, rimGeo, sharedPatch, stoneLayout, TUBE, warmFace, WIN, type Setting, type ToothDef } from './sculpt';
+import { beadGeo, capGeo, gemGeo, maskTex, RIM, rimGeo, sharedPatch, stoneLayout, TUBE, UPPER, warmFace, WIN, type Setting, type ToothDef } from './sculpt';
 
 // Shader warm-up (MAG-246). A material's shader is compiled the first time it
 // is drawn; on a mid-range Android (Samsung) that one compile is a visible
@@ -56,14 +59,16 @@ export function runSteps(queue: Array<() => void>, idle: Idle, budgetMs = SLICE_
   };
 }
 
-/** The meshes whose shaders are worth having ready: stones and beads (instanced), each finish, each opal, the charms' enamel and stones, and a printed photo. */
-export function warmMeshes(look: Look, extra: THREE.Mesh[] = []): THREE.Mesh[] {
+/** The meshes whose shaders are worth having ready: stones and beads (instanced), each finish, each opal, the charms' enamel and stones, a printed photo, letters, and the patterns the shop cuts (`cuts`). */
+export function warmMeshes(look: Look, extra: THREE.Mesh[] = [], cuts: readonly FaceCutId[] = []): THREE.Mesh[] {
   const flat = new THREE.PlaneGeometry(0.001, 0.001);
   const gold = look.matFor('yellow', '10k', 'solid');
   const mask = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
   mask.needsUpdate = true;
   const picture = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
   picture.needsUpdate = true;
+  const letters: Inscription = { text: '', teeth: [], font: 'block', style: 'engraved', enamel: null };
+  const rooms = { metal: look.metalEnv, sparkle: look.sparkleEnv };
   const meshes: THREE.Mesh[] = [
     // Instanced, as dress.ts draws them.
     new THREE.InstancedMesh(gemGeo, look.diamondMat, 1),
@@ -80,6 +85,12 @@ export function warmMeshes(look: Look, extra: THREE.Mesh[] = []): THREE.Mesh[] {
     // A cabochon has an emissive term, so it is not the enamel's program.
     new THREE.Mesh(flat, look.cabMat(0xffffff)),
     new THREE.Mesh(flat, look.photoMat(picture)),
+    // Letters: one shader for all of them, another for enamel. Laid letters are disposed at every
+    // keystroke; these two never are, so their programs live on and typing compiles nothing.
+    new THREE.Mesh(flat, letterMaterial(letters, picture, rooms)),
+    new THREE.Mesh(flat, letterMaterial({ ...letters, enamel: 'red' }, picture, rooms)),
+    // Princess, pineapple and nugget: each is its own shader; which tooth it is on is only a uniform.
+    ...cuts.map((id) => new THREE.Mesh(flat, look.matFor('yellow', '10k', 'solid', null, null, faceCut(UPPER[0], id)))),
     // The glow shell and the picked-tooth marks (GrillzModel's own materials).
     ...extra,
   ];
@@ -93,10 +104,10 @@ export function warmMeshes(look: Look, extra: THREE.Mesh[] = []): THREE.Mesh[] {
  * Compiles the warm meshes, one per idle step, once per renderer. Safe to call again; never throws
  * (a failed warm-up costs only the freeze it was meant to save). Resolves when all are done or cancelled.
  */
-export function warmLook(gl: Compiler, look: Look, idle: Idle, extra: THREE.Mesh[] = []): { done: Promise<void>; cancel: () => void } {
+export function warmLook(gl: Compiler, look: Look, idle: Idle, extra: THREE.Mesh[] = [], cuts: readonly FaceCutId[] = []): { done: Promise<void>; cancel: () => void } {
   if (warmed.has(gl)) return { done: Promise.resolve(), cancel: () => {} };
   warmed.add(gl);
-  const queue = warmMeshes(look, extra);
+  const queue = warmMeshes(look, extra, cuts);
   const camera = new THREE.PerspectiveCamera();
   let stop = () => {};
   let cancelled = false;

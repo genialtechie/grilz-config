@@ -3,8 +3,8 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { RenderSpec, RenderTooth } from '../../src/lib/renderSpec';
 import { labelColor } from '../../src/lib/photoLabels';
 import { checkPhoto } from '../photoCheck';
-import { handleRender, renderProvider } from '../render';
-import { usageCost } from '../openaiImage';
+import { handleRender } from '../render';
+import { renderProvider, usageCost } from '../openaiImage';
 
 // The OpenAI photo path (MAG-76), with OpenAI stubbed at the network edge: one
 // edit of the photo-stage still, checked against it, retried once, and the

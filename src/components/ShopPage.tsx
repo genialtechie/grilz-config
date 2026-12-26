@@ -1,8 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
 import { usePostHog } from '@posthog/react';
-import mixpanel from 'mixpanel-browser';
-import { isMixpanelReady } from '../lib/analytics';
+import { withMixpanel } from '../lib/analytics';
 import { CreatorShell } from './creator/CreatorShell';
 import { loadable } from '../lib/loadable';
 import { TenantProvider } from '../lib/tenant/context';
@@ -16,8 +15,10 @@ import { builderVersionOf } from '../lib/tenant/builderVersion';
 // — and a shop previews itself on v2 with ?preview=<draft version> first.
 const CreatorApp = loadable(() => import('./creator/CreatorApp'));
 const OldBuilderApp = loadable(() => import('./Configurator'));
-// The builder's code starts loading with this page, not after the shop's config arrives.
-void CreatorApp.preload();
+// The builder's code starts loading with this page, not after the shop's config arrives. The server's tag says
+// which builder that is (as in CreatorShell); a wrong guess, like a draft on the other one, only loads later.
+const oldBuilder = typeof document !== 'undefined' && document.querySelector('meta[name="vvs-builder"]')?.getAttribute('content') === 'v1';
+void (oldBuilder ? OldBuilderApp : CreatorApp).preload();
 
 // /b/<slug>: a shop's own builder. Loads the shop's published config, then
 // renders the shared builder inside that shop's brand.
@@ -58,10 +59,16 @@ export default function ShopPage({ slug: slugProp }: { slug?: string } = {}) {
   // The page arrives with the shop's config in it, so the builder shows at once (drafts are always fetched).
   const [loaded, setLoaded] = useState<LoadedTenant | null>(() => (previewVersion ? null : inlineTenant(slug.toLowerCase())));
   const [attempt, setAttempt] = useState(0);
+  // What `loaded` was started for: the state above already holds the page's config for the first run.
+  const request = `${slug}|${attempt}|${previewVersion}`;
+  const started = useRef(request);
 
   useEffect(() => {
     const abort = new AbortController();
-    setLoaded(previewVersion ? null : inlineTenant(slug.toLowerCase()));
+    if (started.current !== request) {
+      started.current = request;
+      setLoaded(previewVersion ? null : inlineTenant(slug.toLowerCase()));
+    }
     const load = async () => {
       let preview: { version: number; token: string | null } | undefined;
       if (previewVersion) {
@@ -82,7 +89,7 @@ export default function ShopPage({ slug: slugProp }: { slug?: string } = {}) {
     };
     void load();
     return () => abort.abort();
-  }, [slug, attempt, previewVersion]);
+  }, [slug, attempt, previewVersion, request]);
 
   useEffect(() => {
     if (loaded?.state !== 'ok') return;
@@ -91,13 +98,11 @@ export default function ShopPage({ slug: slugProp }: { slug?: string } = {}) {
     posthog.register({ tenant: loaded.slug });
     posthog.group('tenant', loaded.slug);
     // Same tenant attribution for Mixpanel (its events otherwise lack it).
-    if (isMixpanelReady()) {
-      mixpanel.set_group('tenant', loaded.slug);
-    }
+    withMixpanel((mp) => mp.set_group('tenant', loaded.slug));
     document.title = `Design your custom grillz · ${loaded.config.brand.name}`;
     return () => {
       posthog.unregister('tenant');
-      if (isMixpanelReady()) mixpanel.unregister('tenant');
+      withMixpanel((mp) => mp.unregister('tenant'));
     };
   }, [loaded, posthog]);
 

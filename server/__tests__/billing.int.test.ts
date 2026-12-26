@@ -1,5 +1,5 @@
 import { createHmac } from 'node:crypto';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { TEMPLATES } from '../../src/admin/templates';
 import { getPublishedTenant } from '../tenants';
 import { billingCheckout, connectOnboard, connectStatus, enforceBilling, handleDeposit, handleStripeWebhook } from '../billing';
@@ -58,6 +58,11 @@ describe.skipIf(!url || !key || !stripeKey?.startsWith('sk_test_') || !price)('b
   it('applies subscription webhooks, and refuses bad signatures', async () => {
     const [tenant] = await db().select<{ stripe_customer_id: string }>('tenants', { id: `eq.${tenantId}`, select: 'stripe_customer_id' });
     const subscription = { id: `sub_${stamp}`, customer: tenant.stripe_customer_id, status: 'trialing', metadata: { tenant_id: tenantId }, items: { data: [{ current_period_end: Math.floor(Date.now() / 1000) + 7 * 86400 }] } };
+    // The webhook reads the subscription's current state from Stripe; this one only exists here.
+    const realFetch = globalThis.fetch;
+    let status = 'trialing';
+    vi.stubGlobal('fetch', async (input: string | URL | Request, init?: RequestInit) =>
+      String(input).startsWith(`https://api.stripe.com/v1/subscriptions/${subscription.id}`) ? Response.json({ ...subscription, status }) : realFetch(input, init));
     const body = event('customer.subscription.created', subscription);
     expect((await handleStripeWebhook(body, sign(body, 'wrong'), false, env)).status).toBe(400);
     expect((await handleStripeWebhook(body, sign(body, env.STRIPE_WEBHOOK_SECRET), false, env)).status).toBe(200);
@@ -66,6 +71,7 @@ describe.skipIf(!url || !key || !stripeKey?.startsWith('sk_test_') || !price)('b
     // the same event again is acknowledged and not re-applied
     expect((await handleStripeWebhook(body, sign(body, env.STRIPE_WEBHOOK_SECRET), false, env)).body).toMatchObject({ duplicate: true });
 
+    status = 'past_due';
     const past = event('customer.subscription.updated', { ...subscription, status: 'past_due' });
     await handleStripeWebhook(past, sign(past, env.STRIPE_WEBHOOK_SECRET), false, env);
     [row] = await db().select('tenants', { id: `eq.${tenantId}`, select: 'billing_status,plan,stripe_subscription_id' });
@@ -77,10 +83,12 @@ describe.skipIf(!url || !key || !stripeKey?.startsWith('sk_test_') || !price)('b
     const [paused] = await db().select<{ status: string }>('tenants', { id: `eq.${tenantId}`, select: 'status' });
     expect(paused.status).toBe('paused');
     // paying again switches the page back on
+    status = 'active';
     const active = event('customer.subscription.updated', { ...subscription, status: 'active' });
     await handleStripeWebhook(active, sign(active, env.STRIPE_WEBHOOK_SECRET), false, env);
     const [back] = await db().select<{ status: string; billing_status: string }>('tenants', { id: `eq.${tenantId}`, select: 'status,billing_status' });
     expect(back).toMatchObject({ status: 'live', billing_status: 'active' });
+    vi.unstubAllGlobals();
   });
 
   it('connects a shop to Stripe (standard account, Stripe-hosted onboarding)', async () => {

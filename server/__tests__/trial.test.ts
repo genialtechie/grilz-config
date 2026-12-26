@@ -22,8 +22,6 @@ const at = (days: number) => new Date(now + days * 864e5).toISOString();
 const H = 3600_000;
 
 describe('free trial', () => {
-  it('is 14 days', () => expect(TRIAL_DAYS).toBe(14));
-
   it('reads the trial length off the shop: 14 self-signup, 30 claim', () => {
     expect(trialLengthDays({ trial_started_at: at(0), trial_ends_at: at(14) })).toBe(14);
     expect(trialLengthDays({ trial_started_at: at(0), trial_ends_at: at(30) })).toBe(30);

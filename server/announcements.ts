@@ -69,50 +69,6 @@ export const ANNOUNCEMENTS: Announcement[] = [
     cta: { label: 'Open my dashboard', path: '/dashboard' },
   },
   {
-    // MAG-245: the self-signup check-in, a personal note from the founder to the six jewelers who signed up on their
-    // own Dec 4–11. Test first: only ANNOUNCE_TEST_TO gets it. Then switch to 'list' (Haleem approves the copy).
-    // Haleem's own family address is deliberately not on the list.
-    id: '2026-12-self-signup-checkin',
-    sendAt: '2026-12-14T00:00:00Z',
-    audience: 'list',
-    from: 'founder',
-    to: [
-      'mohamedgabr8228@gmail.com',
-      'geforcenowisa3@gmail.com',
-      'baltimoregoldfronts@yahoo.com',
-      'stlew23@gmail.com',
-      'jordan.bilindi04@gmail.com',
-      'lampho2001@gmail.com',
-    ],
-    subject: 'your vvs lab shop',
-    preheader: 'two quick things so it brings you orders before your trial ends',
-    paragraphs: [
-      'hey,',
-      'haleem here, i built vvs lab. saw you set up your shop, appreciate you.',
-      'two quick things so it actually brings you orders before your trial ends:',
-      '1. put your shop link in your ig bio. customers design their set there and you get the design, the price and their contact.',
-      '2. double check your prices per tooth in your dashboard. if anything looks off, reply with your price list and ill set it for you.',
-    ],
-    cta: { label: 'Open my dashboard', path: '/dashboard' },
-    after: ['whats the best number to reach you? id like 5 minutes to make sure its set up the way you want. just hit reply.'],
-  },
-  {
-    // MAG-245: Monty's paused builder, after his trial ended Dec 13. Revised after Haleem's review (new id, so the
-    // test inbox gets the revised copy). Test first. Before 'list': HOLIDAY299 is confirmed at checkout.
-    id: '2026-12-holiday-winback-monty-v2',
-    sendAt: '2026-12-14T00:00:00Z',
-    audience: 'list',
-    from: 'founder',
-    to: ['lilmonty2008@icloud.com'],
-    subject: 'your builder’s paused, heres 3 months for $299',
-    preheader: 'your builder is paused. 3 months for $299 brings it back.',
-    paragraphs: [
-      'hey, haleem here. your trial ended yesterday so your builder is paused. if you want it back, use code **HOLIDAY299** at checkout: 3 months for $299, then $149/mo. thats $148 off.',
-    ],
-    cta: { label: 'Get my builder back', path: '/dashboard' },
-    after: ['not sure its right for you? hit reply and tell me how youre taking orders right now.'],
-  },
-  {
     // MAG-203: the holiday prepaid bundle, founder-personal (StrapsCo play).
     // Test first: only ANNOUNCE_TEST_TO gets it. Before 'all': the HOLIDAY299
     // code and its checkout have to exist in Stripe.

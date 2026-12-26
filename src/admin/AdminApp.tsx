@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link, Route, Routes } from 'react-router-dom';
 import type { Session } from '@supabase/supabase-js';
-import { LogOut, Mail } from 'lucide-react';
+import { LogOut, Mail, RefreshCw } from 'lucide-react';
 import { isAdmin } from './data';
 import { NewShop } from './NewShop';
 import { ShopEditor } from './ShopEditor';
@@ -56,6 +56,9 @@ function SignIn() {
 export default function AdminApp() {
   const [session, setSession] = useState<Session | null | undefined>(undefined);
   const [admin, setAdmin] = useState<boolean | null>(null);
+  const [error, setError] = useState('');
+  const [attempt, setAttempt] = useState(0);
+  const userId = session?.user.id;
 
   useEffect(() => {
     const db = supabase();
@@ -66,13 +69,30 @@ export default function AdminApp() {
   }, []);
 
   useEffect(() => {
-    if (!session) {
-      setAdmin(null);
-      return;
-    }
-    void isAdmin().then(setAdmin).catch(() => setAdmin(false));
-  }, [session]);
+    // Per person, not per session object: coming back to the tab makes a new
+    // session, and a failed check then must not close an editor with unsaved work.
+    setAdmin(null);
+    setError('');
+    if (!userId) return;
+    let cancelled = false;
+    isAdmin()
+      .then((yes) => !cancelled && setAdmin(yes))
+      .catch((reason: Error) => !cancelled && setError(reason.message));
+    return () => {
+      cancelled = true;
+    };
+  }, [userId, attempt]);
 
+  if (session && error) {
+    return (
+      <main className="admin-auth">
+        <div className="admin-card admin-auth__card">
+          <p className="admin-error" role="alert">{error}</p>
+          <button className="admin-button" type="button" onClick={() => setAttempt((count) => count + 1)}><RefreshCw size={15} /> Try again</button>
+        </div>
+      </main>
+    );
+  }
   if (session === undefined || (session && admin === null)) return <div className="admin-loading">Loading…</div>;
   if (!session) return <SignIn />;
   if (!admin) {

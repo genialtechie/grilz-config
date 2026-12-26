@@ -8,7 +8,7 @@ import { createDb, hasDb, type Db } from './db.js';
 import { sendEmail } from './email.js';
 import { welcomeEmail } from './emailTemplates.js';
 import { emailSignIn, endSessions, signInOnDevice } from './emailConfirm.js';
-import type { SignupEnv } from './signup.js';
+import { usableEmail, type SignupEnv } from './signup.js';
 import { hashIp, looksAutomated, verifyTurnstile } from './spam.js';
 import type { ApiResult } from './tenantApi.js';
 import { forgetTenant } from './tenants.js';
@@ -29,7 +29,6 @@ export const CLAIM_DAYS = 7;
 /** Claims per IP a day; generous, since one shop's wifi may claim for several. */
 export const CLAIM_LIMITS = { perIpDay: 10 };
 
-const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const TOKEN = /^[A-Za-z0-9_-]{32}$/;
 
 type LinkRow = { id: string; tenant_id: string; expires_at: string; revoked_at: string | null; claimed_at: string | null };
@@ -97,7 +96,10 @@ const closed = (state: Exclude<ClaimState, 'open'>) => reply(CLOSED[state][0], {
  */
 async function handOver(db: Db, tenant: TenantRow, userId: string, email: string) {
   // Already on the team (as staff)? Then they're promoted.
-  await db.insert('members', { tenant_id: tenant.id, user_id: userId, role: 'owner' }).catch(() => db.update('members', { tenant_id: `eq.${tenant.id}`, user_id: `eq.${userId}` }, { role: 'owner' }));
+  await db.insert('members', { tenant_id: tenant.id, user_id: userId, role: 'owner' }).catch(async (error) => {
+    const promoted = await db.update('members', { tenant_id: `eq.${tenant.id}`, user_id: `eq.${userId}` }, { role: 'owner' });
+    if (!promoted.length) throw error;
+  });
   // The trial starts now, card optional: CLAIM_TRIAL_DAYS (14 since Dec 1 2026, the same as self-signup).
   // A shop already on a paid plan keeps it.
   const started = new Date().toISOString();
@@ -121,11 +123,17 @@ async function handOver(db: Db, tenant: TenantRow, userId: string, email: string
   await db.update('tenants', { id: `eq.${tenant.id}`, status: 'eq.draft' }, { status: 'live' });
 }
 
+/** A hand-over that failed before anyone owned the shop gives the link back, so the jeweler can try again on the spot. */
+async function reopenLink(db: Db, linkId: string, tenant: TenantRow) {
+  if (await db.count('members', { tenant_id: `eq.${tenant.id}`, role: 'eq.owner' })) return;
+  await db.update('claim_links', { id: `eq.${linkId}` }, { claimed_at: null, claimed_by: null, claimed_email: null });
+}
+
 /** POST /api/signup with { claim }: the jeweler claims the shop with their email. */
 export async function handleClaim(payload: unknown, ip: string, env: SignupEnv): Promise<ApiResult> {
   const body = payload && typeof payload === 'object' ? (payload as Record<string, unknown>) : {};
   const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
-  if (!EMAIL.test(email) || email.length > 254) return reply(400, { error: 'invalid', field: 'email', message: 'Enter a valid email.' });
+  if (!usableEmail(email)) return reply(400, { error: 'invalid', field: 'email', message: 'Enter a valid email.' });
   if (!(await verifyTurnstile(body.turnstile, ip, env))) return reply(400, { error: 'verify', message: 'Please confirm you are human and try again.' });
   if (!hasDb(env)) return reply(503, { error: 'unavailable', message: 'Something went wrong. Try again in a moment.' });
 
@@ -154,9 +162,15 @@ export async function handleClaim(payload: unknown, ip: string, env: SignupEnv):
   }
   // One request wins the link; a second phone tapping at the same moment gets "already claimed".
   if (!(await db.rpc<boolean>('spend_claim_link', { link: link.id, claimer: signIn.userId, claimer_email: email }))) return closed('claimed');
-  // Signed in at signup and never confirmed: that session may not be this email's owner's, so it ends before the shop is added.
-  if (signIn.unconfirmed) await endSessions(db, signIn.userId);
-  await handOver(db, tenant, signIn.userId, email);
+  try {
+    // Signed in at signup and never confirmed: that session may not be this email's owner's, so it ends before the shop is added.
+    if (signIn.unconfirmed) await endSessions(db, signIn.userId);
+    await handOver(db, tenant, signIn.userId, email);
+  } catch (error) {
+    console.error('claim: hand-over failed', tenant.slug, error instanceof Error ? error.message : error);
+    await reopenLink(db, link.id, tenant).catch((undo: Error) => console.error('claim: link left spent', tenant.slug, undo.message));
+    return reply(503, { error: 'unavailable', message: 'Something went wrong. Try again in a moment.' });
+  }
   await forgetTenant(tenant.slug);
   await log('claimed');
 
@@ -165,7 +179,9 @@ export async function handleClaim(payload: unknown, ip: string, env: SignupEnv):
   // The email's own link and code (made after that sign-in: one token at a time per account).
   const emailed = (await emailSignIn(db, email, origin, tenant.slug)) ?? { url: `${origin}/dashboard/${tenant.slug}`, code: undefined };
   const welcome = await welcomeEmail({ shop: tenant.name, slug: tenant.slug, link: emailed.url, code: emailed.code, origin, trialDays: CLAIM_TRIAL_DAYS, claimed: true, oneTime: Boolean(emailed.code) });
-  await sendEmail({ fromName: 'VVS Lab', fromLocal: 'hello', to: [email], ...welcome, headers: { 'X-Entity-Ref-ID': `claim-${tenant.id}` } }, env);
+  const sent = await sendEmail({ fromName: 'VVS Lab', fromLocal: 'hello', to: [email], ...welcome, headers: { 'X-Entity-Ref-ID': `claim-${tenant.id}` } }, env);
+  // Without a session this email is their only way in, so a failure has to show up in the logs.
+  if (!sent.ok) console.error('claim welcome email failed', tenant.slug, sent.reason, sent.detail);
   return session
     ? reply(200, { ok: true, slug: tenant.slug, session })
     : reply(200, { ok: true, slug: tenant.slug, message: `${tenant.name} is yours. We added it to your account: check ${email} for a sign-in link.` });

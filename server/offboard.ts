@@ -2,6 +2,7 @@ import type { Db } from './db.js';
 import { removeDomain, type DomainEnv } from './domains.js';
 import { stripe, StripeError, type StripeEnv } from './stripe.js';
 import type { ApiResult } from './tenantApi.js';
+import { forgetTenant } from './tenants.js';
 
 // Offboarding a shop (platform admins, POST /api/dashboard/offboard). Three steps,
 // each safe to run again, so a retry finishes whatever failed:
@@ -20,9 +21,9 @@ const BILLED = ['trialing', 'active', 'past_due'];
 
 export async function offboardTenant(db: Db, env: OffboardEnv, tenantId: string): Promise<ApiResult> {
   const reply = (status: number, body: unknown): ApiResult => ({ status, body, headers: { 'Cache-Control': 'no-store' } });
-  const [tenant] = await db.select<{ id: string; name: string; status: string; stripe_subscription_id: string | null; billing_status: string }>('tenants', {
+  const [tenant] = await db.select<{ id: string; slug: string; name: string; status: string; stripe_subscription_id: string | null; billing_status: string }>('tenants', {
     id: `eq.${tenantId}`,
-    select: 'id,name,status,stripe_subscription_id,billing_status',
+    select: 'id,slug,name,status,stripe_subscription_id,billing_status',
   });
   if (!tenant) return reply(404, { error: 'not_found' });
 
@@ -34,6 +35,8 @@ export async function offboardTenant(db: Db, env: OffboardEnv, tenantId: string)
 
   try {
     if (tenant.status !== 'offboarded') await db.update('tenants', { id: `eq.${tenant.id}`, status: 'neq.offboarded' }, { status: 'offboarded' });
+    // The cached page, config and link-preview card go too (again on a repeat run, in case the purge failed).
+    await forgetTenant(tenant.slug);
     steps.page = { ok: true, detail: 'Page closed.' };
   } catch (error) {
     console.error('offboard page', tenant.id, error instanceof Error ? error.message : error);

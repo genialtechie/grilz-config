@@ -140,27 +140,42 @@ function Welcome() {
  * pricing card first and the full editor under Advanced (MAG-90); a shop that
  * set its own prices in the editor gets the editor, as before.
  */
-function ShopTab({ shop, reload }: { shop: MyShop; reload: () => void }) {
+export function ShopTab({ shop, reload }: { shop: MyShop; reload: () => void }) {
   const [fits, setFits] = useState<boolean | null>(null);
   const [advanced, setAdvanced] = useState(() => new URLSearchParams(window.location.search).has('advanced'));
   const [editorKey, setEditorKey] = useState(0);
+  // The editor's save for what was typed in the last moment. A card runs it before its own save. After that save
+  // it's dropped with the editor, which still holds the config from before the card and loads again.
+  const unsaved = useRef<(() => Promise<string | void>) | null>(null);
+  const beforeSave = async () => {
+    const failed = await unsaved.current?.();
+    // The card stops here: going on would drop those edits with the editor.
+    if (failed) throw new Error(failed);
+  };
+  const onSaved = () => {
+    unsaved.current = null;
+    setEditorKey((key) => key + 1);
+  };
   useEffect(() => {
-    void loadShopConfig(shop.slug).then((result) => setFits(quickPricingFits(result?.config ?? null)));
+    loadShopConfig(shop.slug)
+      .then((result) => setFits(quickPricingFits(result?.config ?? null)))
+      // The editor loads for itself, and says so when it can't.
+      .catch(() => setFits((known) => known ?? false));
   }, [shop.slug, editorKey]);
-  const top = <div className="admin-main dash-start-wrap"><GettingStarted shop={shop} onLive={reload} compact /><LogoPrompt shop={shop} /></div>;
+  const top = <div className="admin-main dash-start-wrap"><GettingStarted shop={shop} onLive={reload} compact /><LogoPrompt shop={shop} beforeSave={beforeSave} onSaved={onSaved} /></div>;
   if (fits === null) return top;
-  if (!fits) return <>{top}<ShopEditor mode="shop" slug={shop.slug} role={shop.role} /></>;
+  if (!fits) return <>{top}<ShopEditor key={editorKey} unsaved={unsaved} mode="shop" slug={shop.slug} role={shop.role} /></>;
   return (
     <>
       <div className="admin-main dash-start-wrap">
         <GettingStarted shop={shop} onLive={reload} compact />
-        <LogoPrompt shop={shop} />
-        <QuickPricing shop={shop} onSaved={() => setEditorKey((key) => key + 1)} />
+        <LogoPrompt shop={shop} beforeSave={beforeSave} onSaved={onSaved} />
+        <QuickPricing shop={shop} beforeSave={beforeSave} onSaved={onSaved} />
         <button className="dash-advanced" type="button" aria-expanded={advanced} onClick={() => setAdvanced((open) => !open)}>
           <ChevronDown size={16} aria-hidden="true" /> Advanced: logo, colours, what you sell and every price
         </button>
       </div>
-      {advanced && <ShopEditor key={editorKey} mode="shop" slug={shop.slug} role={shop.role} />}
+      {advanced && <ShopEditor key={editorKey} unsaved={unsaved} mode="shop" slug={shop.slug} role={shop.role} />}
     </>
   );
 }

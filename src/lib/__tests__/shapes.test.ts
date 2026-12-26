@@ -34,8 +34,13 @@ describe('hearts, stars and crosses (MAG-201)', () => {
           for (const look of ['cutout', 'framed', 'piece', 'raised'] as ShapeLook[]) {
             const [mesh] = buildShape(def, SIDE.deep, upper, id, look, new THREE.MeshBasicMaterial());
             const name = `${def[4]} ${id} ${look}`;
-            expect(Array.from(mesh.geometry.getAttribute('position').array).every(Number.isFinite), name).toBe(true);
-            expect(mesh.geometry.boundingBox ?? (mesh.geometry.computeBoundingBox(), mesh.geometry.boundingBox!)).toBeTruthy();
+            const position = mesh.geometry.getAttribute('position');
+            expect(position.count, name).toBeGreaterThan(0);
+            expect(Array.from(position.array).every(Number.isFinite), name).toBe(true);
+            mesh.geometry.computeBoundingBox();
+            const size = mesh.geometry.boundingBox!.getSize(new THREE.Vector3());
+            expect(size.x, name).toBeGreaterThan(0);
+            expect(size.y, name).toBeGreaterThan(0);
           }
         }
       }

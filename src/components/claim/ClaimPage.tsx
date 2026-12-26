@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties, type FormEvent } from 'react';
 import { Loader2 } from 'lucide-react';
 import { AuthPage } from '../auth/AuthPage';
-import { Turnstile } from '../Turnstile';
+import { Turnstile, useTurnstile } from '../Turnstile';
 import { openShop } from '../../lib/openShop';
 import { claimToken } from '../../lib/emailSignIn';
 import { contrast, usableAccent } from '../../lib/tenant/theme';
@@ -45,7 +45,7 @@ export default function ClaimPage() {
   const [status, setStatus] = useState<Status>({ state: token.current ? 'loading' : 'invalid' });
   const [email, setEmail] = useState('');
   const [website, setWebsite] = useState('');
-  const [turnstile, setTurnstile] = useState<string | null>(null);
+  const human = useTurnstile();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [done, setDone] = useState<string | null>(null);
@@ -66,6 +66,7 @@ export default function ClaimPage() {
     setBusy(true);
     setError('');
     try {
+      const turnstile = await human.take();
       const response = await fetch('/api/signup', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -79,9 +80,11 @@ export default function ClaimPage() {
       } else if (body.error === 'claimed' || body.error === 'expired' || body.error === 'revoked' || body.error === 'invalid') {
         setStatus({ state: body.error, shop: status.shop });
       } else {
+        human.renew();
         setError(body.message ?? 'Something went wrong. Try again.');
       }
     } catch {
+      human.renew();
       setError('Couldn’t reach VVS Lab. Check your connection and try again.');
     }
     setBusy(false);
@@ -118,7 +121,7 @@ export default function ClaimPage() {
         <div className="auth-trap" aria-hidden="true">
           <label>Website<input tabIndex={-1} autoComplete="off" value={website} onChange={(event) => setWebsite(event.target.value)} /></label>
         </div>
-        <Turnstile onToken={setTurnstile} />
+        <Turnstile key={human.widget} onToken={human.onToken} />
         {error && <p className="auth-error" role="alert">{error}</p>}
         <button className="auth-button" type="submit" disabled={busy || !email.trim()}>
           {busy ? <><Loader2 className="auth-spinner" size={18} /> Claiming…</> : 'Claim my shop'}

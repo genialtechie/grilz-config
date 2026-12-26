@@ -72,7 +72,7 @@ export async function handleLeadExtra(payload: unknown, env: LeadEnv, defer: Def
         patch.spec = { ...spec, summary: summarizeDesign(spec, catalog.addOns, catalog.cuts) };
         patch.price = price;
         patch.total = price.total;
-        patch.deposit = depositFor(deposit, price.total);
+        patch.deposit = depositFor(deposit, price.total, session.config.pricing.display);
         added.mold = mold;
         said.push(`Picked their fitting: ${MOLDS.find((item) => item.id === mold)?.label}`);
       }

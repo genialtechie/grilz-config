@@ -1,8 +1,9 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { Check, CheckCircle2, Circle, Copy, CreditCard, Download, ExternalLink, Lock, Rocket, X } from 'lucide-react';
-import { billingPortal, exportShopData, getTenant, goLive, startPlan, type MyShop } from '../admin/data';
+import { billingPortal, currentRow, exportShopData, goLive, startPlan, type MyShop } from '../admin/data';
 import { parseTenantConfig } from '../lib/tenant/schema';
+import { loadTenantOnce } from './shopConfig';
 import { onFreeTrial, pickPrompt, trialDaysLeft, trialExpired, trialLengthDays, type Seen } from '../lib/trial';
 import { breakable } from '../admin/breakable';
 
@@ -193,12 +194,16 @@ export function GettingStarted({ shop, onLive, compact = false }: { shop: MyShop
   const owner = shop.role !== 'staff';
   const base = `/dashboard/${shop.slug}`;
 
+  // Only the checklist reads the config: not the one-line bar, nor a shop that is already on.
+  const checklist = shop.status === 'draft' && !compact;
+
   useEffect(() => {
-    getTenant(shop.slug)
+    if (!checklist) return;
+    loadTenantOnce(shop.slug)
       .then((result) => {
         if (!result) return;
         const published = result.configs.find((row) => row.status === 'published');
-        const latest = result.configs[0];
+        const latest = currentRow(result.configs);
         const parsed = latest ? parseTenantConfig(latest.config) : null;
         const config = parsed?.ok ? parsed.config : null;
         setSteps([
@@ -208,7 +213,7 @@ export function GettingStarted({ shop, onLive, compact = false }: { shop: MyShop
         ]);
       })
       .catch((reason: Error) => setError(reason.message));
-  }, [shop.slug, base]);
+  }, [checklist, shop.slug, base]);
 
   if (justLive) return <YoureLive shop={shop} onClose={() => setJustLive(false)} />;
   if (shop.status !== 'draft') return null;

@@ -26,6 +26,8 @@ export const STATUS_LABEL: Record<TenantRow['status'], string> = { draft: 'Draft
 
 export type ConfigRow = { id: string; version: number; status: 'draft' | 'published' | 'archived'; config: unknown; created_at: string; published_at: string | null };
 
+const CONFIG_COLUMNS = 'id,version,status,config,created_at,published_at';
+
 export type LeadRow = {
   id: string;
   created_at: string;
@@ -53,6 +55,21 @@ const must = <T,>(result: { data: T | null; error: { message: string } | null })
   return result.data as T;
 };
 
+/**
+ * Every row of a query, however many there are: the API caps a reply (at 1,000
+ * rows by default) without an error. `page` must ask for an exact count and a
+ * stable order.
+ */
+async function allRows<T>(page: (from: number, to: number) => PromiseLike<{ data: unknown; error: { message: string } | null; count: number | null }>): Promise<T[]> {
+  const rows: T[] = [];
+  for (;;) {
+    const result = await page(rows.length, rows.length + 999);
+    const next = must(result) as T[];
+    rows.push(...next);
+    if (!next.length || rows.length >= (result.count ?? 0)) return rows;
+  }
+}
+
 export const monthStart = () => {
   const now = new Date();
   return new Date(now.getFullYear(), now.getMonth(), 1).toISOString();
@@ -60,7 +77,9 @@ export const monthStart = () => {
 
 export async function isAdmin(): Promise<boolean> {
   const db = supabase();
-  const { data: user } = await db.auth.getUser();
+  const { data: user, error } = await db.auth.getUser();
+  // A check that failed is not a "no": a dropped connection comes back as an error with no user.
+  if (error) throw new Error(error.message);
   if (!user.user) return false;
   // Admins are granted by hand in the database (see supabase/README.md).
   const rows = must(await db.from('platform_admins').select('user_id').eq('user_id', user.user.id));
@@ -69,28 +88,34 @@ export async function isAdmin(): Promise<boolean> {
 
 export async function listTenants() {
   const db = supabase();
-  const tenants = must(await db.from('tenants').select(TENANT_COLUMNS).order('created_at')) as TenantRow[];
   const since = monthStart();
-  const stats = await Promise.all(
-    tenants.map(async (tenant) => {
-      const [leads, usage] = await Promise.all([
-        db.from('leads').select('id', { count: 'exact', head: true }).eq('tenant_id', tenant.id).gte('created_at', since),
-        db.from('render_usage').select('generations').eq('tenant_id', tenant.id).gte('created_at', since),
-      ]);
-      const generations = ((usage.data ?? []) as { generations: number }[]).reduce((sum, row) => sum + row.generations, 0);
-      return { leads: leads.count ?? 0, generations };
-    }),
-  );
-  return tenants.map((tenant, index) => ({ ...tenant, ...stats[index] }));
+  // This month's rows for every shop at once, counted here: three requests however many shops there are.
+  const [tenants, leads, usage] = await Promise.all([
+    db.from('tenants').select(TENANT_COLUMNS).order('created_at').then((result) => must(result) as TenantRow[]),
+    allRows<{ tenant_id: string }>((from, to) => db.from('leads').select('tenant_id', { count: 'exact' }).gte('created_at', since).order('created_at').order('id').range(from, to)),
+    allRows<{ tenant_id: string; generations: number }>((from, to) => db.from('render_usage').select('tenant_id,generations', { count: 'exact' }).gte('created_at', since).order('created_at').order('id').range(from, to)),
+  ]);
+  return tenants.map((tenant) => ({
+    ...tenant,
+    leads: leads.filter((row) => row.tenant_id === tenant.id).length,
+    generations: usage.reduce((sum, row) => (row.tenant_id === tenant.id ? sum + row.generations : sum), 0),
+  }));
 }
 
 export async function getTenant(slug: string) {
   const db = supabase();
   const [tenant] = must(await db.from('tenants').select(TENANT_COLUMNS).eq('slug', slug)) as TenantRow[];
   if (!tenant) return null;
-  const configs = must(await db.from('tenant_configs').select('id,version,status,config,created_at,published_at').eq('tenant_id', tenant.id).order('version', { ascending: false }).limit(20)) as ConfigRow[];
-  return { tenant, configs };
+  return { tenant, configs: await tenantConfigs(tenant.id) };
 }
+
+/** The shop's open draft and its published config, newest first. Older versions stay in the database (and in the export). */
+export async function tenantConfigs(tenantId: string) {
+  return must(await supabase().from('tenant_configs').select(CONFIG_COLUMNS).eq('tenant_id', tenantId).neq('status', 'archived').order('version', { ascending: false })) as ConfigRow[];
+}
+
+/** The config being worked on: the open draft, or the published one. */
+export const currentRow = (configs: ConfigRow[]) => configs.find((row) => row.status === 'draft') ?? configs.find((row) => row.status === 'published') ?? configs[0];
 
 export async function createTenant(input: { slug: string; name: string; kind: 'shop' | 'fixture'; config: TenantConfig }) {
   const db = supabase();
@@ -100,27 +125,31 @@ export async function createTenant(input: { slug: string; name: string; kind: 's
   return tenant;
 }
 
-/** Saves the editor's config as the shop's draft: updates the open draft, or starts a new version. */
-export async function saveDraft(tenant: TenantRow, configs: ConfigRow[], config: TenantConfig): Promise<ConfigRow> {
+/**
+ * Saves the editor's config as the shop's draft: updates the open draft, or starts a new version.
+ * `rename` is for admins: a member can't write the shop's name, publishing sets it.
+ */
+export async function saveDraft(tenant: Pick<TenantRow, 'id' | 'name'>, configs: ConfigRow[], config: TenantConfig, rename = true): Promise<ConfigRow> {
   const parsed = parseTenantConfig(config);
   if (!parsed.ok) throw new Error(parsed.issues[0]?.message ?? 'The config has errors.');
   const db = supabase();
-  if (tenant.name !== parsed.config.brand.name) await db.from('tenants').update({ name: parsed.config.brand.name }).eq('id', tenant.id);
+  if (rename && tenant.name !== parsed.config.brand.name) await db.from('tenants').update({ name: parsed.config.brand.name }).eq('id', tenant.id);
   const draft = configs.find((row) => row.status === 'draft');
-  if (draft) {
-    const [row] = must(await db.from('tenant_configs').update({ config: parsed.config }).eq('id', draft.id).select('id,version,status,config,created_at,published_at')) as ConfigRow[];
-    return row;
-  }
-  const { data: user } = await db.auth.getUser();
-  const version = Math.max(0, ...configs.map((row) => row.version)) + 1;
-  const [row] = must(
-    await db.from('tenant_configs').insert({ tenant_id: tenant.id, version, config: parsed.config, status: 'draft', created_by: user.user?.id }).select('id,version,status,config,created_at,published_at'),
-  ) as ConfigRow[];
+  if (!draft) return insertDraft(tenant.id, parsed.config);
+  const [row] = must(await db.from('tenant_configs').update({ config: parsed.config }).eq('id', draft.id).select(CONFIG_COLUMNS)) as ConfigRow[];
   return row;
 }
 
-export async function publish(configId: string) {
-  return must(await supabase().rpc('publish_config', { config_id: configId })) as number;
+/** Starts a new version as a draft, after the newest one there is. */
+export async function insertDraft(tenantId: string, config: TenantConfig): Promise<ConfigRow> {
+  const db = supabase();
+  const [{ data: user }, newest] = await Promise.all([
+    db.auth.getUser(),
+    db.from('tenant_configs').select('version').eq('tenant_id', tenantId).order('version', { ascending: false }).limit(1),
+  ]);
+  const version = ((must(newest) as { version: number }[])[0]?.version ?? 0) + 1;
+  const [row] = must(await db.from('tenant_configs').insert({ tenant_id: tenantId, version, config, status: 'draft', created_by: user.user?.id }).select(CONFIG_COLUMNS)) as ConfigRow[];
+  return row;
 }
 
 export async function setStatus(tenantId: string, status: TenantRow['status']) {
@@ -163,7 +192,10 @@ export async function uploadLogo(tenantId: string, file: File): Promise<string> 
   return db.storage.from('tenant-assets').getPublicUrl(path).data.publicUrl;
 }
 
-export async function listLeads(tenantId: string) {
+export const LEADS_PAGE = 200;
+
+/** A page of the shop's leads, newest first, with their photo, how the email went, and the team's notes and status changes (oldest first). */
+export async function listLeads(tenantId: string, from = 0) {
   const db = supabase();
   const leads = must(
     await db
@@ -171,19 +203,28 @@ export async function listLeads(tenantId: string) {
       .select('id,created_at,name,contact,email,note,status,total,deposit,render_status,notified_at,preview_path,photo_path,spec,source,phone_verified,promo:price->promo')
       .eq('tenant_id', tenantId)
       .order('created_at', { ascending: false })
-      .limit(200),
+      .order('id')
+      .range(from, from + LEADS_PAGE - 1),
   ) as LeadRow[];
+  if (!leads.length) return [];
+  const ids = leads.map((lead) => lead.id);
   const paths = leads.map((lead) => lead.photo_path ?? lead.preview_path).filter((path): path is string => Boolean(path));
-  const signed = paths.length ? ((await db.storage.from('lead-media').createSignedUrls(paths, 3600)).data ?? []) : [];
+  const [signed, events] = await Promise.all([
+    paths.length ? db.storage.from('lead-media').createSignedUrls(paths, 3600).then((result) => result.data ?? []) : [],
+    allRows<LeadEvent>((start, end) =>
+      db.from('lead_events').select('lead_id,type,created_at,data', { count: 'exact' }).in('lead_id', ids).in('type', ['note', 'status', 'email_sent', 'email_failed', 'email_skipped']).order('created_at').order('id').range(start, end),
+    ),
+  ]);
   const urls = new Map(signed.map((item) => [item.path, item.signedUrl]));
-  const events = leads.length
-    ? (must(await db.from('lead_events').select('lead_id,type,created_at').in('lead_id', leads.map((lead) => lead.id)).order('created_at')) as { lead_id: string; type: string }[])
-    : [];
-  return leads.map((lead) => ({
-    ...lead,
-    image: urls.get(lead.photo_path ?? lead.preview_path ?? '') ?? null,
-    delivery: events.filter((item) => item.lead_id === lead.id && item.type.startsWith('email')).map((item) => item.type).at(-1) ?? null,
-  }));
+  return leads.map((lead) => {
+    const own = events.filter((item) => item.lead_id === lead.id);
+    return {
+      ...lead,
+      image: urls.get(lead.photo_path ?? lead.preview_path ?? '') ?? null,
+      delivery: own.filter((item) => item.type.startsWith('email')).at(-1)?.type ?? null,
+      history: own.filter((item) => item.type === 'note' || item.type === 'status'),
+    };
+  });
 }
 
 export async function setLeadStatus(leadId: string, status: string) {
@@ -268,11 +309,6 @@ export async function shopStats(tenantId: string, since: Date) {
 
 export type LeadEvent = { lead_id: string; type: string; created_at: string; data: Record<string, unknown> };
 
-export async function leadNotes(leadIds: string[]) {
-  if (!leadIds.length) return [] as LeadEvent[];
-  return must(await supabase().from('lead_events').select('lead_id,type,created_at,data').in('lead_id', leadIds).in('type', ['note', 'status']).order('created_at')) as LeadEvent[];
-}
-
 export async function addLeadNote(lead: { id: string }, tenantId: string, text: string) {
   const db = supabase();
   const { data: user } = await db.auth.getUser();
@@ -293,14 +329,13 @@ export const deleteLeadData = (leadId: string) => api<{ deleted: boolean }>('lea
 /** Everything the shop has with us, as one JSON file: config history, leads with their history, team. */
 export async function exportShopData(tenant: { id: string; slug: string; name: string }) {
   const db = supabase();
-  const [configs, leads, events, team] = await Promise.all([
-    db.from('tenant_configs').select('version,status,config,created_at,published_at').eq('tenant_id', tenant.id).order('version'),
-    db.from('leads').select('id,created_at,status,name,contact,email,phone_verified,note,spec,price,total,deposit,config_version,source').eq('tenant_id', tenant.id).order('created_at'),
-    db.from('lead_events').select('lead_id,type,created_at,data').eq('tenant_id', tenant.id).order('created_at'),
-    db.rpc('shop_team', { target: tenant.id }),
+  const [configs, leads, leadEvents, team] = await Promise.all([
+    allRows((from, to) => db.from('tenant_configs').select('version,status,config,created_at,published_at', { count: 'exact' }).eq('tenant_id', tenant.id).order('version').range(from, to)),
+    allRows((from, to) => db.from('leads').select('id,created_at,status,name,contact,email,phone_verified,note,spec,price,total,deposit,config_version,source', { count: 'exact' }).eq('tenant_id', tenant.id).order('created_at').order('id').range(from, to)),
+    allRows((from, to) => db.from('lead_events').select('lead_id,type,created_at,data', { count: 'exact' }).eq('tenant_id', tenant.id).order('created_at').order('id').range(from, to)),
+    db.rpc('shop_team', { target: tenant.id }).then(must),
   ]);
-  for (const result of [configs, leads, events, team]) if (result.error) throw new Error(result.error.message);
-  return { exportedAt: new Date().toISOString(), shop: { slug: tenant.slug, name: tenant.name }, configs: configs.data, leads: leads.data, leadEvents: events.data, team: team.data };
+  return { exportedAt: new Date().toISOString(), shop: { slug: tenant.slug, name: tenant.name }, configs, leads, leadEvents, team };
 }
 
 export const goLive = (tenantId: string) => api<{ status: string }>('go_live', { tenantId });

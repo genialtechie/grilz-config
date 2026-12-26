@@ -1,6 +1,7 @@
 import { CHARMS, CUTS, DIAMOND_GRADES, GEM_LAYOUTS, GEMS, GRILLZ_TYPES, INSCRIPTION_STYLES, KARATS, METALS, MOLDS, SETTINGS, STONES, STYLES, TOOTH_EXTRAS } from '../renderSpec.js';
-import { ICED_KEYS, type TenantConfig } from './schema.js';
+import { ICED_KEYS, parseTenantConfig, type TenantConfig } from './schema.js';
 import { BUILDER_VERSION_LABEL, builderVersionOf } from './builderVersion.js';
+import { POLICY_QUESTIONS, type PolicyKey } from './policies.js';
 import { cutPrice, feeLabel, icedOpalPrice, icedOpenFacePrice, setPriceKeyLabel } from '../pricing.js';
 
 // Plain-language list of what a draft changes compared with the live config,
@@ -46,6 +47,42 @@ const depositText = (deposit: TenantConfig['deposit']) => {
   return `${amount} by ${how}`;
 };
 
+const sorted = (value: unknown): unknown => {
+  if (Array.isArray(value)) return value.map(sorted);
+  if (!value || typeof value !== 'object') return value;
+  return Object.fromEntries(Object.entries(value).filter(([, item]) => item !== undefined).sort(([a], [b]) => a.localeCompare(b)).map(([key, item]) => [key, sorted(item)]));
+};
+
+/**
+ * A config as text, for "is anything at all different?". What makes no
+ * difference to customers is left out: the order options were switched on in,
+ * the prices of options that are off, and how the prices were set.
+ */
+const comparable = (config: TenantConfig) => {
+  const parsed = parseTenantConfig(config);
+  const { catalog, pricing, deposit, ...rest } = structuredClone(parsed.ok ? parsed.config : config);
+  for (const list of Object.values(catalog)) if (Array.isArray(list) && typeof list[0] === 'string') (list as string[]).sort();
+  catalog.inscription.styles.sort();
+  const offered: Record<string, readonly string[]> = {
+    metalPerTooth: catalog.metals,
+    karatMultiplier: catalog.karats,
+    stylePerTooth: catalog.styles,
+    stonePerTooth: catalog.stones,
+    settingPerTooth: catalog.settings,
+    molds: catalog.molds,
+    inscription: catalog.inscription.enabled ? catalog.inscription.styles : [],
+  };
+  const prices: Record<string, unknown> = { ...pricing, source: undefined, market: pricing.market?.enabled ? pricing.market : undefined };
+  for (const [key, ids] of Object.entries(offered)) prices[key] = Object.fromEntries(Object.entries(prices[key] ?? {}).filter(([id]) => ids.includes(id)));
+  prices.setPrices = (pricing.setPrices ?? []).map((tier) => JSON.stringify(sorted(tier))).sort();
+  return JSON.stringify(sorted({
+    ...rest,
+    catalog: { ...catalog, charms: catalog.charms?.enabled ? [...catalog.charms.ids].sort() : [], extras: catalog.extras ?? [], grades: catalog.grades ?? [], gems: catalog.gems ?? [], addOns: catalog.addOns ?? [], pvd: catalog.pvd ?? false },
+    pricing: prices,
+    deposit: deposit.mode === 'none' ? deposit.mode : deposit,
+  }));
+};
+
 export function describeChanges(live: TenantConfig | null, draft: TenantConfig): Change[] {
   if (!live) return [{ area: 'Shop', text: 'First version of the shop page' }];
   const changes: Change[] = [];
@@ -74,6 +111,12 @@ export function describeChanges(live: TenantConfig | null, draft: TenantConfig):
   if (live.catalog.vision !== draft.catalog.vision) add('What you sell', draft.catalog.vision ? 'Ideas & inspiration upload turned on' : 'Ideas & inspiration upload turned off');
   if ((live.catalog.pvd ?? false) !== (draft.catalog.pvd ?? false)) add('What you sell', draft.catalog.pvd ? 'PVD colour coat turned on' : 'PVD colour coat turned off');
   if (live.catalog.inscription.enabled !== draft.catalog.inscription.enabled) add('What you sell', draft.catalog.inscription.enabled ? 'Inscriptions turned on' : 'Inscriptions turned off');
+  else if (draft.catalog.inscription.enabled) {
+    const before = live.catalog.inscription.styles;
+    const after = draft.catalog.inscription.styles;
+    after.filter((id) => !before.includes(id)).forEach((id) => add('What you sell', `Inscriptions: added ${label(INSCRIPTION_STYLES, id)}`));
+    before.filter((id) => !after.includes(id)).forEach((id) => add('What you sell', `Inscriptions: removed ${label(INSCRIPTION_STYLES, id)}`));
+  }
   const charms0 = live.catalog.charms?.enabled ? live.catalog.charms.ids : [];
   const charms1 = draft.catalog.charms?.enabled ? draft.catalog.charms.ids : [];
   if (!charms0.length !== !charms1.length) add('What you sell', charms1.length ? 'Charms turned on' : 'Charms turned off');
@@ -143,7 +186,7 @@ export function describeChanges(live: TenantConfig | null, draft: TenantConfig):
   // no change instead of a price change (MAG-204 review).
   const setPrices = (pricing: typeof p0) =>
     [...(pricing.setPrices ?? [])]
-      .sort((a, b) => a.size - b.size)
+      .sort((a, b) => a.size - b.size || (a.type ?? '').localeCompare(b.type ?? ''))
       .flatMap((tier) => Object.entries(tier.prices).sort(([a], [b]) => a.localeCompare(b)).map(([key, price]) => `${setPriceKeyLabel(key as (typeof ICED_KEYS)[number])} · ${tier.size} teeth${tier.type === 'iced' ? ' iced' : ''}: ${usd(price)}`))
       .join(', ') || 'none';
   if (setPrices(p0) !== setPrices(p1)) add('Prices', `Set prices: ${setPrices(p0)} → ${setPrices(p1)}`);
@@ -188,5 +231,12 @@ export function describeChanges(live: TenantConfig | null, draft: TenantConfig):
   const e1 = draft.leads.email.join(', ');
   if (e0 !== e1) add('Leads', `Lead emails: ${e0 || 'none'} → ${e1 || 'none'}`);
   if (live.ai.monthlyGenerations !== draft.ai.monthlyGenerations) add('AI photos', `${live.ai.monthlyGenerations} → ${draft.ai.monthlyGenerations} a month`);
+
+  (Object.keys(POLICY_QUESTIONS) as PolicyKey[]).forEach((key) => {
+    if ((live.policies?.[key]?.trim() ?? '') !== (draft.policies?.[key]?.trim() ?? '')) add('Delivery, returns & warranty', POLICY_QUESTIONS[key]);
+  });
+
+  // A difference nothing above names still counts, so the shop can always publish it.
+  if (!changes.length && comparable(live) !== comparable(draft)) add('Shop', 'Unpublished changes');
   return changes;
 }

@@ -1,22 +1,23 @@
 import { useEffect, useState } from 'react';
 import { Camera, Upload } from 'lucide-react';
-import { publishAsMember, saveDraft, uploadLogo, type MyShop } from '../admin/data';
+import { uploadLogo, type MyShop } from '../admin/data';
 import { monogram } from '../lib/tenant/monogram';
-import { loadShopConfig, type Loaded } from './shopConfig';
+import { loadShopConfig, publishChange, type Loaded } from './shopConfig';
 import { logoFile } from './shrinkImage';
 
 // A new shop shows a monogram from its name (MAG-91). This card asks for the
 // real logo: a file, or a photo of the sign or card. It saves and publishes
 // straight away, like the quick prices. No Instagram scraping.
 
-export function LogoPrompt({ shop }: { shop: MyShop }) {
+/** `beforeSave` sends edits still being typed in the editor below; `onSaved` tells it to load the config again. */
+export function LogoPrompt({ shop, beforeSave, onSaved }: { shop: MyShop; beforeSave?: () => Promise<unknown>; onSaved?: () => void }) {
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
   const owner = shop.role !== 'staff';
 
   useEffect(() => {
-    if (owner) void loadShopConfig(shop.slug).then(setLoaded);
+    if (owner) loadShopConfig(shop.slug).then(setLoaded).catch(() => undefined); // Without an answer the card stays hidden.
   }, [owner, shop.slug]);
 
   if (!owner || !loaded || (loaded.config.brand.logo && notice?.kind !== 'ok')) return null;
@@ -28,13 +29,10 @@ export function LogoPrompt({ shop }: { shop: MyShop }) {
     try {
       const file = await logoFile(picked);
       const url = await uploadLogo(shop.id, file);
-      // On top of the newest config, so nothing else changes with the logo.
-      const fresh = (await loadShopConfig(shop.slug)) ?? loaded;
-      const config = { ...fresh.config, brand: { ...fresh.config.brand, logo: url } };
-      const row = await saveDraft(fresh.tenant, fresh.configs, config);
-      await publishAsMember(row.id);
-      setLoaded({ ...fresh, config });
+      await beforeSave?.();
+      setLoaded(await publishChange(shop.slug, (config) => ({ ...config, brand: { ...config.brand, logo: url } })));
       setNotice({ kind: 'ok', text: 'Saved. Your builder shows it within a minute.' });
+      onSaved?.();
     } catch (reason) {
       setNotice({ kind: 'error', text: reason instanceof Error ? reason.message : String(reason) });
     } finally {
