@@ -1,0 +1,44 @@
+/* The try-on: the camera fills the screen, the words and buttons lie over its foot. */
+.tryon { position: fixed; inset: 0; z-index: 1000; background: #0b0b0b; color: #fff; font: 500 15px/1.4 'Geist', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif; overflow: hidden; overscroll-behavior: none; -webkit-font-smoothing: antialiased; }
+.tryon *, .tryon *::before { box-sizing: border-box; }
+.tryon:focus { outline: none; }
+.tryon :focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
+.tryon p { margin: 0; }
+.tryon-source { position: absolute; width: 2px; height: 2px; opacity: 0.01; pointer-events: none; }
+.tryon-stage { position: absolute; inset: 0; touch-action: none; }
+.tryon-stage canvas { display: block; width: 100%; height: 100%; object-fit: cover; }
+/* like a mirror on screen; the photo and the video come out the right way round, letters too */
+.tryon-stage.mirrored canvas { transform: scaleX(-1); }
+.tryon-stage:not(.mirrored) canvas { object-fit: contain; }
+@media (min-aspect-ratio: 3 / 4) { .tryon-stage canvas { object-fit: contain; } }
+
+.tryon-foot,
+.tryon-taken { position: absolute; left: 0; right: 0; bottom: 0; display: grid; justify-items: center; gap: 12px; padding: 90px 16px max(20px, env(safe-area-inset-bottom)); text-align: center; background: linear-gradient(0deg, rgba(11, 11, 11, 0.86), rgba(11, 11, 11, 0)); pointer-events: none; }
+.tryon-foot > *,
+.tryon-taken > * { pointer-events: auto; }
+.tryon-say { display: grid; gap: 4px; text-shadow: 0 1px 12px rgba(0, 0, 0, 0.7); }
+.tryon-say strong,
+.tryon-trouble strong { font: 600 28px/1.1 'Geist', ui-sans-serif, system-ui, sans-serif; letter-spacing: -0.03em; }
+.tryon-private { font-size: 13px; color: rgba(255, 255, 255, 0.78); max-width: 32em; }
+.tryon-hint { min-height: 21px; font-size: 14px; text-shadow: 0 1px 10px rgba(0, 0, 0, 0.8); font-variant-numeric: tabular-nums; }
+.tryon-row { display: flex; gap: 10px; align-items: center; width: 100%; max-width: 440px; }
+
+.tryon button { border: 0; cursor: pointer; color: inherit; font: 600 16px/1 'Geist', ui-sans-serif, system-ui, sans-serif; display: inline-flex; align-items: center; justify-content: center; gap: 8px; transition: transform 0.14s ease; }
+.tryon button:active { transform: scale(0.98); }
+.tryon .tryon-main { flex: 1; min-height: 56px; border-radius: 999px; padding: 0 24px; background: #fff; color: #121211; }
+.tryon .tryon-main.filming { background: #c8342b; color: #fff; }
+.tryon .tryon-side { flex: 1; min-height: 56px; border-radius: 999px; padding: 0 24px; background: rgba(255, 255, 255, 0.16); }
+.tryon .tryon-round { flex: none; width: 56px; height: 56px; border-radius: 50%; background: rgba(20, 20, 20, 0.55); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.24); }
+.tryon .tryon-close { position: absolute; top: max(14px, env(safe-area-inset-top)); right: 14px; width: 44px; height: 44px; }
+.tryon .tryon-link { min-height: 44px; background: none; font-weight: 500; font-size: 15px; text-decoration: underline; text-underline-offset: 3px; }
+
+.tryon-trouble { position: absolute; inset: 0; display: grid; align-content: center; justify-items: center; gap: 10px; padding: 24px; text-align: center; background: #0b0b0b; }
+.tryon-trouble span { color: rgba(255, 255, 255, 0.78); max-width: 26em; margin-bottom: 14px; }
+.tryon .tryon-trouble button { flex: none; width: min(320px, 100%); }
+
+.tryon-taken { top: 0; grid-template-rows: minmax(0, 1fr) auto auto; padding-top: max(20px, env(safe-area-inset-top)); background: #0b0b0b; }
+.tryon-shot { min-height: 0; width: 100%; height: 100%; display: grid; place-items: center; }
+.tryon-shot img,
+.tryon-shot video { display: block; max-width: 100%; max-height: 100%; min-height: 0; border-radius: 20px; object-fit: contain; }
+
+@media (prefers-reduced-motion: reduce) { .tryon button { transition: none; } }

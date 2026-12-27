@@ -117,7 +117,7 @@ export const ROUTE_SEO: Record<SeoRoute, RouteSeo> = {
       'Create your VVS Lab shop so customers can design custom grillz and get instant quotes from your page. 14 days free, no card, then $149 a month.',
     heading: 'Put the grillz builder in your bio.',
     summary: [
-      'VVS Lab gives your shop a builder link: customers design their set, see your price and send you the order with a studio photo.',
+      'VVS Lab gives your shop a builder link: customers design their set, see your price and send you the order, then try it on with their camera.',
       'You set your metal, stone and per-tooth prices. 14 days free with no card, then $149 a month founding. Cancel any month.',
     ],
     faq: [

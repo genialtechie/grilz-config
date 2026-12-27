@@ -7,8 +7,8 @@ import { Row } from './parts';
 
 export type YourGrillProps = {
   shop: string;
-  /** A studio photo comes with sending: the screen leads with it. */
-  photo: boolean;
+  /** The try-on comes with sending: the screen leads with it. */
+  tryOn: boolean;
   headRef: RefObject<HTMLHeadingElement>;
   /** The price lines and total, or null when the shop hides prices. `quoted`: parts the shop prices itself (charms). */
   price: { lines: PriceLine[]; total: number; quoted?: string[] } | null;
@@ -48,14 +48,14 @@ export type YourGrillProps = {
   onSend: () => void;
 };
 
-/** Screen 1: the studio photo they get, a name and phone in view without scrolling, then extras and the price. The fitting is asked on Sent. */
+/** Screen 1: the try-on they get, a name and phone in view without scrolling, then extras and the price. The fitting is asked on Sent. */
 export function YourGrill(props: YourGrillProps) {
   const id = useId();
   const { shop, error } = props;
   const nameErr = error?.field === 'name' ? error.message : '';
   const phoneErr = error?.field === 'phone' ? error.message : '';
   const knownName = props.verified && props.name.trim().length >= 2;
-  const words = grillWords(shop, props.photo, Boolean(props.verified));
+  const words = grillWords(shop, props.tryOn, Boolean(props.verified));
   return (
     <>
       <div className="after-head">

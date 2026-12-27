@@ -1,9 +1,8 @@
 // The after-Done flow's rules, kept free of React so they can be tested on their own.
-// Screens: 1. Your grill (the studio photo, a phone to check they're human, the price) → 2. the code →
-// 3. Sent (the photo, the fitting). Reordered Dec 22: in three weeks 31
-// people finished a design on /configurator, 10 tapped Send and none became a lead.
+// Screens: 1. Your grill (name, phone, the price) → 2. the code → their camera, with the design on their own
+// teeth to photograph or film (src/tryon, over the page) → 3. Sent (the fitting, the deposit). Owner, Dec 26: the
+// try-on replaces the AI studio photo; the phone and code come first; nothing they shoot is stored.
 import { VISION_MAX, type MoldId } from '../../../lib/renderSpec';
-import type { PhotoStill } from '../../../lib/photoStage';
 
 export type Screen = 'grill' | 'code' | 'sent';
 
@@ -63,22 +62,22 @@ export const formatPhone = (value: string) => {
 export const e164 = (value: string) => `+1${phoneDigits(value)}`;
 
 /**
- * Screen 1's words. When a studio photo is on offer it leads: it's what the shopper gets for sending. The phone is
- * asked for as the human check it is, and the same line says plainly that the shop gets the design and may text.
+ * Screen 1's words. The try-on leads: it's what the shopper gets for sending. The phone is asked for as the
+ * human check it is, and the same line says plainly that the shop gets the design and may text. A design the
+ * try-on can't show (no top front teeth) never promises it.
  */
-export const grillWords = (shop: string, photo: boolean, verified: boolean) => ({
-  title: photo ? 'See your grillz in a studio photo' : 'Here are your grillz',
-  intro: photo ? 'A free AI studio photo of the exact set you just built. It shows up right here in about a minute.' : `Send it to ${shop} to get started.`,
+export const grillWords = (shop: string, tryOn: boolean, verified: boolean) => ({
+  title: tryOn ? 'See it on your own teeth' : 'Here are your grillz',
+  intro: tryOn ? 'Your camera opens, you smile, and the set you just built goes on. Take a photo or a video and share it. Your camera stays on your device: we never save your face.' : `Send it to ${shop} to get started.`,
   contact: verified ? 'Your number' : 'Quick check that you’re human',
   consent: `${verified ? '' : 'We’ll text you a code. '}${shop} gets your design and may text you about it.${verified ? '' : ' Msg & data rates may apply.'}`,
-  send: photo ? 'Get my free photo' : `Send to ${shop}`,
-  codeFoot: photo ? 'Your photo starts as soon as the code is in.' : 'It sends as soon as the code is in.',
+  send: tryOn ? 'See it on my teeth' : `Send to ${shop}`,
+  codeFoot: tryOn ? 'Your camera opens as soon as the code is in.' : 'It sends as soon as the code is in.',
 });
 
 /** The top of Sent. */
-export const sentWords = (shop: string, phone: string, photo: boolean) => ({
-  title: photo ? 'Your photo is developing' : `Sent to ${shop}`,
-  ready: 'Here’s your photo',
+export const sentWords = (shop: string, phone: string) => ({
+  title: `Sent to ${shop}`,
   sub: `${shop} has your design and may text you at ${formatPhone(phone).replace(' ', '\u00a0')}.`,
 });
 
@@ -156,52 +155,22 @@ export const depositWords = (shop: string, amount: number, state: DepositState) 
     ? { title: 'Order started', hint: `${money(amount)} deposit paid to ${shop}, counted toward your grill.` }
     : { title: 'Start your order', hint: `${money(amount)} now, counted toward your grill. ${shop} confirms the rest.` };
 
-export type FootButton = { action: 'skip' | 'pay' | 'save'; label: string; ghost: boolean; busy?: boolean };
+export type FootButton = { action: 'skip' | 'pay' | 'tryon' | 'save'; label: string; ghost: boolean; busy?: boolean };
 
-/** Sent's footer: Not now + Pay, then Pay (quiet) + Save my photo, then Save my photo. */
-export const sentFooter = (state: DepositState | null, amount: number): FootButton[] => {
-  const save: FootButton = { action: 'save', label: 'Save my photo', ghost: false };
-  if (state === null || state === 'paid') return [save];
+/** Sent's footer: Not now + Pay, then Pay (quiet) + the camera again, then the camera again. Without a try-on, the 3D picture to save. */
+export const sentFooter = (state: DepositState | null, amount: number, tryOn: boolean): FootButton[] => {
+  const last: FootButton = tryOn ? { action: 'tryon', label: 'Back to the camera', ghost: false } : { action: 'save', label: 'Save a picture', ghost: false };
+  if (state === null || state === 'paid') return [last];
   if (state === 'offer') return [{ action: 'skip', label: 'Not now', ghost: true }, { action: 'pay', label: `Pay ${money(amount)} deposit`, ghost: false }];
   if (state === 'opening') return [{ action: 'pay', label: 'Opening secure checkout…', ghost: false, busy: true }];
-  return [{ action: 'pay', label: 'Pay deposit', ghost: true }, save];
+  return [{ action: 'pay', label: 'Pay deposit', ghost: true }, last];
 };
 
 /** Whether this shop can take the deposit here: the demo (simulated), its own pay link, or its Stripe. */
 export const canTakeDeposit = (amount: number | null, mode: 'stripe' | 'link' | 'none', link: string | undefined, demo: boolean) =>
   amount !== null && amount > 0 && (demo || (mode === 'link' && Boolean(link)) || mode === 'stripe');
 
-// ---------- while the photo develops ----------
-
-export const PHOTO_SECONDS = 30;
-
-/** How far the still has developed (0..1) after `elapsed` seconds; it waits short of done until the photo arrives. */
-export const developed = (elapsedSeconds: number, photoReady: boolean) => {
-  if (photoReady) return 1;
-  const p = Math.min(1, Math.max(0, elapsedSeconds / PHOTO_SECONDS));
-  return 0.85 * (1 - Math.pow(1 - p, 2.2));
-};
-
-export const photoCaption = (status: 'developing' | 'ready' | 'none', elapsedSeconds: number) =>
-  status === 'ready'
-    ? 'Your studio photo'
-    : status === 'none'
-      ? 'Your design, as sent'
-      : elapsedSeconds < PHOTO_SECONDS
-        ? `Developing your studio photo… ${mmss(PHOTO_SECONDS - elapsedSeconds)}`
-        : 'Developing your studio photo… almost there';
-
 export const isEmail = (value: string) => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(value.trim());
-
-/**
- * What the studio photo starts from, as the old builder sends it: the 3D still and the photo
- * stage's still, or the tooth masks for mixed designs when that still couldn't be taken.
- */
-export const studioPhotoArgs = (design: { preview: string; masks?: { kind: string; indices: number[]; mask: string }[]; photo?: PhotoStill | null }) => ({
-  preview: design.preview,
-  masks: design.masks ?? [],
-  photo: design.photo ?? null,
-});
 
 /** The longest note the server keeps (server/leads.ts). */
 const NOTE_MAX = 300;

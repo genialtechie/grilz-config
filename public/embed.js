@@ -117,7 +117,7 @@
     frame.src = builderUrl(slug, true);
     frame.title = 'Design your grillz';
     frame.loading = 'lazy';
-    frame.allow = 'clipboard-write; fullscreen';
+    frame.allow = 'camera; web-share; clipboard-write; fullscreen';
     frame.referrerPolicy = 'strict-origin-when-cross-origin';
     frame.style.cssText = 'display:block;width:100%;border:0;border-radius:16px;background:#f6f4f0;';
     // The builder fills its frame like an app, so the frame follows the visitor's

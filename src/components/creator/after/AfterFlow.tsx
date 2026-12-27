@@ -1,5 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Turnstile, useTurnstile } from '../../Turnstile';
 import { trackAnalyticsEvent } from '../../../lib/analytics';
 import { addToLead, checkPromo, submitLead, type LeadReceipt } from '../../../lib/leads';
@@ -7,9 +6,9 @@ import { confirmPhoneCode, forgetPhone, freshPhoneToken, phoneTokenIsOld, rememb
 import { depositFor, priceBreakdown } from '../../../lib/pricing';
 import { promoTerms, type Promo } from '../../../lib/promo';
 import type { MoldId, RenderSpec } from '../../../lib/renderSpec';
-import { useAiRender } from '../../../lib/hooks/useAiRender';
 import { policyAnswer } from '../../../lib/tenant/policies';
 import { useTenant } from '../../../lib/tenant/useTenant';
+import { canTryOn, signature } from '../../../tryon/tryable';
 import type { AfterFlowProps } from '../contract';
 import {
   RESEND_SECONDS,
@@ -27,28 +26,33 @@ import {
   SEND_ANYWAY_MESSAGE,
   canSendAnyway,
   shopNameFor,
-  studioPhotoArgs,
   wordsForShop,
   type ContactError,
   type DepositState,
   type Screen,
 } from './afterLogic';
 import { CodeScreen } from './CodeScreen';
-import { Photo, type PhotoStatus } from './Photo';
 import { PaidScreen, SentScreen, type FieldState } from './SentScreen';
 import { YourGrill } from './YourGrill';
 import { PAID_STORAGE_KEY, clearDepositReturn, isDepositReturn, loadSent, markPaid, rememberName, rememberedName, saveSent } from './sentRecord';
 import './after.css';
 
+// The camera and the face finder are big: they come only to a design that can be tried on.
+const loadTryOn = () => import('../../../tryon/TryOn');
+const TryOn = lazy(loadTryOn);
+/** Gets it ready while they type the code, so the camera opens onto a set that is waiting. */
+const warmTryOn = () => {
+  void loadTryOn().catch(() => undefined);
+  void import('../../../tryon/watcher').then(({ warmWatcher }) => warmWatcher()).catch(() => undefined);
+};
+
 const blank: FieldState = { value: '', status: 'idle', message: '' };
 const reducedMotion = () => typeof window !== 'undefined' && Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
 
 /**
- * After Done, three screens (owner, Nov 16–17; reordered Dec 22): 1. Your grill (the photo they get, their phone, the price) →
- * 2. the 6-digit code (skipped for a phone already verified here) → 3. Sent (the photo develops, the fitting, the deposit,
- * while it develops, what happens next). Fills its parent: the builder puts it in its panel. If the builder
- * marks part of its stage with `data-after-photo`, the photo develops there, where the piece was; otherwise
- * at the top of Sent.
+ * After Done (owner, Nov 16–17; the try-on Dec 26): 1. Your grill (their phone, the price) → 2. the 6-digit code
+ * (skipped for a phone already verified here) → the camera, over everything, with the design on their teeth to
+ * photograph or film → 3. Sent (the fitting, the deposit, what happens next). Fills its parent: the builder puts it in its panel.
  */
 export function AfterFlow({ design, kept, onTotal, onKeepEditing, onStartOver }: AfterFlowProps) {
   const tenant = useTenant();
@@ -56,7 +60,6 @@ export function AfterFlow({ design, kept, onTotal, onKeepEditing, onStartOver }:
   const shop = shopNameFor(tenant.slug, tenant.config.brand.name);
   const fittings = useMemo(() => fittingsFor(tenant.config.catalog.molds, ownSite), [tenant.config.catalog.molds, ownSite]);
   const catalogAddOns = useMemo(() => tenant.config.catalog.addOns ?? [], [tenant.config.catalog.addOns]);
-  const render = useAiRender(tenant.slug);
 
   // Back from paying the deposit (?deposit=paid): straight to Sent, with "Order started".
   const [returning] = useState(() => (isDepositReturn() ? loadSent(tenant.slug) : null));
@@ -101,8 +104,7 @@ export function AfterFlow({ design, kept, onTotal, onKeepEditing, onStartOver }:
   // ---------- screen 3 ----------
   const [receipt, setReceipt] = useState<LeadReceipt | null>(returning?.receipt ?? null);
   const [sentPhone, setSentPhone] = useState(returning?.phone ?? '');
-  const [sentAt, setSentAt] = useState(() => (returning ? 0 : Date.now()));
-  const [photoAsked, setPhotoAsked] = useState(false);
+  const [trying, setTrying] = useState(false);
   const [depositState, setDepositState] = useState<DepositState>(returning ? 'paid' : 'offer');
   const [depositError, setDepositError] = useState('');
   const [depositNote, setDepositNote] = useState('');
@@ -110,7 +112,6 @@ export function AfterFlow({ design, kept, onTotal, onKeepEditing, onStartOver }:
   const sentInstagram = useRef('');
   const [email, setEmail] = useState<FieldState>(blank);
   const [saveMessage, setSaveMessage] = useState('');
-  const [stage, setStage] = useState<HTMLElement | null>(null);
 
   const headRef = useRef<HTMLHeadingElement>(null);
   const nameRef = useRef<HTMLInputElement>(null);
@@ -135,9 +136,9 @@ export function AfterFlow({ design, kept, onTotal, onKeepEditing, onStartOver }:
   // The price on the stage follows what's picked here.
   useEffect(() => onTotal?.(total), [onTotal, total]);
   const depositAmount = spec.teeth.length ? depositFor(tenant.config.deposit, total, tenant.config.pricing.display) : design.deposit;
-  // One rule for what screen 1 promises and what sending asks for.
-  const photoOffered = render.rendersLeft > 0 && tenant.config.ai.monthlyGenerations > 0;
-  const words = grillWords(shop, photoOffered, Boolean(verified));
+  const tryOn = canTryOn(design.spec);
+  const worn = useMemo(() => ({ spec: design.spec, toothPhoto: design.toothPhoto }), [design]);
+  const words = grillWords(shop, tryOn, Boolean(verified));
   const depositOn = canTakeDeposit(depositAmount, tenant.config.deposit.mode, tenant.config.deposit.link, tenant.demo);
 
   // "Keep editing" closes this screen: what they chose is kept for when they come back, until it is sent.
@@ -157,13 +158,12 @@ export function AfterFlow({ design, kept, onTotal, onKeepEditing, onStartOver }:
     else (root.current?.querySelector<HTMLElement>('.after-head h2'))?.focus();
   }, [screen]);
 
-  // A clock for the resend countdown and the photo developing.
-  const developing = screen === 'sent' && photoAsked && render.status === 'rendering';
+  // A clock for the resend countdown.
   useEffect(() => {
-    if (screen !== 'code' && !developing) return;
-    const timer = window.setInterval(() => setNow(Date.now()), reducedMotion() && screen !== 'code' ? 1000 : 250);
+    if (screen !== 'code') return;
+    const timer = window.setInterval(() => setNow(Date.now()), 250);
     return () => window.clearInterval(timer);
-  }, [screen, developing]);
+  }, [screen]);
 
   // Back from the deposit: say so, and tell the tab they paid from.
   useEffect(() => {
@@ -189,11 +189,6 @@ export function AfterFlow({ design, kept, onTotal, onKeepEditing, onStartOver }:
     if (screen === 'grill' && phoneTokenIsOld()) warmPhoneCode();
   }, [screen]);
 
-  // The builder's stage, if it offers a place for the photo.
-  useEffect(() => {
-    if (screen === 'sent') setStage(document.querySelector<HTMLElement>('[data-after-photo]'));
-  }, [screen]);
-
   // ---------- sending ----------
   // Not sent: back to Your grill, where the reason shows and Send works again (a used code can't be typed twice).
   const notSent = (reason: string) => {
@@ -209,8 +204,6 @@ export function AfterFlow({ design, kept, onTotal, onKeepEditing, onStartOver }:
     sending.current = true;
     setBusy('sending');
     setSendError('');
-    // A photo is asked for only once the lead is stored: each costs money.
-    const photo = photoOffered;
     const outcome = await submitLead({
       tenant: tenant.slug,
       configVersion: tenant.version,
@@ -219,7 +212,7 @@ export function AfterFlow({ design, kept, onTotal, onKeepEditing, onStartOver }:
       note: wordsForShop(typedIdea, ideaWords, note, takesIdeas).note || undefined,
       spec,
       preview: design.preview,
-      photo,
+      photo: false,
       turnstile: await human.take(),
       promo: promo?.code,
       website: '',
@@ -247,18 +240,13 @@ export function AfterFlow({ design, kept, onTotal, onKeepEditing, onStartOver }:
     }
     sending.current = false;
     setBusy(null);
-    trackAnalyticsEvent('creator_lead_sent', { lead_id: outcome.receipt.leadId, with_promo: Boolean(promo?.code), photo });
+    trackAnalyticsEvent('creator_lead_sent', { lead_id: outcome.receipt.leadId, with_promo: Boolean(promo?.code), try_on: tryOn });
     rememberName(name);
     saveSent({ tenant: tenant.slug, receipt: outcome.receipt, name: name.trim(), phone: to, at: Date.now() });
     setReceipt(outcome.receipt);
     setSentPhone(to);
-    setSentAt(Date.now());
     setScreen('sent');
-    if (photo) {
-      setPhotoAsked(true);
-      const still = studioPhotoArgs(design);
-      void render.start(still.preview, spec, design.idea?.picture ?? null, still.masks, outcome.receipt, still.photo);
-    }
+    if (tryOn) setTrying(true);
   };
 
   // Send the lead without a verified phone: the shopper's typed number, phone_verified false.
@@ -295,7 +283,10 @@ export function AfterFlow({ design, kept, onTotal, onKeepEditing, onStartOver }:
     setResent(again);
     setResendAt(Date.now() + RESEND_SECONDS * 1000);
     setNow(Date.now());
-    if (!again) setScreen('code');
+    if (!again) {
+      setScreen('code');
+      if (tryOn) warmTryOn();
+    }
   };
 
   const send = () => {
@@ -314,6 +305,7 @@ export function AfterFlow({ design, kept, onTotal, onKeepEditing, onStartOver }:
     if (next === 'sending' && verified) {
       sending.current = true;
       setBusy('sending');
+      if (tryOn) warmTryOn();
       void freshPhoneToken().then((fresh) => deliver(verified.phone, fresh ?? verified.token));
     } else void textCode(phone);
   };
@@ -426,7 +418,7 @@ export function AfterFlow({ design, kept, onTotal, onKeepEditing, onStartOver }:
     }
   };
 
-  // ---------- while the photo develops ----------
+  // ---------- one more thing ----------
   const saveInstagram = async () => {
     const handle = cleanHandle(instagram.value);
     if (!receipt || !handle || handle === sentInstagram.current) return;
@@ -448,11 +440,9 @@ export function AfterFlow({ design, kept, onTotal, onKeepEditing, onStartOver }:
     setEmail((state) => ({ ...state, status: result.ok ? 'done' : 'error', message: result.ok ? `A copy is on its way to ${value}.` : result.error }));
   };
 
-  const photoStatus: PhotoStatus = render.status === 'ready' && render.image ? 'ready' : photoAsked && render.status === 'rendering' ? 'developing' : 'none';
   const save = async () => {
-    const image = render.image ?? design.preview;
     try {
-      const blob = await (await fetch(image)).blob();
+      const blob = await (await fetch(design.preview)).blob();
       const file = new File([blob], `my-grillz.${blob.type.includes('png') ? 'png' : 'jpg'}`, { type: blob.type || 'image/jpeg' });
       if (navigator.canShare?.({ files: [file] })) {
         await navigator.share({ files: [file], title: 'My grillz' });
@@ -466,19 +456,16 @@ export function AfterFlow({ design, kept, onTotal, onKeepEditing, onStartOver }:
       window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
       setSaveMessage('Saved to your downloads.');
     } catch (error) {
-      if ((error as Error)?.name !== 'AbortError') setSaveMessage('Couldn’t save it here. Press and hold the photo to save it.');
+      if ((error as Error)?.name !== 'AbortError') setSaveMessage('Couldn’t save it here. Try again in a moment.');
     }
   };
-
-  const elapsed = sentAt ? (now - sentAt) / 1000 : 0;
-  const photo = <Photo still={design.preview} photo={render.image} status={photoStatus} elapsed={elapsed} />;
 
   return (
     <div className="after" ref={root}>
       {screen === 'grill' && (
         <YourGrill
           shop={shop}
-          photo={photoOffered}
+          tryOn={tryOn}
           headRef={headRef}
           price={tenant.config.pricing.display === 'hidden' || !breakdown ? null : { lines: breakdown.lines, total, quoted: breakdown.quoted ?? [] }}
           delivery={policyAnswer(tenant.config, 'delivery')}
@@ -552,11 +539,8 @@ export function AfterFlow({ design, kept, onTotal, onKeepEditing, onStartOver }:
           shop={shop}
           headRef={headRef}
           phone={sentPhone}
-          photo={stage ? null : photo}
           still={design.preview}
-          finalPhoto={render.image}
-          photoAsked={photoAsked}
-          photoReady={photoStatus === 'ready'}
+          tryOn={tryOn}
           mold={mold}
           fittings={receipt && fittings.length > 1 && (depositState === 'offer' || depositState === 'skipped') ? fittings : []}
           fitPrice={tenant.config.pricing.display === 'hidden' ? null : (id) => tenant.config.pricing.molds?.[id] ?? 0}
@@ -565,7 +549,7 @@ export function AfterFlow({ design, kept, onTotal, onKeepEditing, onStartOver }:
           deposit={depositOn && depositAmount !== null ? { amount: depositAmount, state: depositState, error: depositError, note: depositNote } : null}
           onSkip={() => setDepositState('skipped')}
           onPay={pay}
-          canSave={photoStatus !== 'developing'}
+          onTryOn={() => setTrying(true)}
           onSave={() => void save()}
           saveMessage={saveMessage}
           instagram={instagram}
@@ -578,7 +562,11 @@ export function AfterFlow({ design, kept, onTotal, onKeepEditing, onStartOver }:
           onStartOver={onStartOver}
         />
       )}
-      {screen === 'sent' && !paidElsewhere && stage && createPortal(<div className="after-photo-portal">{photo}</div>, stage)}
+      {trying && (
+        <Suspense fallback={null}>
+          <TryOn design={worn} signature={signature(ownSite, shop, tenant.config.brand.instagram)} onClose={() => setTrying(false)} />
+        </Suspense>
+      )}
       {screen !== 'sent' && <Turnstile key={human.widget} onToken={human.onToken} />}
     </div>
   );

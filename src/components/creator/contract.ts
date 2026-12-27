@@ -2,7 +2,6 @@
 // every track that uses it, and note it in docs/redesign/build/LOG.md.
 import type { Promo } from '../../lib/promo';
 import type { MoldId, RenderSpec } from '../../lib/renderSpec';
-import type { PhotoStill } from '../../lib/photoStage';
 
 /** What the builder hands to the screens after Done. */
 export type CreatorDesign = {
@@ -14,12 +13,10 @@ export type CreatorDesign = {
   total: number;
   /** Deposit in dollars if the shop takes one, else null. */
   deposit: number | null;
-  /** A still of the 3D (data URL) for the lead and the studio photo. */
+  /** A still of the 3D (data URL) for the lead. */
   preview: string;
-  /** Tooth masks for mixed designs (one per tooth group that differs), for a studio photo made without `photo`. */
-  masks?: { kind: string; indices: number[]; mask: string }[];
-  /** The photo stage's still (the exact piece, posed and lit), for the studio photo. */
-  photo?: PhotoStill | null;
+  /** The picture on their photo teeth, for the try-on. */
+  toothPhoto?: string | null;
   /** Their own words and picture when the AI built it, sent to the shop as "their idea". */
   idea?: { words?: string; picture?: string };
 };

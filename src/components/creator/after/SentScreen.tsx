@@ -13,14 +13,10 @@ export type SentScreenProps = {
   shop: string;
   headRef: RefObject<HTMLHeadingElement>;
   phone: string;
-  /** The photo, here when the builder has no place for it on the stage. */
-  photo: ReactNode;
-  /** The still and the photo, for the round pictures in What happens next. */
+  /** The 3D picture, for the round pictures in What happens next. */
   still: string;
-  finalPhoto: string | null;
-  /** A studio photo was asked for, and whether it has arrived. */
-  photoAsked: boolean;
-  photoReady: boolean;
+  /** The design can go on their teeth: the way back to the camera shows. */
+  tryOn: boolean;
   mold: MoldId | undefined;
   /** The fittings to pick from here; empty when there's nothing to choose or the order has started. */
   fittings: MoldId[];
@@ -32,7 +28,7 @@ export type SentScreenProps = {
   deposit: { amount: number; state: DepositState; error: string; note: string } | null;
   onSkip: () => void;
   onPay: () => void;
-  canSave: boolean;
+  onTryOn: () => void;
   onSave: () => void;
   saveMessage: string;
   instagram: FieldState;
@@ -46,13 +42,13 @@ export type SentScreenProps = {
 };
 
 /** What happens next: the four steps after a design is sent. The pictures show only when there's a still here. */
-function NextSteps({ shop, mold, still, finalPhoto }: { shop: string; mold?: MoldId; still?: string; finalPhoto?: string | null }) {
+function NextSteps({ shop, mold, still }: { shop: string; mold?: MoldId; still?: string }) {
   const id = useId();
   const steps: { title: string; hint?: string; thumb: ReactNode }[] = [
     { title: `${shop} texts you`, thumb: <MessageCircle aria-hidden /> },
     { title: 'Fitting', hint: mold && FIT_WORDS[mold].title, thumb: mold ? FIT_ICON[mold] : <Package aria-hidden /> },
     { title: 'They make it', thumb: still && <img alt="" src={still} /> },
-    { title: 'It’s yours', thumb: still && <img alt="" src={finalPhoto ?? still} /> },
+    { title: 'It’s yours', thumb: still && <img alt="" src={still} /> },
   ];
   return (
     <section className="sect" aria-labelledby={`${id}-next`}>
@@ -97,22 +93,21 @@ export function PaidScreen({ shop, onStartOver }: { shop: string; onStartOver: (
   );
 }
 
-/** Screen 3, Sent: the photo develops, the deposit, one small card while it develops, what happens next. */
+/** Screen 3, Sent: the fitting, the deposit, one small card, what happens next. */
 export function SentScreen(props: SentScreenProps) {
   const id = useId();
   const { shop, deposit } = props;
-  const words = sentWords(shop, props.phone, props.photoAsked);
-  const buttons = sentFooter(deposit?.state ?? null, deposit?.amount ?? 0);
+  const words = sentWords(shop, props.phone);
+  const buttons = sentFooter(deposit?.state ?? null, deposit?.amount ?? 0, props.tryOn);
   return (
     <>
       <div className="after-head" aria-live="polite">
         <h2 ref={props.headRef} tabIndex={-1}>
-          {props.photoReady ? words.ready : words.title}
+          {words.title}
         </h2>
         <p className="sub">{words.sub}</p>
       </div>
       <div className="after-body">
-        {props.photo}
         {props.fittings.length > 0 && (
           <section className="sect" aria-labelledby={`${id}-fit`}>
             <h3 className="sec" id={`${id}-fit`}>
@@ -158,7 +153,7 @@ export function SentScreen(props: SentScreenProps) {
 
         <section className="sect" aria-labelledby={`${id}-while`}>
           <h3 className="sec" id={`${id}-while`}>
-            {props.photoAsked && !props.photoReady ? 'While your photo develops' : 'One more thing'}
+            One more thing
           </h3>
           <div className="card">
             <div className="field">
@@ -208,7 +203,7 @@ export function SentScreen(props: SentScreenProps) {
           </div>
         </section>
 
-        <NextSteps shop={shop} mold={props.mold} still={props.still} finalPhoto={props.finalPhoto} />
+        <NextSteps shop={shop} mold={props.mold} still={props.still} />
 
         <button type="button" className="link" onClick={props.onStartOver}>
           Start a new build
@@ -227,8 +222,8 @@ export function SentScreen(props: SentScreenProps) {
               type="button"
               className={`cta${button.ghost ? ' ghost' : ''}`}
               aria-busy={button.busy || undefined}
-              disabled={button.busy || (button.action === 'save' && !props.canSave)}
-              onClick={button.action === 'skip' ? props.onSkip : button.action === 'pay' ? props.onPay : props.onSave}
+              disabled={button.busy}
+              onClick={button.action === 'skip' ? props.onSkip : button.action === 'pay' ? props.onPay : button.action === 'tryon' ? props.onTryOn : props.onSave}
             >
               {button.label}
             </button>

@@ -99,26 +99,14 @@ const askAI = async (field: string, text: string) => {
 const after = () => seen.after as AfterFlowProps;
 
 describe('CreatorApp — Done', () => {
-  it('draws no tooth masks when the photo still was taken', async () => {
+  it('draws no studio-photo stills or masks: the try-on replaced that photo', async () => {
     await open();
     await app.tap('Two-tone');
     await app.tap('Extras:');
     await app.tap('Done');
-    expect(after().design.photo).toEqual({ image: 'data:still', labels: 'data:labels' });
-    expect(after().design.masks).toBeUndefined();
+    expect(after().design.toothPhoto).toBeNull();
     expect(mocks.captureToothMask).not.toHaveBeenCalled();
-  });
-  it('draws them when it could not be taken', async () => {
-    mocks.capturePhotoStill.mockImplementation(() => {
-      throw new Error('no canvas');
-    });
-    await open();
-    await app.tap('Two-tone');
-    await app.tap('Extras:');
-    await app.tap('Done');
-    expect(after().design.photo).toBeNull();
-    expect(after().design.masks?.length).toBe(mocks.captureToothMask.mock.calls.length);
-    expect(after().design.masks?.length).toBeGreaterThan(0);
+    expect(mocks.capturePhotoStill).not.toHaveBeenCalled();
   });
 });
 

@@ -21,7 +21,8 @@ vi.mock('../../../../lib/leads', () => ({ submitLead: mocks.submitLead, addToLea
 vi.mock('../../../../lib/phoneAuth', () => mocks);
 vi.mock('../../../../lib/analytics', () => ({ trackAnalyticsEvent: vi.fn(), analyticsContext: () => ({}) }));
 vi.mock('../../../../lib/turnstile', () => ({ TURNSTILE_SITE_KEY: 'site-key' }));
-vi.mock('../../../../lib/hooks/useAiRender', () => ({ useAiRender: () => ({ status: 'idle', image: null, rendersLeft: 3, start: vi.fn() }) }));
+vi.mock('../../../../tryon/TryOn', () => ({ default: ({ signature }: { signature: string }) => `camera: ${signature}` }));
+vi.mock('../../../../tryon/watcher', () => ({ warmWatcher: () => Promise.resolve(null) }));
 
 import { AfterFlow } from '../AfterFlow';
 
@@ -73,7 +74,7 @@ const open = (over: Partial<CreatorDesign> = {}, template = 'full', kept?: After
 const refused = (code: string, error = 'Something went wrong. Please try again.'): LeadOutcome => ({ ok: false, code, error });
 const accepted: LeadOutcome = { ok: true, receipt: { leadId: 'lead-1', token: 'receipt' } };
 const sent = () => mocks.submitLead.mock.calls.map(([submission]) => submission as LeadSubmission);
-const send = 'Get my free photo';
+const send = 'See it on my teeth';
 
 beforeEach(() => {
   store.clear();
@@ -120,6 +121,33 @@ describe('AfterFlow — sending', () => {
     await settle();
     expect(sent().at(-1)).toMatchObject({ name: 'Marcus' });
     expect(kept.current).toBeNull();
+  });
+
+  it('opens the camera only once the design is sent, signed with the shop', async () => {
+    mocks.submitLead.mockResolvedValue(accepted);
+    const flow = open();
+    await toCode(flow);
+    expect(flow.text()).not.toContain('camera: ');
+    flow.type('one-time-code', '123456');
+    await settle(60);
+    expect(sent()[0]).toMatchObject({ photo: false, phoneToken: 'proof' });
+    expect(flow.text()).toContain('camera: Designed at');
+  });
+
+  it('a design with no top front teeth is sent as before, without a camera', async () => {
+    mocks.submitLead.mockResolvedValue(accepted);
+    const flow = open({ spec: { ...design.spec, teeth: [{ ...design.spec.teeth[0], index: 23 }] } });
+    await settle();
+    expect(flow.button(send)).toBeUndefined();
+    flow.type('given-name', 'Marcus');
+    flow.type('tel-national', '5550123456');
+    await settle();
+    flow.tap('Send to Test Shop');
+    await settle();
+    flow.type('one-time-code', '123456');
+    await settle(60);
+    expect(sent()).toHaveLength(1);
+    expect(flow.text()).not.toContain('camera: ');
   });
 
   it('keeps a new number typed over the remembered one through "Keep editing"', async () => {

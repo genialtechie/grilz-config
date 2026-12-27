@@ -13,8 +13,7 @@ import { randomizeDesign } from '../../lib/randomize';
 import { hasDesignHash, saveDesign, startingDesign } from '../../lib/savedDesign';
 import { describeBuild } from '../../lib/describe';
 import { confirmPhoneCode, forgetPhone, freshPhoneToken, rememberedPhone, startPhoneCode } from '../../lib/phoneAuth';
-import { METALS, SETTINGS, STYLES, VISION_MAX, groupTeeth as groupSpecTeeth, label, planMasks, type ToothDesign } from '../../lib/renderSpec';
-import type { PhotoStill } from '../../lib/photoStage';
+import { METALS, SETTINGS, STYLES, VISION_MAX, groupTeeth as groupSpecTeeth, label, type ToothDesign } from '../../lib/renderSpec';
 import type { Frame, ToothCustomization, ViewRequest } from '../../lib/types';
 import type { AfterDraft, CreatorDesign } from './contract';
 import { AfterFlow } from './after/AfterFlow';
@@ -436,29 +435,13 @@ export default function CreatorApp() {
     const spec = toSpec(design);
     if (!spec) return;
     let preview = '';
-    let masks: CreatorDesign['masks'];
-    let photo: PhotoStill | null = null;
     try {
       // The capture code comes with three.js, so it loads with the 3D, not with the panel.
-      const { capturePreview, captureToothMask } = await import('../../lib/capturePreview');
-      const { capturePhotoStill } = await import('../../lib/photoStage');
+      const { capturePreview } = await import('../../lib/capturePreview');
       if (three.current) {
         const state = three.current;
         inRestPose(state.scene, () => {
           preview = capturePreview(state, spec.teeth.map((t) => t.index), groupSpecTeeth(spec.teeth).length > 1);
-          // The photo stage's still: the exact piece, posed and lit for the AI photo.
-          try {
-            photo = capturePhotoStill(state, spec.teeth.map((t) => t.index));
-          } catch {
-            photo = null;
-          }
-          // Only the photo made without a still uses masks: one per tooth group that differs (MAG-76). Each is slow to draw.
-          if (!photo)
-            masks = planMasks(spec).map((plan) => ({
-              kind: plan.kind,
-              indices: plan.indices,
-              mask: captureToothMask(state, plan.indices, plan.kind === 'fangs' ? 90 : 0),
-            }));
         });
         state.invalidate();
       }
@@ -476,8 +459,7 @@ export default function CreatorApp() {
       total,
       deposit: depositFor(config.deposit, total, config.pricing.display),
       preview,
-      masks,
-      photo,
+      toothPhoto: photo,
       ...(words || picture ? { idea: { ...(words ? { words } : {}), ...(picture ? { picture } : {}) } } : {}),
     });
     trackAnalyticsEvent('creator_done', { teeth: spec.teeth.length, total, seconds: Math.round(performance.now() / 1000) });
@@ -1241,11 +1223,6 @@ export default function CreatorApp() {
               {pk.length > 0 && <b>{selectionWord(design.teeth, pk)}</b>}
             </button>
           </div>
-        )}
-
-        {mode === 'after' && frame && (
-          // Where the studio photo develops (the after flow looks for this): the free part of the stage.
-          <div className="after-spot" data-after-photo style={{ top: 0, left: frame.left, width: frame.right - frame.left, height: frame.bottom }} />
         )}
 
         {bubble && <QuickQuestion ref={bubbleEl} bubble={bubble} onAnswer={answer} onClose={closeBubble} onUndo={undoBubble} />}

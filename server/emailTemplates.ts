@@ -328,7 +328,7 @@ export async function welcomeEmail({ shop, slug, link, origin, trialDays, claime
     h(Headline, { brand, align: 'center', size: 54, text: 'Your builder is *live*' }),
     h(Illustration, { src: `${origin.replace(/\/$/, '')}/assets/mascot/karat-wink.png`, width: 216, alt: 'Karat, the VVS Lab mascot, winking' }),
     h(Paragraph, { brand, margin: '18px 0 16px' }, 'Hey there,'),
-    h(Paragraph, { brand }, `${shop} now has its own 3D grillz builder at `, h('strong', null, `${host(origin)}/b/${slug}`), '. Customers design their set, see your prices and send it straight to you, with a studio photo.'),
+    h(Paragraph, { brand }, `${shop} now has its own 3D grillz builder at `, h('strong', null, `${host(origin)}/b/${slug}`), '. Customers design their set, see your prices, send it straight to you and try it on with their camera.'),
     h(Paragraph, { brand }, `${next} Your free trial runs ${trialDays} days.`),
     h(CTA, { brand, href: link }, claimed ? 'Open my dashboard' : 'Set my prices'),
     code ? codeBlock(brand, code) : null,
