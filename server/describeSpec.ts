@@ -56,7 +56,7 @@ export type DescribePlan = {
     opal: string | null;
     /** A diamond grade tier on iced teeth (MAG-210). Null keeps the current one. */
     grade: string | null;
-    /** A PVD colour coat on plain teeth (MAG-210). Null keeps the current one. */
+    /** A PVD colour coat on plain or iced teeth (MAG-210). Null keeps the current one. */
     pvd: string | null;
   };
   /**
@@ -222,7 +222,7 @@ export function planInstructions(catalog: Catalog, shopName: string): string {
     shop.extras.length ? optionLines('Tooth decorations (named extras, cut into plain teeth — separate from charms)', shop.extras) : 'Tooth decorations: not sold',
     shop.grades.length ? optionLines('Diamond grades (iced teeth only, per tooth on top of the stone)', shop.grades) : 'Diamond grades: not sold',
     shop.gems.length ? optionLines('Coloured stones (iced teeth only)', shop.gems) : 'Coloured stones: not sold',
-    shop.pvd ? optionLines('PVD colour coats (free, on plain teeth only)', PVD_COLORS) : 'PVD colour coat: not sold',
+    shop.pvd ? optionLines('PVD colour coats (free, on plain or iced teeth)', PVD_COLORS) : 'PVD colour coat: not sold',
     '',
     'Rules:',
     '- teeth.top and teeth.bottom: how many teeth are covered on each row (0 to 16), counted from the middle out. "6 x 6" or "6 on 6" is 6 top and 6 bottom; a "full set" is 16 and 16; "8 top" leaves the bottom as it is (null). Null keeps the current count.',
@@ -243,7 +243,7 @@ export function planInstructions(catalog: Catalog, shopName: string): string {
     shop.gems.length
       ? '- gem: a coloured stone on iced teeth, only when they ask for one. layout "centre" is one larger stone in the middle of each tooth with white stones round it (the usual when they name a few teeth, like "a ruby on each fang"); "full" is every stone on the tooth in that colour ("all ruby"). teeth: "canines" for fangs or canines, "front_two", "front_six" or "all". stone "none" takes coloured stones off. Null keeps the current ones. Coloured stones are not the look.stone: leave that as it is for the white stones.'
       : '',
-    shop.pvd ? '- pvd: a free colour coat on plain teeth only — never on iced teeth (covered in stones) or photo teeth (it would hide the picture). Null keeps the current coat.' : '',
+    shop.pvd ? '- pvd: a free colour coat on plain or iced teeth (on iced teeth it colours the metal around the stones) — never on photo teeth (it would hide the picture). Null keeps the current coat.' : '',
     `- Anything they ask for that is not in the catalogue (${shop.gems.length ? 'coloured stones not listed' : 'other stones like rubies or coloured stones'}, black gold, titanium, karats not listed, chains, ${shop.charms.length ? 'logos' : 'charms'}, enamel...): pick the closest option that is, and add one short plain sentence to differences saying what is different, like "${shop.gems.length ? 'No titanium here, so platinum, the closest match.' : 'No rubies here, so moissanite, the closest match.'}" Do not mention ids.`,
     '- With a picture: describe what you see in it using the catalogue (metal colour, iced or plain, how many teeth). If the picture is not grillz, keep everything (all null) and say so in differences.',
     '- If the request is not about grillz, keep everything (all null) and add "This builds grillz only." to differences.',
@@ -325,9 +325,9 @@ function fitTooth(tooth: ToothDesign, config: TenantConfig, notes: Set<string>):
     delete next.gem;
     delete next.gemLayout;
   }
-  // A PVD coat tints plain metal only (MAG-214), and only where the shop offers it.
-  if (next.pvd && !(next.type === 'plain' && catalog.pvd)) {
-    if (next.type !== 'plain') notes.add('A PVD coat only goes on plain teeth, so it came off.');
+  // A PVD coat goes on plain or iced teeth (MAG-214), and only where the shop offers it.
+  if (next.pvd && !(next.type !== 'photo' && catalog.pvd)) {
+    if (next.type === 'photo') notes.add('A PVD coat would hide the photo, so it came off.');
     delete next.pvd;
   }
   if (next.type === 'iced') {

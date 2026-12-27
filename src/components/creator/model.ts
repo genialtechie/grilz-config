@@ -247,7 +247,7 @@ export type Choice =
   | { g: 'stone'; k: ToothDesign['stone'] }
   /** A named tooth decoration, toggled on/off (MAG-210): per-tooth, plain teeth only — never on iced. */
   | { g: 'extra'; k: ExtraId }
-  /** A PVD colour coat, or 'none' to take it off (MAG-210): plain teeth only, free on any metal. */
+  /** A PVD colour coat, or 'none' to take it off (MAG-210): plain and iced teeth, free on any metal. */
   | { g: 'pvd'; k: PvdColorId | 'none' }
   /** A diamond grade tier, or 'none' for the stone's standard quality (MAG-210): iced teeth only, and only the tiers for the tooth's stone. */
   | { g: 'grade'; k: GradeId | 'none' }
@@ -282,11 +282,11 @@ export function chosen(t: ToothDesign, c: Choice): ToothDesign {
       x.setting = c.k;
       // Stones keep a frame that takes them (open face, opals); any other finish becomes solid.
       if (!ICED_FINISHES.includes(x.style)) x.style = 'solid';
-      // Iced teeth take no named extras and no coat (MAG-204 review): the
+      // Iced teeth take no named extras (MAG-204 review): the
       // face is covered edge to edge. The engine ignores them and the parse
       // boundary strips them; dropping them here keeps the design honest.
+      // The coat stays: it colours the metal around the stones.
       delete x.extras;
-      delete x.pvd;
     }
   }
   if (c.g === 'stone') {
@@ -305,8 +305,8 @@ export function chosen(t: ToothDesign, c: Choice): ToothDesign {
     }
   }
   if (c.g === 'pvd') {
-    // Plain teeth only, and free: on any other tooth the choice does nothing.
-    if (x.type === 'plain') {
+    // Plain and iced teeth, and free: a photo tooth takes none.
+    if (x.type !== 'photo') {
       if (c.k === 'none') delete x.pvd;
       else x.pvd = c.k;
     }
@@ -350,11 +350,10 @@ export function apply(shop: Shop, d: Design, targets: readonly number[], c: Choi
   return { ...d, designs, base };
 }
 
-/** The quick question's stones on a tooth: always a solid frame, and as in `chosen`, no extras or coat under them. */
+/** The quick question's stones on a tooth: always a solid frame, and as in `chosen`, no extras under them; a coat stays. */
 export function quickStones(t: ToothDesign, setting: ToothDesign['setting']): ToothDesign {
   const x: ToothDesign = { ...t, type: 'iced', setting, style: 'solid' };
   delete x.extras;
-  delete x.pvd;
   return x;
 }
 

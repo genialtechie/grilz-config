@@ -456,7 +456,7 @@ export function PartBody(props: Props) {
         {catalog.pvd && (
           <>
             <p className="lab">PVD colour coat</p>
-            {cc.type === 'plain' ? (
+            {cc.type !== 'photo' ? (
               <>
                 <div className="chips" role="group" aria-label="PVD colour coat">
                   <Chip label="None" on={!cc.pvd} onClick={() => choose({ g: 'pvd', k: 'none' })} />
@@ -474,10 +474,10 @@ export function PartBody(props: Props) {
                     />
                   ))}
                 </div>
-                <p className="note">Free on any metal — the coat tints the metal, it never changes the price.</p>
+                <p className="note">{cc.type === 'iced' ? 'Free. The coat colours the metal around your stones.' : 'Free on any metal — the coat tints the metal, it never changes the price.'}</p>
               </>
             ) : (
-              <p className="locked">PVD coats plain teeth. Iced teeth are covered in stones, and a coat would hide a photo.</p>
+              <p className="locked">A coat would hide your photo.</p>
             )}
           </>
         )}

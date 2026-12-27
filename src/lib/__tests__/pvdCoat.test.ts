@@ -50,19 +50,17 @@ describe('PVD colour coat (MAG-214)', () => {
     expect(describeTooth(cut)).toBe('Yellow gold 10K · Diamond-cut · Black PVD coat');
   });
 
-  it('the coat never applies to iced or photo teeth — not charged, not described, stripped on parse', () => {
-    // Decision: the whole face is covered edge to edge in stones, so there
-    // is no metal to coat — the same rule as named extras (MAG-204). A coat
-    // would also hide a photo.
+  it('the coat stays on iced teeth for free, in the metal around the stones, and never on photo teeth', () => {
+    // Haleem, Dec 26: adding diamonds must not take the coat off. A coat would hide a photo.
     const iced: TenantPricing = { ...LUCKEY, icedPerTooth: { moissanite: { '10k': 300 } } };
     const teeth = setOf(6, 'yellow', '10k', { type: 'iced', style: 'solid', pvd: 'pink' });
     expect(line(iced, teeth, 'Iced')).toEqual({ label: 'Iced · 6 teeth', amount: 1800 });
     expect(line(iced, teeth, 'PVD')).toBeUndefined();
     expect(quote(iced, teeth).total).toBe(6 * 300 + 50);
-    expect(describeTooth({ ...tooth('yellow', '10k'), type: 'iced', pvd: 'pink' })).not.toContain('PVD');
-    expect(describeSpec({ ...DEFAULT_SET, teeth })).not.toContain('PVD');
+    expect(describeTooth({ ...tooth('yellow', '10k'), type: 'iced', pvd: 'pink' })).toContain('Pink PVD coat');
+    expect(describeSpec({ ...DEFAULT_SET, teeth })).toContain('pink PVD colour coat so the rim, prongs');
     const parsedIced = parseRenderSpec({ ...DEFAULT_SET, teeth: [{ ...tooth('yellow', '10k'), index: 5, type: 'iced', pvd: 'pink' }] }, PVD_CATALOG);
-    expect(parsedIced?.teeth[0].pvd).toBeUndefined();
+    expect(parsedIced?.teeth[0].pvd).toBe('pink');
     const parsedPhoto = parseRenderSpec({ ...DEFAULT_SET, teeth: [{ ...tooth('yellow', '10k'), index: 5, type: 'photo', pvd: 'pink' }] }, PVD_CATALOG);
     expect(parsedPhoto?.teeth[0].pvd).toBeUndefined();
     // Plain teeth keep it.
