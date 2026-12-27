@@ -37,3 +37,16 @@ describe('announcements', () => {
     expect(dueAnnouncements(Date.parse('2026-12-09T00:00:00Z')).map((item) => item.id)).not.toContain(holiday.id);
   });
 });
+
+describe('the try-on and flash sale note', () => {
+  const note = ANNOUNCEMENTS.find((item) => item.id === '2026-12-try-on-flash-49') as Announcement;
+  it('says the price after the offer, how it ends and what is going away', async () => {
+    const email = await announcementEmail(note, 'https://vvslab.io', 'https://example.com/u');
+    for (const words of ['FLASH49', 'first 3 months, then $149', '5 shops', 'january 10 at 9pm eastern', 'cancel any time', 'AI photos aren’t part of the plan anymore', 'https://example.com/u']) expect(email.text).toContain(words);
+    expect(email.html).toContain('https://vvslab.io/dashboard?utm_source=email');
+  });
+  it('goes out on one of the daily runs before the sale ends, never after', () => {
+    expect(dueAnnouncements(Date.parse('2026-12-28T14:07:00Z')).map((item) => item.id)).toContain(note.id);
+    expect(dueAnnouncements(Date.parse('2027-01-11T14:07:00Z')).map((item) => item.id)).not.toContain(note.id);
+  });
+});

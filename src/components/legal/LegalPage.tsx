@@ -4,7 +4,7 @@ import './legal.css';
 // /privacy and /terms. Plain-language first drafts; have counsel review before
 // relying on them. Update UPDATED when the text changes.
 
-const UPDATED = 'October 18, 2026';
+const UPDATED = 'December 27, 2026';
 const CONTACT = 'salesteam@magpollo.com';
 
 function Page({ title, children }: { title: string; children: ReactNode }) {
@@ -65,8 +65,8 @@ export function TermsPage() {
       <h2>The service</h2>
       <ul>
         <li>A builder at your own link (and optionally your own domain or website) where customers design grillz with your options and prices.</li>
-        <li>Each design request delivered to your inbox and dashboard with the design, a 3D image, an AI studio photo and the customer's contact.</li>
-        <li>A monthly allowance of AI photos, set by your plan. When it runs out, customers still send designs and see the 3D image instead of a photo.</li>
+        <li>Each design request delivered to your inbox and dashboard with the design, a 3D image and the customer's contact.</li>
+        <li>Customers can see their design on their own teeth with their camera, and share a photo or video of it. We don't receive or keep those pictures.</li>
       </ul>
 
       <h2>Price</h2>
@@ -78,7 +78,7 @@ export function TermsPage() {
         <li>Prices, quotes, deposits, production and delivery are between you and your customer. The builder's estimate is based on the prices you set, and you confirm the final price.</li>
         <li>Keep your prices and options up to date, and reply to customers who send you designs.</li>
         <li>Don't use the builder to collect information for anything other than quoting and making the customer's order, and don't upload content you don't have the rights to.</li>
-        <li>Tell your customers that studio photos are AI-generated from their design. The builder already says so.</li>
+        <li>Tell your customers that the try-on is a preview, and the finished piece may look different.</li>
       </ul>
 
       <h2>Customer information</h2>

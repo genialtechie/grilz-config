@@ -89,6 +89,26 @@ export const ANNOUNCEMENTS: Announcement[] = [
     after: ['not sure if its right for your shop? hit reply and tell me how youre taking orders right now. i read these myself.'],
     ps: 'p.s. this is early access, so HOLIDAY299 works right now, before the holiday rush. and yes, your jeweler friend can use it too.',
   },
+  {
+    // The try-on replaces the AI studio photo in the new builder, so shops hear of the change, with the flash sale.
+    // FLASH49 has to exist in Stripe first: $100 off for 3 months, 5 uses, ends Jan 10 2027 9pm Eastern.
+    id: '2026-12-try-on-flash-49',
+    sendAt: '2026-12-28T00:00:00Z',
+    audience: 'all',
+    from: 'founder',
+    subject: 'your customers can try their grillz on now',
+    preheader: 'on their own teeth, with their camera. plus $49 a month for 5 shops.',
+    paragraphs: [
+      'hey,',
+      'haleem here, from vvs lab. the builder got something new. after a customer sends you a design, their camera opens and they see that exact set on their own top front teeth. they can share a photo or video of it, with your shop’s instagram or name on it.',
+      '**what’s changing:** in the new builder this replaces the AI studio photo, so the monthly AI photos aren’t part of the plan anymore. you still get every design with the 3D picture, the full spec, the price they saw and their number. the terms page is updated.',
+      'if your shop is on our older builder, you don’t have this yet. reply “switch me” and i’ll move you over.',
+      '**flash sale, 5 shops only:** $49 a month for your first 3 months, then $149. put in the code **FLASH49** when you check out. it ends when 5 shops take it, or sunday january 10 at 9pm eastern.',
+    ],
+    cta: { label: 'Get it for $49 a month', path: '/dashboard' },
+    after: ['sign in giving you trouble? reply to this and i’ll send you a link that goes straight to checkout.'],
+    ps: 'p.s. want to see it on your own teeth first? go to vvslab.io/configurator on your phone, build a set and tap done. the plan renews monthly at $149 after the 3 months, and you can cancel any time.',
+  },
 ];
 
 const WINDOW_DAYS = 7;
