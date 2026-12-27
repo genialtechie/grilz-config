@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { billingCheckout, enforceBilling, handleDeposit, handleStripeWebhook } from '../billing';
+import { billingCheckout, enforceBilling, handleDeposit, handleStripeWebhook, payLink } from '../billing';
 import { handleDashboard } from '../dashboard';
 import { createDb } from '../db';
 import { leadToken } from '../leads';
@@ -100,6 +100,45 @@ describe('Stripe Checkout keys', () => {
     expect(sent[1].key).not.toBe(sent[0].key);
     expect(sent[3]).toEqual(sent[2]);
     expect(sent[4].key).not.toBe(sent[3].key);
+  });
+});
+
+describe('the straight-to-checkout link', () => {
+  const lapsed = (extra: Row = {}) => shop({ status: 'paused', plan: 'trial', billing_status: 'none', stripe_subscription_id: null, trial_ends_at: new Date(Date.now() - 3 * DAY).toISOString(), ...extra });
+  const promo = (ids: string[]) => services((call) => (call.path === '/v1/promotion_codes' ? { data: ids.map((id) => ({ id })) } : { id: 'cs_1', url: 'https://stripe.test/pay' }));
+  const sent = (calls: Call[]) => calls.filter((call) => call.path === '/v1/checkout/sessions').map((call) => new URLSearchParams(call.raw));
+
+  it('opens Checkout for that shop with the discount applied, and nothing about the owner', async () => {
+    const calls = fakeSupabase({ tenants: [lapsed()] }, promo(['promo_1']));
+    expect(await payLink('gold', 'FLASH49', env)).toMatchObject({ status: 200, body: { url: 'https://stripe.test/pay' } });
+    const [form] = sent(calls);
+    expect(form.get('discounts[0][promotion_code]')).toBe('promo_1');
+    expect(form.has('allow_promotion_codes')).toBe(false);
+    expect(form.get('subscription_data[metadata][tenant_id]')).toBe(TENANT);
+    expect(form.has('customer') || form.has('customer_email')).toBe(false);
+  });
+
+  it('paying through it switches the paused shop on, with its new Stripe customer', async () => {
+    const tables = { tenants: [lapsed()] };
+    const paid = { id: 'sub_9', status: 'active', customer: 'cus_new', metadata: { tenant_id: TENANT }, items: { data: [{ current_period_end: 1_900_000_000 }] } };
+    fakeSupabase(tables, services(() => paid));
+    await webhook('customer.subscription.created', paid);
+    expect(tables.tenants[0]).toMatchObject({ status: 'live', plan: 'paid', billing_status: 'active', stripe_customer_id: 'cus_new' });
+  });
+
+  it('says so when the offer has ended, instead of charging the full price', async () => {
+    const calls = fakeSupabase({ tenants: [lapsed()] }, promo([]));
+    expect(await payLink('gold', 'FLASH49', env)).toMatchObject({ status: 410, body: { next: '/pay/gold' } });
+    expect(sent(calls)).toHaveLength(0);
+    await payLink('gold', null, env);
+    expect(sent(calls)[0].get('allow_promotion_codes')).toBe('true');
+  });
+
+  it('never sells a second plan, and refuses shops that are not there', async () => {
+    const calls = fakeSupabase({ tenants: [shop(), shop({ id: LEAD, slug: 'gone', status: 'offboarded' })] }, promo(['promo_1']));
+    expect(await payLink('gold', 'FLASH49', env)).toMatchObject({ status: 200, body: { url: 'https://vvslab.io/dashboard/gold' } });
+    for (const slug of ['gone', 'nobody', '../x', null]) expect((await payLink(slug, null, env)).status).toBe(404);
+    expect(sent(calls)).toHaveLength(0);
   });
 });
 

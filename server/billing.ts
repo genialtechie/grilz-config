@@ -121,6 +121,55 @@ export async function billingCheckout(db: Db, env: BillingEnv, tenantId: string,
   }
 }
 
+/**
+ * /pay/<shop>?code=… : straight to Checkout for the plan, without signing in, for
+ * an owner who can't get into the dashboard. The code comes already applied.
+ * Anyone with the link can open it, so it says nothing about the shop: no owner
+ * email on the checkout page, and a shop that has a plan just goes to its dashboard.
+ * The subscription carries the shop's id, so the webhook switches the shop on.
+ */
+export async function payLink(slug: string | null, code: string | null, env: BillingEnv): Promise<ApiResult> {
+  const missing = reply(404, { error: 'not_found', message: 'This link isn’t right. Message VVS Lab and we’ll send you a new one.' });
+  if (!slug || !/^[a-z0-9-]{1,60}$/.test(slug)) return missing;
+  if (code && !/^[A-Za-z0-9]{3,30}$/.test(code)) return missing;
+  if (!env.STRIPE_PRICE_ID || !hasDb(env)) return reply(503, { error: 'not_configured', message: 'Payments aren’t available right now. Try again in a minute.' });
+  try {
+    const db = createDb(env);
+    const [tenant] = await db.select<Tenant>('tenants', { slug: `eq.${slug}`, kind: 'eq.shop', status: 'neq.offboarded', select: TENANT, limit: '1' });
+    if (!tenant) return missing;
+    if (hasCard(tenant)) return reply(200, { url: `${origin(env)}/dashboard/${tenant.slug}` });
+    let promotion: string | undefined;
+    if (code) {
+      const found = await stripe<{ data?: { id: string }[] }>(env, 'GET', '/v1/promotion_codes', { code, active: true, limit: 1 });
+      promotion = found.data?.[0]?.id;
+      // Never quietly charge the full price to someone who was sent a discount.
+      if (!promotion) return reply(410, { error: 'code_ended', message: 'This offer has ended. You can still start your plan at the regular price.', next: `/pay/${tenant.slug}` });
+    }
+    const exactEnd = checkoutTrialEnd(tenant);
+    const trialEnd = exactEnd === null ? null : Math.floor(exactEnd / TAP_SECONDS) * TAP_SECONDS;
+    const session = await stripe<{ url: string }>(
+      env,
+      'POST',
+      '/v1/checkout/sessions',
+      {
+        mode: 'subscription',
+        client_reference_id: tenant.id,
+        line_items: [{ price: env.STRIPE_PRICE_ID, quantity: 1 }],
+        subscription_data: { metadata: { tenant_id: tenant.id }, trial_end: trialEnd ?? undefined },
+        metadata: { tenant_id: tenant.id, purpose: 'plan' },
+        // Stripe takes one or the other: a code already applied, or a box to type one in.
+        ...(promotion ? { discounts: [{ promotion_code: promotion }] } : { allow_promotion_codes: true }),
+        success_url: `${origin(env)}/b/${tenant.slug}`,
+        cancel_url: `${origin(env)}/pricing`,
+      },
+      { idempotencyKey: `pay-${tenant.id}-${promotion ?? 'full'}-${trialEnd ?? 'now'}-${Math.floor(Date.now() / (TAP_SECONDS * 1000))}` },
+    );
+    return reply(200, { url: session.url });
+  } catch (error) {
+    return stripeFail(error);
+  }
+}
+
 /** The Stripe customer portal: change card, see invoices, cancel. */
 export async function billingPortal(db: Db, env: BillingEnv, tenantId: string): Promise<ApiResult> {
   const tenant = await tenantById(db, tenantId);
