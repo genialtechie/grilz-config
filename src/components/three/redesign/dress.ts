@@ -26,7 +26,7 @@ export type ToothLook = {
   /** The finish on a plain cap; 'open' on any cap (an iced open face is a frame of stones); 'opal' on a plain or iced cap. */
   style: Finish | 'open' | 'opal';
   opal: OpalId;
-  /** A PVD colour coat on a plain cap (MAG-210): the cap is coated in this colour, free. Null = bare metal. */
+  /** A PVD colour coat (MAG-210), free: the cap is coated in this colour, and on an iced cap the rims and beads too. Null = bare metal. */
   pvd: PvdColorId | null;
   setting: SettingId;
   /** A coloured stone on an iced tooth: one in the centre, or every stone. */
@@ -60,8 +60,7 @@ export function toothLook(customization: ToothCustomization | undefined): ToothL
     type,
     style: customization.style ? STYLE[customization.style] : 'solid',
     opal: customization.opal ?? 'white',
-    // A coat only lives on a plain tooth (toothCustomization already keeps it
-    // off iced and photo teeth), and the cap is coated in it (look.ts).
+    // toothCustomization already keeps it off photo teeth; the cap is coated in it (look.ts).
     pvd: customization.pvd ?? null,
     setting: customization.setting ?? 'honeycomb',
     gem: type === 'iced' ? customization.gem ?? null : null,
@@ -127,6 +126,8 @@ export function dressTooth(slot: ToothSlot, look: Look, t: ToothLook | null): bo
   const gold = look.matFor(t.metal, t.karat, 'solid');
   const plain = t.type === 'plain';
   const iced = t.type === 'iced';
+  // Rims and the beads that hold stones wear the tooth's coat, open faces included.
+  const frame = t.pvd ? look.matFor(t.metal, t.karat, 'solid', null, t.pvd) : gold;
   // A standalone shape has no cap behind it, so no frame either.
   const open = t.style === 'open' && t.type !== 'photo' && t.shape?.look !== 'piece';
   // Iced opal: a solid cap, one ring of stones round the frame as on an iced open face, the opal in the window.
@@ -143,26 +144,26 @@ export function dressTooth(slot: ToothSlot, look: Look, t: ToothLook | null): bo
   cap.material = look.matFor(t.metal, t.karat, finish, (t.shape && shapeCapMask(def, rise, slot.upper, t.shape.id, t.shape.look)) ?? (open ? maskTex(def, rise) : null), t.pvd, t.faceCut && faceCut(def, t.faceCut));
   // Kept, to put back after the tooth has shown as picked.
   cap.userData.dressed = cap.material;
-  if (open) mesh(rimGeo(def, rise, WIN, 0.15), gold);
+  if (open) mesh(rimGeo(def, rise, WIN, 0.15), frame);
   if (iced) {
     const layout = stoneLayout(def, rise, t.setting, open || icedOpal, t.gem?.layout === 'centre');
     const stones = new THREE.Group();
     stones.name = STONES;
     stones.add(instanced(gemGeo, t.gem?.layout === 'full' ? look.gemMat(t.gem.id) : look.diamondMat, layout.stones));
     if (layout.centre && t.gem) stones.add(instanced(centreGemGeo, look.gemMat(t.gem.id), [layout.centre]));
-    if (layout.beads.length) stones.add(instanced(beadGeo, gold, layout.beads));
+    if (layout.beads.length) stones.add(instanced(beadGeo, frame, layout.beads));
     deco.add(stones);
-    mesh(rimGeo(def, rise, RIM, TUBE), gold);
+    mesh(rimGeo(def, rise, RIM, TUBE), frame);
     slot.spots = layout.spots;
   }
   if (plain && t.style === 'opal') {
     mesh(sharedPatch(def, rise, OPAL_INSET, 0.1), look.opalMat(t.opal));
-    mesh(rimGeo(def, rise, OPAL_INSET, 0.16), gold);
+    mesh(rimGeo(def, rise, OPAL_INSET, 0.16), frame);
   }
   if (icedOpal) {
     // The opal fills the open face's window, inside the ring of stones, with the same thin inner rim.
     mesh(sharedPatch(def, rise, WIN, 0.1), look.opalMat(t.opal));
-    mesh(rimGeo(def, rise, WIN, 0.15), gold);
+    mesh(rimGeo(def, rise, WIN, 0.15), frame);
   }
   // The picture itself is laid across the whole run of photo teeth (overlays.ts); the rim is the tooth's own.
   if (t.type === 'photo') mesh(rimGeo(def, rise, PHOTO_INSET, 0.13), gold);

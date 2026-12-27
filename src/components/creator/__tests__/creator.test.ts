@@ -151,12 +151,19 @@ describe('the design', () => {
     expect(partValue(d, 'stones', [6, 7])).not.toContain(grade);
     expect(partValue(d, 'stones')).not.toContain(grade);
   });
-  it('the quick question’s stones take the extras and the coat off, as the Stones part does', () => {
+  it('the quick question’s stones take the extras off and keep the coat, as the Stones part does', () => {
     const plain = { ...blankDesign(shop).base, extras: ['heart' as const], pvd: 'black' as const };
     const iced = quickStones(plain, 'mosaic');
     expect(iced).toMatchObject({ type: 'iced', setting: 'mosaic', style: 'solid' });
     expect(iced).not.toHaveProperty('extras');
-    expect(iced).not.toHaveProperty('pvd');
+    expect(iced.pvd).toBe('black');
+    // A coated open face stays open and coated when diamonds go on (Haleem, Dec 26).
+    const openFace = chosen({ ...plain, style: 'open-face' }, { g: 'setting', k: 'honeycomb' });
+    expect(openFace).toMatchObject({ type: 'iced', style: 'open-face', pvd: 'black' });
+    // Order doesn't matter: the coat goes on after the stones too, and comes off with None.
+    expect(chosen({ ...iced, pvd: undefined }, { g: 'pvd', k: 'black' }).pvd).toBe('black');
+    expect(chosen(iced, { g: 'pvd', k: 'none' })).not.toHaveProperty('pvd');
+    expect(chosen(iced, { g: 'photo' })).not.toHaveProperty('pvd');
     expect(iced).toEqual(chosen(plain, { g: 'setting', k: 'mosaic' }));
   });
   it('changes only the picked teeth, and the base when the whole set changes', () => {

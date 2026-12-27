@@ -485,13 +485,13 @@ describe('describe-it learns extras, grades and PVD (MAG-210)', () => {
     expect(plain.differences.some((text) => text.includes("doesn't go with moissanite"))).toBe(true);
   });
 
-  it('puts a PVD coat on plain teeth only', () => {
+  it('puts a PVD coat on plain and iced teeth, never on a photo', () => {
     const built = planToSpec(plan({ look: look({ pvd: 'pink' }) }), sixBySix(), rich)!;
     expect(built.spec.teeth[0].pvd).toBe('pink');
     expect(describeCurrent(built.spec)).toContain('pink');
     const iced = planToSpec(plan({ look: look({ type: 'iced', pvd: 'pink' }) }), sixBySix(), rich)!;
-    expect(iced.spec.teeth[0].pvd).toBeUndefined();
-    expect(iced.differences).toContain('A PVD coat only goes on plain teeth, so it came off.');
+    expect(iced.spec.teeth[0]).toMatchObject({ type: 'iced', pvd: 'pink' });
+    expect(iced.differences).not.toContain('A PVD coat would hide the photo, so it came off.');
   });
 
   it('keeps extras, grades and PVD when the set changes size', () => {

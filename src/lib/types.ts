@@ -13,7 +13,7 @@ export type ToothCustomization = {
   style?: StyleId;
   /** The opal's colour, for the opals style. */
   opal?: OpalId;
-  /** A PVD colour coat on a plain tooth (MAG-214): the cap is coated in this colour. */
+  /** A PVD colour coat (MAG-214): the cap is coated in this colour, and on an iced tooth the metal around the stones. */
   pvd?: PvdColorId;
   /** A coloured stone on an iced tooth: one in the centre, or all of them. */
   gem?: { id: GemId; layout: GemLayoutId };
