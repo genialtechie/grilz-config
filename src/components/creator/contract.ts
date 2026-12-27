@@ -34,6 +34,8 @@ export type AfterDraft = {
   promoCode: string;
   promo: Promo | null;
   promoMessage: string;
+  /** They tapped "Change" on the number this device remembers: `phone` is the new one. */
+  changing?: boolean;
 };
 
 /** Props of the after-Done flow (Your grill → phone + code → Sent). Owned by the after track. */

@@ -15,17 +15,17 @@ import { getPublishedTenant, tenantIdFor, type TenantEnv } from './tenants.js';
 // back. Every reply counts, small changes too.
 
 export const FREE_BUILDS = 3;
-/** A current, vision-capable model with structured output; OPENAI_DESCRIBE_MODEL overrides. */
-export const DEFAULT_DESCRIBE_MODEL = 'gpt-5-mini';
+/** A current, vision-capable model with structured output; OPENAI_DESCRIBE_MODEL overrides. (gpt-5-mini was shut down on Dec 11, 2026.) */
+export const DEFAULT_DESCRIBE_MODEL = 'gpt-6-luna';
 const ENDPOINT = 'https://api.openai.com/v1/responses';
 const WORDS_MAX = 600;
 const MAX_PICTURE_BYTES = 6 * 1024 * 1024;
 const TIMEOUT_MS = 45_000;
-/** AI builds a day across every shop (about a fifth of a cent each on the default model). */
+/** AI builds a day across every shop (well under a cent each on the default model). */
 const DEFAULT_DESCRIBE_DAILY = 600;
 const DEFAULT_RENDER_DAILY = 45;
 /** Per million tokens for the default model; only used to record the rough cost. */
-const PRICE = { input: 0.25, output: 2 };
+const PRICE = { input: 0.1, output: 0.5 };
 
 export type DescribeEnv = TenantEnv &
   PhoneEnv & {

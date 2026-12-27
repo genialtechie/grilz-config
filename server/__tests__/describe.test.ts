@@ -396,7 +396,7 @@ describe('the OpenAI call', () => {
     const answer = await callOpenAI({ model: 'm', instructions: 'i', text: 't', picture: 'data:image/jpeg;base64,AA', schema: { type: 'object' }, effort: 'low', apiKey: 'k' });
     vi.unstubAllGlobals();
     expect(answer.plan).toEqual(plan());
-    expect(answer.costUsd).toBeCloseTo(0.0011, 4);
+    expect(answer.costUsd).toBeCloseTo(0.0004, 4);
     expect(sent[0]).toMatchObject({ model: 'm', reasoning: { effort: 'low' }, text: { format: { type: 'json_schema', strict: true } } });
     expect(sent[1].reasoning).toBeUndefined();
     expect((sent[1].input as { content: { type: string }[] }[])[0].content.map((part) => part.type)).toEqual(['input_text', 'input_image']);
