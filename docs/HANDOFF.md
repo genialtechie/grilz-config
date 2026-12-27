@@ -72,6 +72,7 @@ Routing lives in [`vercel.json`](../vercel.json) (rewrites, headers, cron) and
 | `POST /api/leads` | `api/leads.ts` | Customer sends a design. `maxDuration` 60 s |
 | `POST /api/render` | `api/render.ts` | AI studio photo. `maxDuration` 120 s |
 | `POST /api/deposit` | `api/deposit.ts` | Stripe Checkout on the shop's own account. `GET ?lead=&t=` is the 30-day pay link in the customer email (redirects to Checkout) |
+| `GET /pay/<shop>?code=…` | `api/deposit.ts` (rewrite) | A shop's plan checkout without signing in, with a promotion code already applied. Send it to an owner who can't sign in |
 | `GET/POST /api/unsubscribe` | `api/email.ts` (rewrite) | Marketing unsubscribe: GET shows the confirm page, POST acts (page buttons, or one-click `List-Unsubscribe-Post`) |
 | `POST /api/resend-webhook` | `api/email.ts` (rewrite) | Resend events (Svix-signed); complaints and hard bounces become opt-outs |
 | `GET/POST /api/signup` | `api/signup.ts` | Slug availability / create a shop |
