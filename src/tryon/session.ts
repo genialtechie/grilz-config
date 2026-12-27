@@ -37,6 +37,8 @@ export class TryOnSession {
   private still = false;
   private running = 0;
   private id = 0;
+  /** Frames up to this one belong to an earlier camera, photo or fit: what is said about them is dropped. */
+  private past = 0;
   private asked = false;
   private showing: { slot: number; worn: Seen['worn'] | null } = { slot: 0, worn: null };
   private fitted = false;
@@ -140,12 +142,13 @@ export class TryOnSession {
   }
 
   private onSeen(seen: Seen) {
+    this.asked = false;
+    if (seen.id > 0 && seen.id <= this.past) return;
     if (this.still) {
       if (seen.id > 0) this.photoDone?.(seen);
       if (seen.worn) this.showing = { slot: 0, worn: seen.worn };
       return this.redraw();
     }
-    this.asked = false;
     if (seen.id <= 0) return;
     this.count.worked++;
     this.playout.worked(seen, performance.now());
@@ -225,6 +228,7 @@ export class TryOnSession {
 
   /** Fit again, from a new smile. */
   refit() {
+    this.past = this.id;
     this.fitted = false;
     this.playout.clear();
     this.watcher?.ask({ type: 'refit' });
