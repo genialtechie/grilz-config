@@ -3,7 +3,8 @@ import { createPortal } from 'react-dom';
 import { Download, ImagePlus, RotateCcw, Share, X } from 'lucide-react';
 import { trackAnalyticsEvent } from '../lib/analytics';
 import type { RenderSpec } from '../lib/renderSpec';
-import { LONGEST_VIDEO_MS, TryOnSession, videoType, type Prompt, type Shot } from './session';
+import type { Prompt } from './analyst';
+import { LONGEST_VIDEO_MS, TryOnSession, videoType, type Shot } from './session';
 import { paintDesign, type TeethSheet } from './teeth';
 import { showsPart, wayOut } from './tryable';
 import './tryOn.css';
@@ -146,7 +147,7 @@ export function TryOn({ design, signature, onClose }: { design: TryOnDesign; sig
   const keep = (shot: Shot) => {
     const type = shot.blob.type.split(';')[0];
     const file = new File([shot.blob], `my-grillz.${type === 'image/jpeg' ? 'jpg' : type.slice(6)}`, { type });
-    trackAnalyticsEvent('creator_tryon_taken', { kind: shot.kind });
+    trackAnalyticsEvent('creator_tryon_taken', { kind: shot.kind, ...session.current?.pace() });
     setMessage('');
     setTaken({ ...shot, file, url: URL.createObjectURL(file) });
   };

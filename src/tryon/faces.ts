@@ -22,7 +22,7 @@ export function faceFinder(): Promise<FaceLandmarker> {
 }
 
 let clock = 0;
-export function findFace(finder: FaceLandmarker, frame: HTMLCanvasElement, now: number): Face | null {
+export function findFace(finder: FaceLandmarker, frame: ImageBitmap, now: number): Face | null {
   // The finder wants every time later than the last, across every camera and photo it sees.
   clock = Math.max(clock + 1, now);
   const found = finder.detectForVideo(frame, clock);

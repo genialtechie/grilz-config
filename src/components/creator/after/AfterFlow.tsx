@@ -43,7 +43,7 @@ const TryOn = lazy(loadTryOn);
 /** Gets it ready while they type the code, so the camera opens onto a set that is waiting. */
 const warmTryOn = () => {
   void loadTryOn().catch(() => undefined);
-  void import('../../../tryon/faces').then(({ faceFinder }) => faceFinder()).catch(() => undefined);
+  void import('../../../tryon/watcher').then(({ warmWatcher }) => warmWatcher()).catch(() => undefined);
 };
 
 const blank: FieldState = { value: '', status: 'idle', message: '' };

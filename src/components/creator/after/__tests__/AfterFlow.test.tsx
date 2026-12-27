@@ -22,7 +22,7 @@ vi.mock('../../../../lib/phoneAuth', () => mocks);
 vi.mock('../../../../lib/analytics', () => ({ trackAnalyticsEvent: vi.fn(), analyticsContext: () => ({}) }));
 vi.mock('../../../../lib/turnstile', () => ({ TURNSTILE_SITE_KEY: 'site-key' }));
 vi.mock('../../../../tryon/TryOn', () => ({ default: ({ signature }: { signature: string }) => `camera: ${signature}` }));
-vi.mock('../../../../tryon/faces', () => ({ faceFinder: () => Promise.resolve(null) }));
+vi.mock('../../../../tryon/watcher', () => ({ warmWatcher: () => Promise.resolve(null) }));
 
 import { AfterFlow } from '../AfterFlow';
 

@@ -17,34 +17,39 @@ export const INNER_LIPS = [78, 191, 80, 81, 82, 13, 312, 311, 310, 415, 308, 324
 export const clamp = (x: number, low: number, high: number) => (x < low ? low : x > high ? high : x);
 export const gapBetween = (L: Point[], a: number, b: number) => Math.hypot(L[a][0] - L[b][0], L[a][1] - L[b][1]);
 
-export function scratch(width: number, height: number) {
+type Scratch = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
+/** A canvas for reading pixels back, on the page or in a worker. */
+export function scratch(width: number, height: number): Scratch {
+  if (typeof document === 'undefined') return new OffscreenCanvas(width, height).getContext('2d', { willReadFrequently: true })!;
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
   return canvas.getContext('2d', { willReadFrequently: true })!;
 }
 
-/** A Gaussian blur, reflected at the edges. */
+/** A Gaussian blur, reflected at the edges: along each row, then down each column. */
 export function blur(a: Field, w: number, h: number, sx: number, sy = sx): Field {
   const run = (from: Field, sigma: number, step: number, n: number, lines: number, lineStep: number) => {
     const r = Math.ceil(sigma * 3);
-    const kernel: number[] = [];
+    const kernel = new Float32Array(2 * r + 1);
     let total = 0;
-    for (let i = -r; i <= r; i++) {
-      kernel.push(Math.exp((-i * i) / 2 / sigma / sigma));
-      total += kernel[i + r];
-    }
+    for (let i = -r; i <= r; i++) total += kernel[i + r] = Math.exp((-i * i) / 2 / sigma / sigma);
+    for (let i = 0; i < kernel.length; i++) kernel[i] /= total;
     const out = new Float32Array(from.length);
-    for (let j = 0; j < lines; j++)
+    // Each line is read once into a strip with its ends mirrored, so the inner loop has nothing to check.
+    const strip = new Float32Array(n + 2 * r);
+    for (let j = 0; j < lines; j++) {
+      const start = j * lineStep;
+      for (let i = -r; i < n + r; i++) {
+        const z = i < 0 ? -i : i >= n ? 2 * n - 2 - i : i;
+        strip[i + r] = from[start + clamp(z, 0, n - 1) * step];
+      }
       for (let i = 0; i < n; i++) {
         let sum = 0;
-        for (let q = -r; q <= r; q++) {
-          let z = i + q;
-          z = z < 0 ? -z : z >= n ? 2 * n - 2 - z : z;
-          sum += kernel[q + r] * from[j * lineStep + clamp(z, 0, n - 1) * step];
-        }
-        out[j * lineStep + i * step] = sum / total;
+        for (let q = 0; q < kernel.length; q++) sum += kernel[q] * strip[i + q];
+        out[start + i * step] = sum;
       }
+    }
     return out;
   };
   return run(run(a, sx, 1, w, h, w), sy, w, h, w, 1);
@@ -76,7 +81,7 @@ export type Level = {
   lips: Point[];
 };
 
-let levelContext: CanvasRenderingContext2D | null = null;
+let levelContext: Scratch | null = null;
 /** The mouth, turned level, with the lip corners a fixed distance apart. */
 export function level(frame: CanvasImageSource, L: Point[]): Level {
   const context = (levelContext ??= scratch(KW, KH));
@@ -103,12 +108,20 @@ export function level(frame: CanvasImageSource, L: Point[]): Level {
 /** What each pixel looks like: tooth, gum, a dark upright line (between teeth), a dark level line (a biting edge). */
 export type Maps = { tooth: Field; gum: Field; upright: Field; edge: Field };
 
+/** Reads only the part of the picture round the lips: the rest stays empty. */
 export function readMouth(mouth: Level): Maps {
-  const N = KW * KH;
+  const margin = 26;
+  const xs = mouth.lips.map((p) => p[0]);
+  const ys = mouth.lips.map((p) => p[1]);
+  const x0 = clamp(Math.floor(Math.min(...xs)) - margin, 0, KW - 2);
+  const y0 = clamp(Math.floor(Math.min(...ys)) - margin, 0, KH - 2);
+  const w = clamp(Math.ceil(Math.max(...xs)) + margin, x0 + 2, KW) - x0;
+  const h = clamp(Math.ceil(Math.max(...ys)) + margin, y0 + 2, KH) - y0;
+  const N = w * h;
   const channels = [0, 1, 2].map((c) => {
     const a = new Float32Array(N);
-    for (let i = 0; i < N; i++) a[i] = mouth.pixels[i * 4 + c];
-    return blur(a, KW, KH, 1.6);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) a[y * w + x] = mouth.pixels[((y + y0) * KW + x + x0) * 4 + c];
+    return blur(a, w, h, 1.6);
   });
   const linear = Float32Array.from({ length: 256 }, (_, i) => {
     const x = i / 255;
@@ -123,20 +136,22 @@ export function readMouth(mouth: Level): Maps {
   const light = new Float32Array(N);
   const red = new Float32Array(N);
   for (let i = 0; i < N; i++) {
-    const [r, g, b] = [at(channels[0][i]), at(channels[1][i]), at(channels[2][i])];
+    const r = at(channels[0][i]);
+    const g = at(channels[1][i]);
+    const b = at(channels[2][i]);
     const X = f((0.412453 * r + 0.35758 * g + 0.180423 * b) / 0.950456);
     const Y = f(0.212671 * r + 0.71516 * g + 0.072169 * b);
     light[i] = (116 * Y - 16) * 2.55;
     red[i] = 500 * (X - Y);
   }
   const cx = KW / 2;
-  const cy = mouth.lips.reduce((sum, p) => sum + p[1], 0) / mouth.lips.length;
+  const cy = ys.reduce((sum, y) => sum + y, 0) / ys.length;
   const grown = mouth.lips.map((p) => {
     const d = Math.hypot(p[0] - cx, p[1] - cy) || 1;
     return [p[0] + ((p[0] - cx) / d) * 3, p[1] + ((p[1] - cy) / d) * 3];
   });
   const core = new Uint8Array(N);
-  for (let y = 0; y < KH; y++) for (let x = 0; x < KW; x++) core[y * KW + x] = inside(grown, x, y) ? 1 : 0;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) core[y * w + x] = inside(grown, x + x0, y + y0) ? 1 : 0;
   const pick = (a: Field, test?: (i: number) => boolean) => {
     const out: number[] = [];
     for (let i = 0; i < N; i += 3) if (core[i] && (!test || test(i))) out.push(a[i]);
@@ -145,18 +160,20 @@ export function readMouth(mouth: Level): Maps {
   // This person's own tooth shade is the yardstick.
   const bright = percentile(pick(light), 0.88) || 1;
   const toothRed = percentile(pick(red, (i) => light[i] > bright * 0.86), 0.35) || 0;
-  const maps: Maps = { tooth: new Float32Array(N), gum: new Float32Array(N), upright: new Float32Array(N), edge: new Float32Array(N) };
-  const near = blur(light, KW, KH, 2.2);
-  const wide = blur(light, KW, KH, 9, 2.2);
-  const tall = blur(light, KW, KH, 2.2, 8);
-  const flat = blur(light, KW, KH, 2.2, 1.6);
+  const whole = KW * KH;
+  const maps: Maps = { tooth: new Float32Array(whole), gum: new Float32Array(whole), upright: new Float32Array(whole), edge: new Float32Array(whole) };
+  const near = blur(light, w, h, 2.2);
+  const wide = blur(light, w, h, 9, 2.2);
+  const tall = blur(light, w, h, 2.2, 8);
+  const flat = blur(light, w, h, 2.2, 1.6);
   for (let i = 0; i < N; i++)
     if (core[i]) {
+      const o = (((i / w) | 0) + y0) * KW + (i % w) + x0;
       const l = light[i] / bright;
-      maps.tooth[i] = smooth(0.46, 0.74, l) * (1 - smooth(5, 13, red[i] - toothRed));
-      maps.gum[i] = smooth(5, 14, red[i] - toothRed) * smooth(0.25, 0.45, l);
-      maps.upright[i] = clamp(((wide[i] - near[i]) / bright) * 7, 0, 1);
-      maps.edge[i] = clamp(((tall[i] - flat[i]) / bright) * 9, 0, 1);
+      maps.tooth[o] = smooth(0.46, 0.74, l) * (1 - smooth(5, 13, red[i] - toothRed));
+      maps.gum[o] = smooth(5, 14, red[i] - toothRed) * smooth(0.25, 0.45, l);
+      maps.upright[o] = clamp(((wide[i] - near[i]) / bright) * 7, 0, 1);
+      maps.edge[o] = clamp(((tall[i] - flat[i]) / bright) * 9, 0, 1);
     }
   return maps;
 }

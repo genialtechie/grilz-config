@@ -1,57 +1,48 @@
-import type { FaceLandmarker } from '@mediapipe/tasks-vision';
-import { faceFinder, findFace } from './faces';
+import type { Prompt, Seen } from './analyst';
 import { Mirror } from './mirror';
-import { fitRow, gapBetween, level, readMouth, smileQuality, snapRow, toothLight, type Level, type Maps } from './mouth';
+import { Playout } from './playout';
 import type { TeethSheet } from './teeth';
-import { pitchOf, Tracker, yawOf, type Face } from './track';
+import { takeWatcher, type Watcher } from './watcher';
 
 // One try-on: the camera or a photo in, the design on their teeth out. Every frame stays in this page's memory.
+// The page only shows frames; finding and following the teeth happens in the watcher's thread.
 
-/** What to tell them while the teeth aren't found yet. */
-export type Prompt = 'wait' | 'face' | 'closer' | 'straight' | 'smile' | 'bigger' | 'hold';
 export type SessionEvents = { onPrompt: (prompt: Prompt) => void; onFitted: () => void };
 export type Shot = { blob: Blob; kind: 'photo' | 'video' };
+/** How it ran, for the funnel: frames shown and frames worked out a second, and whether it had its own thread. */
+export type Pace = { shown: number; worked: number; ownThread: boolean };
 
 export const LONGEST_VIDEO_MS = 15_000;
-const GOOD_SMILE = 0.72;
-const GOOD_SMILE_IN_A_PHOTO = 0.45;
-/** The camera's frame is copied no bigger than this. */
+/** Camera frames held at once: enough for the longest wait. */
+const HELD = 14;
+/** The watcher's frames are no bigger than this. */
 const FRAME_MAX = 1280;
-
-type Smile = { quality: number; mouth: Level; maps: Maps; face: Face; frame: HTMLCanvasElement };
-
-const copyOf = (source: HTMLCanvasElement) => {
-  const copy = document.createElement('canvas');
-  copy.width = source.width;
-  copy.height = source.height;
-  copy.getContext('2d')!.drawImage(source, 0, 0);
-  return copy;
-};
 
 export const videoType = () =>
   typeof MediaRecorder === 'undefined' || !('captureStream' in HTMLCanvasElement.prototype) ? null : (['video/mp4', 'video/webm'].find((type) => MediaRecorder.isTypeSupported(type)) ?? null);
 
+type FrameVideo = HTMLVideoElement & { requestVideoFrameCallback?: (run: () => void) => number };
+
 export class TryOnSession {
-  private mirror = new Mirror();
+  private mirror = new Mirror(HELD);
   /** What they see. */
   readonly canvas = this.mirror.canvas;
   /** What a photo saves and a video records: the same picture, signed. */
   private print = document.createElement('canvas');
   private paper = this.print.getContext('2d', { alpha: false })!;
-  private frame = document.createElement('canvas');
-  private frameContext = this.frame.getContext('2d', { alpha: false })!;
   private stream: MediaStream | null = null;
-  private finder: FaceLandmarker | null = null;
+  private watcher: Watcher | null = null;
+  private starting: Promise<Watcher> | null = null;
+  private playout = new Playout(HELD);
   private still = false;
   private running = 0;
-  private lastTime = -1;
-  private smiles: Smile[] = [];
-  private firstSmile = 0;
-  private worn: { tracker: Tracker; light: number; tint: number[] } | null = null;
-  private best = 0;
-  private lastTry = 0;
-  private nudged = false;
+  private id = 0;
+  private asked = false;
+  private showing: { slot: number; worn: Seen['worn'] | null } = { slot: 0, worn: null };
+  private fitted = false;
   private recorder: MediaRecorder | null = null;
+  private photoDone: ((seen: Seen) => void) | null = null;
+  private count = { since: 0, shown: 0, worked: 0 };
 
   constructor(
     private video: HTMLVideoElement,
@@ -61,7 +52,7 @@ export class TryOnSession {
 
   wear(sheet: TeethSheet) {
     this.mirror.wear(sheet);
-    if (this.still && this.worn) this.redraw();
+    if (this.still) this.redraw();
   }
 
   private size(width: number, height: number) {
@@ -69,6 +60,18 @@ export class TryOnSession {
       canvas.width = width;
       canvas.height = height;
     }
+  }
+
+  private async listen() {
+    this.starting ??= takeWatcher();
+    try {
+      this.watcher = await this.starting;
+    } catch (error) {
+      this.starting = null;
+      throw error;
+    }
+    this.watcher.onSeen = (seen) => this.onSeen(seen);
+    return this.watcher;
   }
 
   /** Must follow a tap or the end of one: browsers ask for the camera only then. Rejects as getUserMedia does. */
@@ -85,18 +88,92 @@ export class TryOnSession {
     const wide = this.video.videoWidth > this.video.videoHeight && window.innerWidth > window.innerHeight;
     this.size(1080, wide ? 1350 : 1920);
     this.events.onPrompt('wait');
-    const loop = (now: number) => {
+
+    const video = this.video as FrameVideo;
+    let lastTime = -1;
+    const take = () => {
       if (run !== this.running) return;
-      if (this.video.readyState > 1 && this.video.currentTime !== this.lastTime) {
-        this.lastTime = this.video.currentTime;
-        this.freeze();
-        this.step(now);
+      if (video.readyState > 1 && video.currentTime !== lastTime) {
+        lastTime = video.currentTime;
+        this.take(performance.now());
       }
-      requestAnimationFrame(loop);
     };
-    requestAnimationFrame(loop);
-    const finder = await faceFinder();
-    if (run === this.running) this.finder = finder;
+    // Told of each new frame where the browser can, else asks on every repaint.
+    const everyFrame = () => {
+      if (run !== this.running) return;
+      take();
+      video.requestVideoFrameCallback!(everyFrame);
+    };
+    const tells = 'requestVideoFrameCallback' in video;
+    if (tells) video.requestVideoFrameCallback!(everyFrame);
+    const repaint = (now: number) => {
+      if (run !== this.running) return;
+      if (!tells) take();
+      this.show(now);
+      requestAnimationFrame(repaint);
+    };
+    requestAnimationFrame(repaint);
+    await this.listen();
+  }
+
+  /** A new camera frame: held for showing, and handed to the watcher when it is free. */
+  private take(now: number) {
+    const { videoWidth: w, videoHeight: h } = this.video;
+    if (!w) return;
+    const id = ++this.id;
+    // Places are counted in the watcher's pixels, so the held frame is too.
+    const s = Math.min(1, FRAME_MAX / Math.max(w, h));
+    const [fw, fh] = [Math.round(w * s), Math.round(h * s)];
+    this.mirror.hold(id % HELD, this.video, fw, fh);
+    this.playout.arrived(id, now);
+    if (!this.watcher || this.asked) return;
+    this.asked = true;
+    const { watcher, running } = this;
+    const copy = s < 1 ? createImageBitmap(this.video, { resizeWidth: fw, resizeHeight: fh }) : createImageBitmap(this.video);
+    copy.then(
+      (frame) => {
+        if (running !== this.running) return frame.close();
+        watcher.ask({ type: 'frame', id, now, frame, filming: Boolean(this.recorder) }, [frame]);
+      },
+      () => (this.asked = false),
+    );
+  }
+
+  private onSeen(seen: Seen) {
+    if (this.still) {
+      if (seen.id > 0) this.photoDone?.(seen);
+      if (seen.worn) this.showing = { slot: 0, worn: seen.worn };
+      return this.redraw();
+    }
+    this.asked = false;
+    if (seen.id <= 0) return;
+    this.count.worked++;
+    this.playout.worked(seen, performance.now());
+    if (seen.prompt && !this.fitted) this.events.onPrompt(seen.prompt);
+    if (seen.fitted && !this.fitted) {
+      this.fitted = true;
+      this.count = { since: performance.now(), shown: 0, worked: 0 };
+      this.events.onFitted();
+    }
+  }
+
+  private lastShown = -1;
+  private show(now: number) {
+    const next = this.playout.show(now);
+    if (!next || next.id === this.lastShown) return;
+    this.lastShown = next.id;
+    this.count.shown++;
+    this.showing = { slot: next.id % HELD, worn: next.worn };
+    this.redraw();
+  }
+  private redraw() {
+    this.mirror.draw(this.showing.slot, this.showing.worn ?? null, performance.now());
+    if (this.recorder) this.sign();
+  }
+
+  pace(): Pace {
+    const seconds = Math.max(1, (performance.now() - this.count.since) / 1000);
+    return { shown: Math.round(this.count.shown / seconds), worked: Math.round(this.count.worked / seconds), ownThread: Boolean(this.watcher?.ownThread) };
   }
 
   /** True when the teeth were found in it. */
@@ -104,49 +181,30 @@ export class TryOnSession {
     this.reset();
     const run = ++this.running;
     const s = Math.min(1, 1600 / Math.max(photo.width, photo.height));
-    this.frame.width = Math.round(photo.width * s);
-    this.frame.height = Math.round(photo.height * s);
-    this.frameContext.drawImage(photo, 0, 0, this.frame.width, this.frame.height);
-    this.size(this.frame.width, this.frame.height);
+    const copy = document.createElement('canvas');
+    copy.width = Math.round(photo.width * s);
+    copy.height = Math.round(photo.height * s);
+    copy.getContext('2d')!.drawImage(photo, 0, 0, copy.width, copy.height);
+    this.size(copy.width, copy.height);
     this.still = true;
+    this.mirror.hold(0, copy, copy.width, copy.height);
+    this.showing = { slot: 0, worn: null };
     this.events.onPrompt('wait');
-    this.paint(null, performance.now());
-    this.finder = await faceFinder();
+    this.redraw();
+    const watcher = await this.listen();
+    const frame = await createImageBitmap(copy);
     if (run !== this.running) return false;
-    // The finder settles onto a new picture over a few looks.
-    for (let i = 0; i < 4; i++) findFace(this.finder, this.frame, performance.now());
-    for (let i = 0; i < 4 && !this.worn; i++) this.step(performance.now());
-    if (this.worn) this.redraw();
-    return Boolean(this.worn);
+    const seen = await new Promise<Seen>((resolve) => {
+      this.photoDone = resolve;
+      watcher.ask({ type: 'still', id: ++this.id, frame }, [frame]);
+    });
+    if (run !== this.running || !seen.worn) return false;
+    this.fitted = true;
+    this.events.onFitted();
+    return true;
   }
 
-  /** One frozen copy of each frame, so the face, the teeth and the picture always belong together. */
-  private freeze() {
-    const s = Math.min(1, FRAME_MAX / Math.max(this.video.videoWidth, this.video.videoHeight));
-    const [w, h] = [Math.round(this.video.videoWidth * s), Math.round(this.video.videoHeight * s)];
-    if (this.frame.width !== w || this.frame.height !== h) {
-      this.frame.width = w;
-      this.frame.height = h;
-    }
-    this.frameContext.drawImage(this.video, 0, 0, w, h);
-  }
-
-  private step(now: number) {
-    const face = this.finder && findFace(this.finder, this.frame, now);
-    if (this.finder && !this.worn) this.look(face, now);
-    else if (face && this.worn) this.improve(face, now);
-    this.paint(face, now);
-  }
-  private redraw() {
-    for (let i = 0; i < 2; i++) this.step(performance.now());
-  }
-
-  private paint(face: Face | null, now: number) {
-    const pose = face && this.worn ? this.worn.tracker.follow(this.frame, face, now) : null;
-    this.mirror.draw(this.frame, face && pose && this.worn ? { ...this.worn, face, pose } : null, now);
-    if (this.recorder) this.sign();
-  }
-
+  /** Just drawn: the picture is only there to copy until the browser shows it. */
   private sign() {
     const { width: w, height: h } = this.print;
     this.paper.drawImage(this.canvas, 0, 0);
@@ -160,90 +218,32 @@ export class TryOnSession {
     this.paper.fillText(this.signature, w / 2, h * 0.8);
     this.paper.shadowBlur = 0;
   }
-
-  /** Waits for a smile worth fitting to. */
-  private look(face: Face | null, now: number) {
-    const { onPrompt } = this.events;
-    if (!face) {
-      this.smiles = [];
-      return onPrompt('face');
-    }
-    const { L, R } = face;
-    const mouth = gapBetween(L, 78, 308);
-    if (mouth < (this.still ? 40 : 60)) return onPrompt('closer');
-    if (!this.still && (Math.abs(yawOf(R)) > 0.24 || Math.abs(pitchOf(R)) > 0.45)) return onPrompt('straight');
-    if (gapBetween(L, 13, 14) / mouth < 0.09) return onPrompt('smile');
-    const flat = level(this.frame, L);
-    const maps = readMouth(flat);
-    const fit = fitRow(maps, true);
-    const quality = fit ? smileQuality(fit, maps) : 0;
-    if (quality < (this.still ? GOOD_SMILE_IN_A_PHOTO : GOOD_SMILE)) return onPrompt('bigger');
-    if (!this.smiles.length) this.firstSmile = now;
-    this.smiles.push({ quality, mouth: flat, maps, face, frame: copyOf(this.frame) });
-    this.smiles.sort((a, b) => b.quality - a.quality).splice(3);
-    onPrompt('hold');
-    if (this.still || now - this.firstSmile > 700) this.choose();
-  }
-
-  private choose() {
-    const fits = this.smiles.flatMap((smile) => {
-      const fit = fitRow(smile.maps);
-      return fit ? [{ smile, fit, quality: smileQuality(fit, smile.maps) }] : [];
-    });
-    this.smiles = [];
-    const top = fits.sort((a, b) => b.quality - a.quality)[0];
-    if (!top) return;
-    this.settle(top.smile, top.fit.row, top.quality);
-    this.events.onFitted();
-  }
-
-  private settle({ frame, face, mouth, maps }: Smile, row: number[], quality: number) {
-    const boxes = snapRow(row, maps);
-    this.worn = { tracker: new Tracker(frame, face, mouth, boxes, row[0]), ...toothLight(boxes, maps, mouth) };
-    this.best = quality;
-    this.lastTry = performance.now();
-  }
-
-  /** A clearer smile later on replaces the fit, unless they moved it by hand or are filming. */
-  private improve(face: Face, now: number) {
-    if (this.still || this.nudged || this.recorder || now - this.lastTry < 450) return;
-    this.lastTry = now;
-    const { L, R } = face;
-    if (gapBetween(L, 13, 14) / gapBetween(L, 78, 308) < 0.12 || Math.abs(yawOf(R)) > 0.2) return;
-    const mouth = level(this.frame, L);
-    const maps = readMouth(mouth);
-    const quick = fitRow(maps, true);
-    if (!quick || smileQuality(quick, maps) < this.best * 1.05) return;
-    const fit = fitRow(maps);
-    const quality = fit ? smileQuality(fit, maps) : 0;
-    if (fit && quality > this.best * 1.08) this.settle({ quality, mouth, maps, face, frame: this.frame }, fit.row, quality);
+  private drawAndSign() {
+    this.mirror.draw(this.showing.slot, this.showing.worn ?? null, performance.now());
+    this.sign();
   }
 
   /** Fit again, from a new smile. */
   refit() {
-    this.worn = null;
-    this.smiles = [];
-    this.nudged = false;
+    this.fitted = false;
+    this.playout.clear();
+    this.watcher?.ask({ type: 'refit' });
   }
 
-  /** A finger's move, in the canvas's own pixels. */
+  /** A finger's move, in the canvas's own pixels. Slower than the finger: a nudge is small. */
   nudge(dx: number, dy: number) {
-    if (!this.worn) return;
-    const s = Math.max(this.canvas.width / this.frame.width, this.canvas.height / this.frame.height) * this.worn.tracker.scale;
-    this.nudged = true;
-    // Slower than the finger: a nudge is small.
-    this.worn.tracker.move((dx / s) * 0.6, (dy / s) * 0.6);
-    if (this.still) this.redraw();
+    const { videoWidth: w, videoHeight: h } = this.video;
+    const from = this.still || !w ? 1 : Math.max(this.canvas.width / w, this.canvas.height / h) / Math.min(1, FRAME_MAX / Math.max(w, h));
+    this.watcher?.ask({ type: 'nudge', dx: (dx / from) * 0.6, dy: (dy / from) * 0.6 });
   }
   pinch(by: number) {
-    if (!this.worn) return;
-    this.nudged = true;
-    this.worn.tracker.resize(by);
-    if (this.still) this.redraw();
+    this.watcher?.ask({ type: 'pinch', by });
   }
 
   takePhoto(): Promise<Shot> {
-    this.sign();
+    const exact = this.still ? null : this.playout.exact();
+    if (exact) this.showing = { slot: exact.id % HELD, worn: exact.worn };
+    this.drawAndSign();
     return new Promise((resolve, reject) => this.print.toBlob((blob) => (blob ? resolve({ blob, kind: 'photo' }) : reject(new Error('No picture'))), 'image/jpeg', 0.92));
   }
 
@@ -251,7 +251,7 @@ export class TryOnSession {
   film(): { done: Promise<Shot>; stop: () => void } {
     const type = videoType()!;
     const chunks: Blob[] = [];
-    this.sign();
+    this.drawAndSign();
     const stream = this.print.captureStream(30);
     const recorder = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: 8_000_000 });
     this.recorder = recorder;
@@ -280,7 +280,8 @@ export class TryOnSession {
     this.stream?.getTracks().forEach((track) => track.stop());
     this.stream = null;
     this.video.srcObject = null;
-    this.lastTime = -1;
+    this.asked = false;
+    this.lastShown = -1;
     this.refit();
   }
 
@@ -288,5 +289,6 @@ export class TryOnSession {
   close() {
     this.reset();
     this.mirror.dispose();
+    void this.starting?.then((watcher) => watcher.close()).catch(() => undefined);
   }
 }

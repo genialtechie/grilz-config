@@ -1,4 +1,4 @@
-import { blur, clamp, gapBetween, INNER_LIPS, inside, scratch, solve, type Box, type Level, type Point } from './mouth';
+import { blur, clamp, gapBetween, INNER_LIPS, inside, scratch, type Box, type Level, type Point } from './mouth';
 
 // Follows one person's teeth from frame to frame. The skull says where the teeth
 // should be (the upper teeth don't move against it), then the look of the teeth
@@ -25,10 +25,11 @@ export const turnOf = (m: ArrayLike<number>): Matrix => {
 export const yawOf = (R: Matrix) => Math.atan2(R[0][2], R[2][2]);
 export const pitchOf = (R: Matrix) => Math.asin(clamp(R[1][2], -1, 1));
 
-type Patch = { fine: Float32Array; coarse: Float32Array; g: number; cx: number; cy: number };
-let patchContext: CanvasRenderingContext2D | null = null;
+/** What following needs of a frame. */
+export type Patch = { fine: Float32Array; coarse: Float32Array; g: number; cx: number; cy: number };
+let patchContext: ReturnType<typeof scratch> | null = null;
 /** The mouth in grey, small, always the same size. */
-function patchOf(frame: CanvasImageSource, L: Point[]): Patch {
+export function patchOf(frame: CanvasImageSource, L: Point[]): Patch {
   const context = (patchContext ??= scratch(PW, PH));
   const cx = (L[78][0] + L[308][0]) / 2;
   const cy = (L[78][1] + L[308][1]) / 2;
@@ -49,16 +50,56 @@ const read = (a: Float32Array, x: number, y: number) => {
   return (a[k] * (1 - u) + a[k + 1] * u) * (1 - w) + (a[k + PW] * (1 - u) + a[k + PW + 1] * u) * w;
 };
 
+/** The place of the level smile in a frame, as numbers that can be sent between threads and mixed between two frames. */
 export type Pose = {
-  /** Where a point of the level smile is in this frame. */
-  map: (x: number, y: number) => [number, number];
+  /** A point (x, y) is at a + b·x + c·y + d·(x − centre)², for each of the frame's two axes. */
+  place: number[];
+  centre: number;
   yaw: number;
   /** How much brighter or darker the teeth are than in the smile it was fitted to. */
   gain: number;
   /** 0 to 1: faded out on a shut mouth or a head turned too far. */
   shown: number;
 };
+export const placeOf = ({ place: p, centre }: Pick<Pose, 'place' | 'centre'>, x: number, y: number): [number, number] => {
+  const q = (x - centre) * (x - centre);
+  return [p[0] + p[1] * x + p[2] * y + p[3] * q, p[4] + p[5] * x + p[6] * y + p[7] * q];
+};
 type Match = { d: number[]; likeness: number; gain: number };
+
+const DAMPING = [2, 2, 2e-5, 2e-5, 0.02, 0.02];
+
+/** Solves the six equations held in the upper half of A. */
+function solveSix(A: Float64Array, B: Float64Array): Float64Array | null {
+  for (let a = 0; a < 6; a++) for (let b = 0; b < a; b++) A[a * 6 + b] = A[b * 6 + a];
+  for (let i = 0; i < 6; i++) {
+    const pivot = A[i * 7];
+    // The damping keeps every pivot well above nothing.
+    if (!(Math.abs(pivot) > 1e-9)) return null;
+    for (let r = i + 1; r < 6; r++) {
+      const f = A[r * 6 + i] / pivot;
+      for (let c = i; c < 6; c++) A[r * 6 + c] -= f * A[i * 6 + c];
+      B[r] -= f * B[i];
+    }
+  }
+  const x = new Float64Array(6);
+  for (let i = 5; i >= 0; i--) {
+    let sum = B[i];
+    for (let c = i + 1; c < 6; c++) sum -= A[i * 6 + c] * x[c];
+    x[i] = sum / A[i * 7];
+  }
+  return x;
+}
+
+/** Which pixels of the patch are between the lips. */
+function fill(lips: Point[]) {
+  const open = new Uint8Array(PW * PH);
+  const xs = lips.map((p) => p[0]);
+  const ys = lips.map((p) => p[1]);
+  for (let y = Math.max(0, Math.floor(Math.min(...ys))); y < Math.min(PH, Math.max(...ys)); y++)
+    for (let x = Math.max(0, Math.floor(Math.min(...xs))); x < Math.min(PW, Math.max(...xs)); x++) if (inside(lips, x + 0.5, y + 0.5)) open[y * PW + x] = 1;
+  return open;
+}
 
 export class Tracker {
   boxes: Box[];
@@ -71,7 +112,7 @@ export class Tracker {
   private steady: { c: number[]; at: number; shown: number; gain: number } | null = null;
 
   constructor(
-    frame: CanvasImageSource,
+    patch: Patch,
     private face: Face,
     private mouth: Level,
     boxes: Box[],
@@ -83,7 +124,6 @@ export class Tracker {
     this.face = { L: face.L.map((p) => p.slice()), R: face.R };
     this.depth = -[78, 308, 13, 14].reduce((sum, i) => sum + face.L[i][2], 0) / 4;
     this.origin = this.lift(256, 180);
-    const patch = patchOf(frame, face.L);
     const top = Math.min(...boxes.map((b) => b[1])) - 6;
     const bottom = Math.max(...boxes.map((b) => b[3])) + 22;
     for (let y = top; y < bottom; y += 4.6)
@@ -135,36 +175,69 @@ export class Tracker {
     };
   }
 
-  /** The small move and turn that best lays the remembered teeth on the ones in this frame. */
-  private match(start: number[], P: number[][], lips: Point[], patch: Patch, ox: number, oy: number): Match | null {
-    let d = start.slice();
+  /** The small move and turn that best lays the remembered teeth on the ones in this frame. `P`: x, y, fine, coarse for each point. */
+  private match(start: number[], P: Float32Array, open: Uint8Array, patch: Patch, ox: number, oy: number): Match | null {
+    let [d0, d1, d2, d3] = start;
     let al = 1;
     let be = 0;
     let likeness = 0;
     let gain = 1;
+    const A = new Float64Array(36);
+    const B = new Float64Array(6);
+    const J = new Float64Array(6);
+    J[5] = 1;
     for (let round = 0; round < 8; round++) {
       const picture = round < 3 ? patch.coarse : patch.fine;
       const which = round < 3 ? 3 : 2;
-      const A = Array.from({ length: 6 }, () => Array<number>(6).fill(0));
-      const B = Array<number>(6).fill(0);
-      let [n, st, si, stt, sii, sti] = [0, 0, 0, 0, 0, 0];
-      for (const p of P) {
-        const [X, Y] = [p[0] - ox, p[1] - oy];
-        const x = p[0] + d[0] * X - d[1] * Y + d[2];
-        const y = p[1] + d[1] * X + d[0] * Y + d[3];
-        if (!inside(lips, x, y)) continue;
-        const I = read(picture, x, y);
-        const gx = (read(picture, x + 1, y) - read(picture, x - 1, y)) / 2;
-        const gy = (read(picture, x, y + 1) - read(picture, x, y - 1)) / 2;
-        if (Number.isNaN(I + gx + gy)) continue;
-        const T = p[which];
+      A.fill(0);
+      B.fill(0);
+      let n = 0;
+      let st = 0;
+      let si = 0;
+      let stt = 0;
+      let sii = 0;
+      let sti = 0;
+      for (let k = 0; k < P.length; k += 4) {
+        const X = P[k] - ox;
+        const Y = P[k + 1] - oy;
+        const x = P[k] + d0 * X - d1 * Y + d2;
+        const y = P[k + 1] + d1 * X + d0 * Y + d3;
+        if (!(x >= 2 && y >= 2 && x <= PW - 4 && y <= PH - 4)) continue;
+        const i = x | 0;
+        const j = y | 0;
+        const at = j * PW + i;
+        if (!open[at]) continue;
+        // Value and slope from the four pixels round the point.
+        const u = x - i;
+        const v = y - j;
+        const p00 = picture[at];
+        const p10 = picture[at + 1];
+        const p01 = picture[at + PW];
+        const p11 = picture[at + PW + 1];
+        const I = (p00 * (1 - u) + p10 * u) * (1 - v) + (p01 * (1 - u) + p11 * u) * v;
+        const left = picture[at - 1] * (1 - v) + picture[at + PW - 1] * v;
+        const right = picture[at + 2] * (1 - v) + picture[at + PW + 2] * v;
+        const here = p00 * (1 - v) + p01 * v;
+        const next = p10 * (1 - v) + p11 * v;
+        const gx = (here * -u + next * (1 - u) + right * u - left * (1 - u)) / 2;
+        const up = picture[at - PW] * (1 - u) + picture[at - PW + 1] * u;
+        const down = picture[at + 2 * PW] * (1 - u) + picture[at + 2 * PW + 1] * u;
+        const now = p00 * (1 - u) + p10 * u;
+        const below = p01 * (1 - u) + p11 * u;
+        const gy = (now * -v + below * (1 - v) + down * v - up * (1 - v)) / 2;
+        const T = P[k + which];
         const off = T - (al * I + be);
         // A pixel that disagrees a lot (a highlight, a tongue) counts for little.
-        const w = 1 / (1 + (off / 0.07) ** 2);
-        const J = [al * (gx * X + gy * Y), al * (gy * X - gx * Y), al * gx, al * gy, I, 1];
+        const w = 1 / (1 + (off / 0.07) * (off / 0.07));
+        J[0] = al * (gx * X + gy * Y);
+        J[1] = al * (gy * X - gx * Y);
+        J[2] = al * gx;
+        J[3] = al * gy;
+        J[4] = I;
         for (let a = 0; a < 6; a++) {
-          B[a] += w * J[a] * off;
-          for (let b = a; b < 6; b++) A[a][b] += w * J[a] * J[b];
+          const wa = w * J[a];
+          B[a] += wa * off;
+          for (let b = a; b < 6; b++) A[a * 6 + b] += wa * J[b];
         }
         n++;
         st += T;
@@ -176,31 +249,43 @@ export class Tracker {
       if (n < 90) return null;
       gain = clamp(si / st, 0.7, 1.35);
       likeness = (sti - (st * si) / n) / Math.sqrt((stt - (st * st) / n) * (sii - (si * si) / n) + 1e-12);
-      for (let a = 0; a < 6; a++) for (let b = 0; b < a; b++) A[a][b] = A[b][a];
-      [2, 2, 2e-5, 2e-5, 0.02, 0.02].forEach((k, i) => (A[i][i] += n * k));
-      const x = solve(A, B);
+      for (let a = 0; a < 6; a++) A[a * 7] += n * DAMPING[a];
+      const x = solveSix(A, B);
       if (!x) return null;
-      d = d.map((q, i) => q + x[i]);
+      d0 += x[0];
+      d1 += x[1];
+      d2 += x[2];
+      d3 += x[3];
       al = clamp(al + x[4], 0.3, 3);
       be = clamp(be + x[5], -0.6, 0.6);
+      // Settled: the rest of the rounds would change nothing you can see.
+      if (round > 3 && Math.abs(x[2]) + Math.abs(x[3]) < 0.03) break;
     }
-    return { d, likeness, gain };
+    return { d: [d0, d1, d2, d3], likeness, gain };
   }
 
   follow(frame: CanvasImageSource, face: Face, now: number): Pose {
     const { L, R } = face;
     const skull = this.skull(face);
     const patch = patchOf(frame, L);
-    const toPatch = ([x, y]: Point) => [(x - patch.cx) * patch.g + PW / 2, (y - patch.cy) * patch.g + PH / 2];
-    const lips = INNER_LIPS.map((i) => toPatch(L[i]));
-    const P = this.points.map((t) => [...toPatch(skull(t.X)), t.fine, t.coarse]);
+    const lips = INNER_LIPS.map((i) => [(L[i][0] - patch.cx) * patch.g + PW / 2, (L[i][1] - patch.cy) * patch.g + PH / 2]);
+    const P = new Float32Array(this.points.length * 4);
+    this.points.forEach((t, k) => {
+      const p = skull(t.X);
+      P[k * 4] = (p[0] - patch.cx) * patch.g + PW / 2;
+      P[k * 4 + 1] = (p[1] - patch.cy) * patch.g + PH / 2;
+      P[k * 4 + 2] = t.fine;
+      P[k * 4 + 3] = t.coarse;
+    });
     const origin = skull(this.origin);
-    const [ox, oy] = toPatch(origin);
+    const ox = (origin[0] - patch.cx) * patch.g + PW / 2;
+    const oy = (origin[1] - patch.cy) * patch.g + PH / 2;
+    const open = fill(lips);
     const good = (m: Match | null): m is Match => Boolean(m && m.likeness > 0.5 && Math.abs(m.d[0]) < 0.2 && Math.abs(m.d[1]) < 0.2 && Math.hypot(m.d[2], m.d[3]) < 34);
-    const found = [this.shift, [0, 0, 0, 0]]
-      .map((start) => this.match(start, P, lips, patch, ox, oy))
-      .filter(good)
-      .sort((a, b) => b.likeness - a.likeness)[0] as Match | undefined;
+    // From where they were; from scratch only when that is lost.
+    const near = this.match(this.shift, P, open, patch, ox, oy);
+    const fresh = good(near) && near.likeness > 0.8 ? null : this.match([0, 0, 0, 0], P, open, patch, ox, oy);
+    const found = [near, fresh].filter(good).sort((a, b) => b.likeness - a.likeness)[0] as Match | undefined;
     this.shift = found ? found.d : this.shift.map((x) => x * 0.92);
     const mouth = gapBetween(L, 78, 308);
     const c = [this.shift[0], this.shift[1], this.shift[2] / patch.g / mouth, this.shift[3] / patch.g / mouth];
@@ -215,16 +300,21 @@ export class Tracker {
     const shut = !found && gapBetween(L, 13, 14) / mouth < 0.1;
     s.shown += ((Math.abs(yaw) > 0.75 || shut ? 0 : 1) - s.shown) * (shut ? 0.5 : 0.3);
     const e = s.c;
-    return {
-      yaw,
-      gain: s.gain,
-      shown: s.shown,
-      map: (x, y) => {
-        const p = skull(this.lift(x, y));
-        const [X, Y] = [p[0] - origin[0], p[1] - origin[1]];
-        return [p[0] + e[0] * X - e[1] * Y + e[2] * mouth, p[1] + e[1] * X + e[0] * Y + e[3] * mouth];
-      },
+    const at = (x: number, y: number) => {
+      const p = skull(this.lift(x, y));
+      const X = p[0] - origin[0];
+      const Y = p[1] - origin[1];
+      return [p[0] + e[0] * X - e[1] * Y + e[2] * mouth, p[1] + e[1] * X + e[0] * Y + e[3] * mouth];
     };
+    // The whole move is a tilt plus one bend across the arch: four points give it exactly.
+    const cx = this.middle;
+    const [mid, left, right, low] = [at(cx, 180), at(cx - 100, 180), at(cx + 100, 180), at(cx, 280)];
+    const place = [0, 1].flatMap((i) => {
+      const b = (right[i] - left[i]) / 200;
+      const c = (low[i] - mid[i]) / 100;
+      return [mid[i] - b * cx - c * 180, b, c, (right[i] + left[i] - 2 * mid[i]) / 20000];
+    });
+    return { place, centre: cx, yaw, gain: s.gain, shown: s.shown };
   }
 
   /** Nudged by a finger, in the level picture's pixels. */
