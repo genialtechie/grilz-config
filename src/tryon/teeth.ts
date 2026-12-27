@@ -2,11 +2,14 @@ import * as THREE from 'three';
 import type { ToothCustomization } from '../lib/types';
 import { capShape, dressTooth, toothLook } from '../components/three/redesign/dress';
 import { lookFor } from '../components/three/redesign/look';
-import { layLetters, type Shaped } from '../components/three/redesign/overlays';
+import { layLetters, layPhoto, type Shaped } from '../components/three/redesign/overlays';
 import { loadInscriptionFont } from '../components/three/inscriptions';
+import { loadPhoto, photoRuns } from '../components/three/photoDecals';
 import { buildPiece, setJaw, type Piece, type ToothSlot } from '../components/three/redesign/piece';
 import { capGeo } from '../components/three/redesign/sculpt';
-import type { Inscription } from '../lib/renderSpec';
+import type { Inscription, RenderSpec } from '../lib/renderSpec';
+import { toothCustomization } from '../lib/toothCustomization';
+import { FRONT_SIX } from './tryable';
 
 // Pictures of a design's teeth for the try-on: each cap the builder would show,
 // on its own, seen from straight in front of that tooth, on nothing. The try-on
@@ -15,8 +18,6 @@ import type { Inscription } from '../lib/renderSpec';
 export const CELL = { w: 200, h: 224, pad: 4 } as const;
 const W = CELL.w - 2 * CELL.pad;
 const H = CELL.h - 2 * CELL.pad;
-/** The top teeth the try-on covers, as the camera sees them, left to right. */
-export const FRONT_SIX = [5, 6, 7, 8, 9, 10] as const;
 
 /** Where a tooth's picture sits against its plain cap: a fang or a charm reaches past it (shares of the cap's size). */
 export type ToothPicture = { iced: boolean; left: number; top: number; right: number; bottom: number } | null;
@@ -67,22 +68,25 @@ export class TeethPainter {
   }
 
   /** The design's top six, side by side. Letters are laid across them as in the builder. */
-  async paint(customizations: Record<number, ToothCustomization>, inscriptions: Inscription[] = []): Promise<TeethSheet> {
+  async paint(customizations: Record<number, ToothCustomization>, inscriptions: Inscription[] = [], photo: string | null = null): Promise<TeethSheet> {
     const look = lookFor(this.renderer);
     const looks = this.piece.teeth.map((_, index) => toothLook(customizations[index]));
     this.piece.teeth.forEach((slot, index) => {
       slot.overlay.clear();
       dressTooth(slot, look, looks[index]);
     });
-    await Promise.all(inscriptions.map((i) => loadInscriptionFont(i.font)));
-    inscriptions.forEach((inscription) => {
-      const run = inscription.teeth.flatMap((index): Shaped[] => {
-        const slot = this.piece.teeth[index];
-        const t = looks[index];
-        return slot && t ? [{ slot, ...capShape(slot, t) }] : [];
-      });
-      layLetters(this.piece, look, run, inscription, customizations[inscription.teeth[0]]?.metal ?? 'yellow');
-    });
+    const shaped = (index: number): Shaped[] => {
+      const slot = this.piece.teeth[index];
+      const t = looks[index];
+      return slot && t ? [{ slot, ...capShape(slot, t) }] : [];
+    };
+    await Promise.all(inscriptions.map((inscription) => loadInscriptionFont(inscription.font)));
+    inscriptions.forEach((inscription) => layLetters(this.piece, look, inscription.teeth.flatMap(shaped), inscription, customizations[inscription.teeth[0]]?.metal ?? 'yellow'));
+    const pictured = looks.flatMap((t, index) => (t?.type === 'photo' ? [index] : []));
+    if (pictured.length) {
+      const image = await loadPhoto(photo);
+      photoRuns(pictured).forEach((run) => layPhoto(this.piece, look, run.flatMap(shaped), image));
+    }
     this.scene.updateMatrixWorld(true);
 
     const canvas = document.createElement('canvas');
@@ -101,6 +105,12 @@ export class TeethPainter {
       return { iced: t.type === 'iced', ...box };
     });
     return { canvas, teeth };
+  }
+
+  /** Gives the graphics memory back: the pictures are drawn once. */
+  dispose() {
+    this.renderer.dispose();
+    this.renderer.forceContextLoss();
   }
 
   private at(index: number) {
@@ -146,5 +156,17 @@ export class TeethPainter {
     const w = own.x1 - own.x0;
     const h = own.y1 - own.y0;
     return { left: (own.x0 - all.x0) / w, right: (all.x1 - own.x1) / w, top: (all.y1 - own.y1) / h, bottom: (own.y0 - all.y0) / h };
+  }
+}
+
+/** The top six of a design, drawn once. */
+export async function paintDesign(design: { spec: Pick<RenderSpec, 'teeth' | 'cut' | 'fangs' | 'inscriptions'>; toothPhoto?: string | null }): Promise<TeethSheet> {
+  const painter = new TeethPainter();
+  try {
+    const { spec } = design;
+    const teeth = Object.fromEntries(spec.teeth.map((tooth) => [tooth.index, toothCustomization(tooth, spec, tooth.index)]));
+    return await painter.paint(teeth, spec.inscriptions, design.toothPhoto ?? null);
+  } finally {
+    painter.dispose();
   }
 }

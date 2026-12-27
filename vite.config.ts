@@ -148,8 +148,8 @@ const builderPreload = (): Plugin => ({
       }
       const script = earlyLoadScript(
         filesFor(/\/src\/components\/(ShopPage|Configurator)\.tsx$/),
-        // The last two make the picture sent with a design.
-        filesFor(/\/src\/(components\/(ShopPage|creator\/CreatorApp|creator\/CreatorStage)\.tsx|lib\/(capturePreview|photoStage)\.ts)$/),
+        // The last one makes the picture sent with a design.
+        filesFor(/\/src\/(components\/(ShopPage|creator\/CreatorApp|creator\/CreatorStage)\.tsx|lib\/capturePreview\.ts)$/),
       )
       return [{ tag: 'script', children: script, injectTo: 'body-prepend' }]
     },

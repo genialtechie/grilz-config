@@ -7,7 +7,6 @@ import {
   cleanCode,
   contactError,
   depositWords,
-  developed,
   e164,
   fitLine,
   fittingsFor,
@@ -18,40 +17,15 @@ import {
   isEmail,
   nextScreen,
   phoneDigits,
-  photoCaption,
   pickFitting,
   resendState,
   sentFooter,
   canSendAnyway,
   shopNameFor,
-  studioPhotoArgs,
 } from '../afterLogic';
 
 // The studio photo: the after flow must send the photo still and the tooth masks, as the
 // old builder does. Without them /api/render refuses a mixed design ("Invalid tooth masks").
-describe('studioPhotoArgs — what the after flow sends to the studio photo', () => {
-  const still = { image: 'data:image/jpeg;base64,AAAA', labels: 'data:image/png;base64,BBBB' };
-  const masks = [{ kind: 'fangs', indices: [1, 2], mask: 'data:image/png;base64,CCCC' }];
-
-  it('sends the photo still and the masks the builder captured', () => {
-    const args = studioPhotoArgs({ preview: 'data:image/png;base64,PREV', masks, photo: still });
-    expect(args.photo).toEqual(still);
-    expect(args.masks).toEqual(masks);
-    expect(args.preview).toBe('data:image/png;base64,PREV');
-  });
-
-  it('keeps each mask’s kind, which the server checks against its own plan', () => {
-    const args = studioPhotoArgs({ preview: '', masks: [{ kind: 'bare', indices: [3], mask: 'data:image/png;base64,DDDD' }] });
-    expect(args.masks[0]).toHaveProperty('kind', 'bare');
-    expect(args.masks[0]).toEqual({ kind: 'bare', indices: [3], mask: 'data:image/png;base64,DDDD' });
-  });
-
-  it('sends null and no masks when the builder captured neither (no 3D)', () => {
-    const args = studioPhotoArgs({ preview: '' });
-    expect(args).toEqual({ preview: '', masks: [], photo: null });
-  });
-});
-
 describe('who the shopper is talking to', () => {
   it('is VVS Lab on its own site, the shop elsewhere', () => {
     expect(shopNameFor('vvslab', 'Anything')).toBe('VVS Lab');
@@ -150,11 +124,11 @@ describe('the deposit', () => {
     expect(depositWords('VVS Lab', 150, 'offer')).toEqual({ title: 'Start your order', hint: '$150 now, counted toward your grill. VVS Lab confirms the rest.' });
     expect(depositWords('Gold Lab', 1500, 'paid')).toEqual({ title: 'Order started', hint: '$1,500 deposit paid to Gold Lab, counted toward your grill.' });
   });
-  it('steps the footer from the offer to Save my photo', () => {
-    expect(sentFooter('offer', 150).map((b) => b.label)).toEqual(['Not now', 'Pay $150 deposit']);
-    expect(sentFooter('skipped', 150).map((b) => b.label)).toEqual(['Pay deposit', 'Save my photo']);
-    expect(sentFooter('paid', 150).map((b) => b.label)).toEqual(['Save my photo']);
-    expect(sentFooter(null, 0).map((b) => b.label)).toEqual(['Save my photo']);
+  it('steps the footer from the offer to the camera', () => {
+    expect(sentFooter('offer', 150, true).map((b) => b.label)).toEqual(['Not now', 'Pay $150 deposit']);
+    expect(sentFooter('skipped', 150, true).map((b) => b.label)).toEqual(['Pay deposit', 'Back to the camera']);
+    expect(sentFooter('paid', 150, true).map((b) => b.label)).toEqual(['Back to the camera']);
+    expect(sentFooter(null, 0, false).map((b) => b.label)).toEqual(['Save a picture']);
   });
   it('is offered only where it can be taken', () => {
     expect(canTakeDeposit(150, 'stripe', undefined, false)).toBe(true);
@@ -162,20 +136,6 @@ describe('the deposit', () => {
     expect(canTakeDeposit(150, 'link', 'https://pay.example', false)).toBe(true);
     expect(canTakeDeposit(null, 'stripe', undefined, true)).toBe(false);
     expect(canTakeDeposit(150, 'none', undefined, true)).toBe(true);
-  });
-});
-
-describe('the photo developing', () => {
-  it('develops most of the way, then waits for the photo', () => {
-    expect(developed(0, false)).toBe(0);
-    expect(developed(60, false)).toBeCloseTo(0.85);
-    expect(developed(3, true)).toBe(1);
-  });
-  it('counts down, then names the photo', () => {
-    expect(photoCaption('developing', 6)).toBe('Developing your studio photo… 0:24');
-    expect(photoCaption('developing', 40)).toBe('Developing your studio photo… almost there');
-    expect(photoCaption('ready', 40)).toBe('Your studio photo');
-    expect(photoCaption('none', 0)).toBe('Your design, as sent');
   });
 });
 
@@ -192,22 +152,24 @@ describe('canSendAnyway — when a failed text can still send the lead unverifie
   });
 });
 
-// Dec 22: the photo leads, the phone is a human check, and the shop's texting is still said plainly.
+// Dec 26: the try-on leads, the phone is a human check, and the shop's texting is still said plainly.
 describe('the words around the phone', () => {
-  it('leads with the photo when one comes with sending', () => {
+  it('leads with the try-on when the design can be tried on', () => {
     const words = grillWords('Gold Lab', true, false);
-    expect(words.title).toBe('See your grillz in a studio photo');
-    expect(words.send).toBe('Get my free photo');
+    expect(words.title).toBe('See it on your own teeth');
+    expect(words.send).toBe('See it on my teeth');
     expect(words.contact).toBe('Quick check that you’re human');
   });
-  it('never promises a photo the shop can’t make', () => {
+  it('never promises a camera to a design it can’t show', () => {
     const words = grillWords('Gold Lab', false, false);
-    expect(JSON.stringify(words)).not.toMatch(/photo/i);
+    expect(JSON.stringify(words)).not.toMatch(/camera|teeth/i);
     expect(words.send).toBe('Send to Gold Lab');
-    expect(JSON.stringify(sentWords('Gold Lab', '4045550199', false).title)).not.toMatch(/photo/i);
+  });
+  it('never promises a studio photo', () => {
+    for (const tryOn of [true, false]) expect(JSON.stringify([grillWords('Gold Lab', tryOn, false), sentWords('Gold Lab', '4045550199')])).not.toMatch(/studio|AI/);
   });
   it('always says the shop gets the design and may text', () => {
-    for (const photo of [true, false]) for (const verified of [true, false]) expect(grillWords('Gold Lab', photo, verified).consent).toContain('Gold Lab gets your design and may text you about it.');
+    for (const tryOn of [true, false]) for (const verified of [true, false]) expect(grillWords('Gold Lab', tryOn, verified).consent).toContain('Gold Lab gets your design and may text you about it.');
   });
   it('asks for no code on a device that already has one', () => {
     expect(grillWords('Gold Lab', true, true).consent).not.toMatch(/code/);
