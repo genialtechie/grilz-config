@@ -1,21 +1,43 @@
-import { fitRow, readMouth, smileQuality, snapRow, toothLight, type Box, type Level } from './mouth';
+import { fitRow, readMouth, scoreBoxes, snapRow, toothInView, toothLight, type Box, type Hint, type Level } from './mouth';
 
 // Fitting six teeth to one smile takes a few tenths of a second on a phone, so it has its own thread
 // (fitting.worker.ts): the camera and the tracking carry on meanwhile.
 
-export type FitJob = { mouth: Level; /** Worth a careful fit only from this quality up. */ least: number };
-export type Fitted = { quality: number; /** Absent when the smile wasn't good enough. */ worn?: { boxes: Box[]; centre: number; light: number; tint: number[] } };
+export type FitJob = {
+  mouth: Level;
+  hint: Hint;
+  /** Where the set that is on now lies in this same picture. A new fit has to beat it here. */
+  on?: { boxes: Box[]; /** How well it scored in the picture it was fitted to. */ score: number };
+  /** A photo is taken as it is: a smaller smile will do. */
+  photo?: boolean;
+};
+export type Fitted = {
+  why?: 'hidden' | 'kept';
+  worn?: { boxes: Box[]; centre: number; edge: number; width: number; score: number; light: number; tint: number[] };
+};
 
-export function fitSmile({ mouth, least }: FitJob): Fitted {
+/** How much of the front four must show before anything is fitted to them. */
+const IN_VIEW = 0.6;
+const IN_VIEW_IN_A_PHOTO = 0.4;
+/** By how much a new fit has to be better than the one that is on, seen in the same picture. */
+const BETTER = 0.7;
+/** Below this the six boxes aren't really on teeth. */
+const LEAST = 3;
+
+export function fitSmile({ mouth, hint, on, photo }: FitJob): Fitted {
   const maps = readMouth(mouth);
-  const quick = fitRow(maps, true);
-  const promise = quick ? smileQuality(quick, maps) : 0;
-  if (promise < least) return { quality: promise };
-  const fit = fitRow(maps)!;
-  const quality = smileQuality(fit, maps);
-  if (quality < least) return { quality };
+  const fit = fitRow(maps, hint);
+  if (!fit) return { why: 'hidden' };
   const boxes = snapRow(fit.row, maps);
-  return { quality, worn: { boxes, centre: fit.row[0], ...toothLight(boxes, maps, mouth) } };
+  const score = scoreBoxes(boxes, maps);
+  if (toothInView(boxes, maps) < (photo ? IN_VIEW_IN_A_PHOTO : IN_VIEW) || (!photo && score < LEAST)) return { why: 'hidden' };
+  if (on) {
+    const now = scoreBoxes(on.boxes, maps);
+    // A picture with a less certain fit (teeth shut, a blur) may only put right a set that is plainly off.
+    const certain = score > on.score * 0.8 || now < score * 0.5;
+    if (score < now + BETTER || !certain) return { why: 'kept' };
+  }
+  return { worn: { boxes, centre: fit.row[0], edge: fit.row[2], width: fit.row[1], score, ...toothLight(boxes, maps, mouth) } };
 }
 
 export type Fitter = { fit: (job: FitJob) => Promise<Fitted>; close: () => void };

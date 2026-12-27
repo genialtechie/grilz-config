@@ -11,7 +11,7 @@ const mixAll = (a: number[], b: number[], t: number) => a.map((x, i) => mix(x, b
 
 export function between(a: Worn, b: Worn, t: number): Worn {
   // A new fit in between: its numbers belong to another smile, so there is no middle.
-  if (a.pose.centre !== b.pose.centre) return t < 1 ? a : b;
+  if (a.fit !== b.fit) return t < 1 ? a : b;
   return {
     ...b,
     lips: mixAll(a.lips, b.lips, t),

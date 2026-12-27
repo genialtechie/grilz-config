@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Seen, Worn } from '../analyst';
 import { LATEST_MS, Playout } from '../playout';
 
-const worn = (x: number, centre = 256): Worn => ({ lips: [x], mouth: 100, open: 1, boxes: [], light: 1, tint: [1, 1, 1], pose: { place: [x, 0, 0, 0, 0, 0, 0, 0], centre, yaw: 0, gain: 1, shown: 1 } });
+const worn = (x: number, fit = 1): Worn => ({ fit, lips: [x], mouth: 100, open: 1, boxes: [], light: 1, tint: [1, 1, 1], pose: { place: [x, 0, 0, 0, 0, 0, 0, 0], centre: 256, yaw: 0, gain: 1, shown: 1 } });
 const seen = (id: number, w: Worn | undefined = worn(id * 10)): Seen => ({ id, worn: w });
 
 /** A camera at 30 a second moving 10 px a frame, with every `every`th frame worked out `takes` ms after it came. */
@@ -58,8 +58,8 @@ describe('showing the camera with the set on it', () => {
   it('switches to a new fit without blending the two', () => {
     const playout = new Playout(14);
     [1, 2, 3].forEach((id) => playout.arrived(id, 0));
-    playout.worked(seen(1, worn(10, 250)), 1);
-    playout.worked(seen(3, worn(90, 260)), 2);
+    playout.worked(seen(1, worn(10, 1)), 1);
+    playout.worked(seen(3, worn(90, 2)), 2);
     const x = playout.show(5000)!.worn!.pose.place[0];
     expect([10, 90]).toContain(x);
   });

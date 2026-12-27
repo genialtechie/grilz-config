@@ -203,9 +203,15 @@ export function boxesOf(row: Row): Box[] {
   });
 }
 
-function scoreRow(row: Row, maps: Maps) {
-  const B = boxesOf(row);
-  const s = row[1];
+/** Where the face says the teeth are, in the level picture: the middle of the biting edge, and a front tooth's width. */
+export type Hint = { x: number; y: number; width: number };
+// How far people really differ from it, and how far a fit may ever go.
+const OFF = { x: 9, y: 0.32, width: 0.09 };
+const MOST = { x: 24, y: 0.85, width: 0.2 };
+
+/** How well six boxes lie on the teeth in the picture: the same measure for a new fit and for one already on. */
+export function scoreBoxes(B: Box[], maps: Maps) {
+  const s = (B[3][2] - B[2][0]) / 2;
   let total = 0;
   B.forEach((b, i) => {
     const X = ACROSS.map((g) => b[0] + g * (b[2] - b[0]));
@@ -246,32 +252,32 @@ function scoreRow(row: Row, maps: Maps) {
     }
     total += best * (k > 1 && k < 5 ? 0.75 : 0.5) * (k === 3 ? 1.5 : 1);
   }
-  return total - (Math.abs(row[6]) * 2 + Math.abs(row[3]) * 2.5 + ((row[5] - 1.12) / 0.2) ** 2 * 0.3 + (row[7] / s) * 0.5 + ((row[0] - 256) / 70) ** 2 * 0.35);
+  return total;
 }
+/** What a row is marked down for: an odd shape, and lying away from where the face says. */
+function oddness(row: Row, hint: Hint) {
+  const [x, s, y, tilt, , height, turn, gap] = row;
+  return Math.abs(turn) * 2 + Math.abs(tilt) * 2.5 + ((height - 1.12) / 0.2) ** 2 * 0.3 + (gap / s) * 0.5 + (((x - hint.x) / OFF.x) ** 2 + ((y - hint.y) / (OFF.y * hint.width)) ** 2 + ((s / hint.width - 1) / OFF.width) ** 2) * 0.35;
+}
+const scoreRow = (row: Row, maps: Maps, hint: Hint) => scoreBoxes(boxesOf(row), maps) - oddness(row, hint);
 
 /** The row that suits the picture best: many guesses, then more around the best ones. `quick` is for judging a frame. */
-export function fitRow(maps: Maps, quick = false): Fit | null {
-  let top = -1;
-  let bottom = -1;
-  for (let y = 0; y < KH; y++)
-    for (let x = 0; x < KW; x += 2)
-      if (maps.tooth[y * KW + x] > 0.5) {
-        if (top < 0) top = y;
-        bottom = y;
-        break;
-      }
-  if (bottom - top < 20) return null;
+export function fitRow(maps: Maps, hint: Hint, quick = false): Fit | null {
+  let seen = 0;
+  for (let i = 0; i < maps.tooth.length; i += 7) if (maps.tooth[i] > 0.5) seen++;
+  if (seen * 7 < hint.width * hint.width) return null;
   // The same picture always gets the same fit.
   let seed = 7;
   const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   const gauss = () => Math.sqrt(-2 * Math.log(random() + 1e-9)) * Math.cos(6.2831853 * random());
-  const mean = [256, 64, top + 75, 0, 0.35, 1.1, 0, 3];
-  const spread = [22, 14, 34, 0.05, 0.35, 0.25, 0.1, 5];
-  const low = [200, 40, top + 12, -0.16, -0.3, 0.45, -0.28, 0];
-  const high = [312, 92, bottom + 10, 0.16, 0.8, 1.6, 0.28, 16];
+  const { x, y, width: w } = hint;
+  const mean = [x, w, y, 0, 0.35, 1.1, 0, 3];
+  const spread = [OFF.x, OFF.width * w, OFF.y * w, 0.05, 0.35, 0.25, 0.1, 5];
+  const low = [x - MOST.x, w * (1 - MOST.width), y - MOST.y * w, -0.16, -0.3, 0.45, -0.28, 0];
+  const high = [x + MOST.x, w * (1 + MOST.width), y + MOST.y * w, 0.16, 0.8, 1.6, 0.28, 16];
   const guess = (centre: number[], deviation: number[]): Fit => {
     const row = centre.map((x, i) => clamp(x + deviation[i] * gauss(), low[i], high[i]));
-    return { score: scoreRow(row, maps), row };
+    return { score: scoreRow(row, maps, hint), row };
   };
   const best = (a: Fit, b: Fit) => b.score - a.score;
   let fits = Array.from({ length: quick ? 260 : 900 }, () => guess(mean, spread));
@@ -364,14 +370,11 @@ export function snapRow(row: Row, maps: Maps): Box[] {
   });
 }
 
-/** How good a smile is to fit to, about 0 to 1.1: the front four filled with tooth, tall, wide, gum in view. */
-export function smileQuality(fit: Fit, maps: Maps) {
-  const B = boxesOf(fit.row);
+/** How much of the front four can be seen, 0 to 1: a smile to fit to shows most of them. */
+export function toothInView(boxes: Box[], maps: Maps) {
   let tooth = 0;
-  for (const i of [1, 2, 3, 4]) for (const g of DOWN) for (const h of ACROSS) tooth += sample(maps.tooth, B[i][0] + h * (B[i][2] - B[i][0]), B[i][1] + g * (B[i][3] - B[i][1]));
-  let gum = 0;
-  for (const i of [2, 3]) for (let d = 2; d < 16; d += 4) gum = Math.max(gum, sample(maps.gum, (B[i][0] + B[i][2]) / 2, B[i][1] - d));
-  return (tooth / (4 * DOWN.length * ACROSS.length)) * clamp(fit.row[5] / 1.05, 0.5, 1.05) * clamp(fit.row[1] / 62, 0.7, 1.05) * (1 + 0.12 * gum);
+  for (const i of [1, 2, 3, 4]) for (const g of DOWN) for (const h of ACROSS) tooth += sample(maps.tooth, boxes[i][0] + h * (boxes[i][2] - boxes[i][0]), boxes[i][3] - (1 - g) * (boxes[i][2] - boxes[i][0]));
+  return tooth / (4 * DOWN.length * ACROSS.length);
 }
 
 /** The colour of the light on their teeth, so the metal sits in the same room. */

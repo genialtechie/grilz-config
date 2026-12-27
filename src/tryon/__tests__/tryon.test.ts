@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { RenderSpec } from '../../lib/renderSpec';
-import { boxesOf, fitRow, KH, KW, type Maps } from '../mouth';
+import { boxesOf, fitRow, KH, KW, scoreBoxes, toothInView, type Maps } from '../mouth';
 import { canTryOn, showsPart, signature, wayOut } from '../tryable';
 
 const teeth = (...indices: number[]) => ({ teeth: indices.map((index) => ({ index })) }) as unknown as RenderSpec;
@@ -47,14 +47,30 @@ describe('finding the teeth', () => {
   };
   it('lands on a row it can see, the same way every time', () => {
     const row = [262, 58, 200, 0.02, 0.2, 1.15, 0, 3];
-    const fit = fitRow(drawn(row))!;
+    const hint = { x: 256, y: 190, width: 62 };
+    const fit = fitRow(drawn(row), hint)!;
     expect(Math.abs(fit.row[0] - 262)).toBeLessThan(6);
     expect(Math.abs(fit.row[1] - 58)).toBeLessThan(5);
     expect(Math.abs(fit.row[2] - 200)).toBeLessThan(6);
-    expect(fitRow(drawn(row))).toEqual(fit);
+    expect(fitRow(drawn(row), hint)).toEqual(fit);
   });
   it('finds nothing in a shut mouth', () => {
     const blank = new Float32Array(KW * KH);
-    expect(fitRow({ tooth: blank, gum: blank, upright: blank, edge: blank })).toBeNull();
+    expect(fitRow({ tooth: blank, gum: blank, upright: blank, edge: blank }, { x: 256, y: 190, width: 62 })).toBeNull();
+  });
+  // What went wrong on a real phone: a set too small and up on the gum, kept through a full smile.
+  it('never fits a set far smaller, or far to the side, than the face says', () => {
+    const maps = drawn([262, 58, 200, 0, 0.2, 1.15, 0, 3]);
+    const { row } = fitRow(maps, { x: 256, y: 190, width: 62 })!;
+    expect(row[1]).toBeGreaterThan(62 * 0.79);
+    expect(Math.abs(row[0] - 256)).toBeLessThanOrEqual(24);
+  });
+  it('scores a set on the gum far below one on the teeth, in the same picture', () => {
+    const maps = drawn([256, 60, 200, 0, 0.2, 1.15, 0, 3]);
+    const right = boxesOf([256, 60, 200, 0, 0.2, 1.15, 0, 3]);
+    const wrong = boxesOf([272, 40, 150, 0, 0.2, 1, 0, 3]);
+    expect(scoreBoxes(right, maps)).toBeGreaterThan(scoreBoxes(wrong, maps) + 3);
+    expect(toothInView(right, maps)).toBeGreaterThan(0.9);
+    expect(toothInView(wrong, maps)).toBeLessThan(0.6);
   });
 });

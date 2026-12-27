@@ -1,4 +1,4 @@
-import { blur, clamp, gapBetween, INNER_LIPS, inside, scratch, type Box, type Level, type Point } from './mouth';
+import { blur, clamp, gapBetween, INNER_LIPS, inside, scratch, type Box, type Hint, type Level, type Point } from './mouth';
 
 // Follows one person's teeth from frame to frame. The skull says where the teeth
 // should be (the upper teeth don't move against it), then the look of the teeth
@@ -326,4 +326,24 @@ export class Tracker {
     const Y = this.boxes.reduce((sum, b) => sum + (b[1] + b[3]) / 2, 0) / 6;
     this.boxes = this.boxes.map((b) => [X + (b[0] - X) * by, Y + (b[1] - Y) * by, X + (b[2] - X) * by, Y + (b[3] - Y) * by]);
   }
+}
+
+// Measured on faces with a known good fit, as shares of the distance between the outer corners of the eyes.
+const TOOTH_WIDTH = 0.092;
+/** From under the nose to the middle of the biting edge, down the face. */
+const TO_EDGE = 0.307;
+/** Seen from below (a phone held low), the edge drops away from the nose more than a turn alone explains. */
+const FROM_BELOW = -0.19;
+
+/** Where the skull says the upper teeth are, in the level picture. It holds whatever the lips do. */
+export function hintOf({ L, R }: Face, mouth: Level): Hint {
+  const eyes = Math.hypot(L[33][0] - L[263][0], L[33][1] - L[263][1], L[33][2] - L[263][2]);
+  const at = [L[2][0] + eyes * R[0][1] * TO_EDGE, L[2][1] + eyes * (R[1][1] * TO_EDGE + R[1][2] * FROM_BELOW)];
+  const [x, y] = toLevel(mouth, at);
+  return { x, y, width: (TOOTH_WIDTH * eyes) / mouth.scale };
+}
+/** A point of the frame, in the level picture. */
+export function toLevel({ roll, scale, middle }: Level, [x, y]: Point): Point {
+  const [dx, dy] = [(x - middle[0]) / scale, (y - middle[1]) / scale];
+  return [256 + Math.cos(roll) * dx + Math.sin(roll) * dy, 180 - Math.sin(roll) * dx + Math.cos(roll) * dy];
 }
