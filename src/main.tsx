@@ -19,6 +19,8 @@ const postHogOptions = {
   // Every visitor gets a person profile (first source, visit count, repeat visits), not only identified ones.
   person_profiles: 'always',
   before_send: filterAndEnrichAnalyticsEvent,
+  // Uncaught errors and unhandled promise rejections go to PostHog error tracking (internal traffic is dropped by before_send).
+  capture_exceptions: true,
   disable_session_recording: isInternalTraffic,
 } as const;
 
