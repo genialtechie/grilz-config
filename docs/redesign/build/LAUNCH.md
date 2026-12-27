@@ -49,7 +49,7 @@ Status key: [x] done · [ ] to do · (owner) = only the owner can do it.
 | `VITE_FIREBASE_APP_ID` | `appId` |
 | `FIREBASE_PROJECT_ID` | `projectId` from step 5 — same value as `VITE_FIREBASE_PROJECT_ID` (server-side; the server reads this one, the browser reads the `VITE_` one) |
 | `PHONE_HASH_SECRET` | any long random text (keeps phone numbers hashed when counting free AI builds) |
-`OPENAI_API_KEY` is already set (studio photos). Optional: `OPENAI_DESCRIBE_MODEL`, `DESCRIBE_DAILY_LIMIT` (600).
+`OPENAI_API_KEY` is already set (studio photos). Required: `OPENAI_DESCRIBE_MODEL` (the model id; without it "Describe it" is off). Optional: `DESCRIBE_DAILY_LIMIT` (600).
 After adding the vars, redeploy the preview (Vercel → Deployments → latest `redesign` → ⋯ → Redeploy):
 `VITE_` keys are baked in at build time, so a deployment built before the keys were added can't text codes
 (this happened Nov 27 — see `LOG.md`).

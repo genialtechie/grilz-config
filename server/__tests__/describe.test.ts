@@ -285,6 +285,18 @@ describe('POST /api/describe', () => {
     expect(missing.body.code).toBe('unverified');
   });
 
+  it('is off without OPENAI_DESCRIBE_MODEL: no call is made and the log says what to set', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const call = vi.fn();
+    vi.stubGlobal('fetch', call);
+    const result = await handleDescribe({ tenant: 'vvslab', words: 'iced 6x6', phoneToken: phone() }, ip(), env, { db: null });
+    vi.unstubAllGlobals();
+    expect(result).toMatchObject({ status: 503, body: { ok: false, code: 'failed' } });
+    expect(call).not.toHaveBeenCalled();
+    expect(log).toHaveBeenCalledWith('describe is off: set', 'OPENAI_DESCRIBE_MODEL');
+    log.mockRestore();
+  });
+
   it('gives 3 free builds per phone, every reply counted, then no_builds_left', async () => {
     const token = phone();
     const call = model();

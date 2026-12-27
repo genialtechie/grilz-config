@@ -64,7 +64,8 @@ Owns `server/*`, `api/*`, `src/lib/phoneAuth.ts`, `src/lib/describe.ts`, migrati
 | `FIREBASE_SERVICE_ACCOUNT` (JSON, one line) or `FIREBASE_PROJECT_ID` | Vercel prod + preview | Server checks ID tokens |
 | `PHONE_HASH_SECRET` | Vercel prod + preview | Salt for the phone hash (falls back to `LEAD_TOKEN_SECRET`; changing it resets everyone's free builds) |
 | `OPENAI_API_KEY` | already set | Describe it uses the same key as the studio photo |
-| `OPENAI_DESCRIBE_MODEL`, `OPENAI_DESCRIBE_EFFORT`, `DESCRIBE_DAILY_LIMIT` | optional | Model id, reasoning effort (`none` for models without it), AI builds per day |
+| `OPENAI_DESCRIBE_MODEL` | yes | Model id. There is no default in the code: without it "Describe it" is off |
+| `OPENAI_DESCRIBE_EFFORT`, `DESCRIBE_DAILY_LIMIT` | optional | Model id, reasoning effort (`none` for models without it), AI builds per day |
 | `ALLOW_DEV_PHONE` | local only | `1` accepts `dev:` tokens; ignored on production |
 
 Firebase console, once: enable Phone sign-in; add the live and preview domains (and the shops' custom
