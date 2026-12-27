@@ -37,7 +37,7 @@ export const JEWELERS = {
     list: [
       ['Put your prices in', 'Metal by karat, stones, fangs, open face, whatever you charge for. If you don’t price something, customers don’t see it.'],
       ['Share your link', 'It works from your Instagram or TikTok bio, a story or a DM. You can also put it on your website or use your own .com.'],
-      ['Get the whole order', 'You get their name and number, the exact teeth, metal and stones, the price they saw and a studio photo. If you take deposits, that too.'],
+      ['Get the whole order', 'You get their name and number, the exact teeth, metal and stones, the price they saw and a 3D picture. If you take deposits, that too.'],
     ] as Pair[],
   },
   picks: {
@@ -61,7 +61,7 @@ export const JEWELERS = {
     ['Whose prices do customers see?', 'Yours. You set them and you can change them any time from your phone. You can also show “from” prices or hide them.'],
     ['Do I still do the fitting?', 'Yes. You take the mold, confirm the final price and make the piece. The builder gets you the order. The work stays yours.'],
     ['Do you take a cut of my sales?', 'No. You pay $149 a month. Deposits go through your own Stripe account, and Stripe charges its normal card fee.'],
-    ['Does it make the 3D file for casting?', 'No. You get the full design, a 3D picture and a studio photo to work from. It doesn’t export STL files.'],
+    ['Does it make the 3D file for casting?', 'No. You get the full design and a 3D picture to work from. It doesn’t export STL files.'],
     ['How long does setup take?', 'Your page is live as soon as you sign up, with starting prices on it. Put your own prices and logo in, then share the link.'],
   ] as Pair[],
   close: { heading: 'Try it on your next customer.', note: '14 days free, no card needed.' },
@@ -83,7 +83,7 @@ export const PRICING = {
       'Your prices, changed any time',
       'Every design sent to your email and dashboard',
       'Customer phone numbers checked by text',
-      'Studio photos of their design, a set number each month',
+      'Customers try their set on with their own camera',
       'Deposits into your own Stripe account',
       'Works on your bio link, your website or your own .com',
       'Your team can log in too',

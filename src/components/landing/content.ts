@@ -9,7 +9,7 @@ export const WORDS = ['14K Yellow', 'Rose Gold', 'White Gold', 'Platinum', 'VVS 
 export const GETS: [string, string][] = [
   ['Who it’s from', 'Name and phone, checked with a text code.'],
   ['The exact spec', 'Every tooth, metal and stone, with the price shown.'],
-  ['The studio photo', 'The picture that sold it.'],
+  ['The 3D picture', 'Their exact set, as they built it.'],
   ['The fit', 'A mailed mold kit, their own mold or scan, or in store.'],
   ['The deposit', 'Paid to the shop, straight to them.'],
 ];
@@ -27,7 +27,7 @@ export const Q_SELL: [string, string][] = [
   ['Do I need a website?', 'No. The builder is its own link, so it works from your Instagram bio, a story or a DM. If you have a site, it can sit there too.'],
   ['Whose prices does it show?', 'Yours. You set your metal, stone and per-tooth prices, so the total a customer sees matches what you would quote.'],
   ['Where does the deposit go?', 'Through your own Stripe account, straight to you. VVS Lab never holds your money.'],
-  ['Is the studio photo the finished piece?', 'It is a photo-real picture of the design they built, so they can see it before paying. The 3D build and the spec you receive are what you work from at the bench.'],
+  ['Can customers see it on their own teeth?', 'Yes. Once the design is sent to you, their camera opens with the set on their top front teeth. They can share a photo or a video of it with your shop’s name on it.'],
   ['Can customers ask for a one-of-one?', 'Yes. They can send their own idea with a photo, and it arrives with their design for you to quote. You can also offer charms at your own price.'],
   ['Is there a contract?', 'No. 14 days free with no card, then $149 a month founding. Cancel any month.'],
 ];

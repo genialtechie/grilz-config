@@ -150,6 +150,27 @@ describe('AfterFlow — sending', () => {
     expect(flow.text()).not.toContain('camera: ');
   });
 
+  it('keeps a new number typed over the remembered one through "Keep editing"', async () => {
+    mocks.submitLead.mockResolvedValue(accepted);
+    mocks.rememberedPhone.mockReturnValue({ phone: '+15550123456', token: 'old' });
+    const kept: NonNullable<AfterFlowProps['kept']> = { current: null };
+    const first = open({}, 'full', kept);
+    await settle();
+    first.tap('Change');
+    await settle();
+    first.type('given-name', 'Marcus');
+    first.type('tel-national', '5550199999');
+    await settle();
+    const again = open({}, 'full', kept);
+    await settle();
+    again.tap(send);
+    await settle();
+    // The new number gets the code; the old one is never sent.
+    expect(mocks.startPhoneCode).toHaveBeenCalledTimes(1);
+    expect(mocks.startPhoneCode.mock.calls[0][0]).toContain('5550199999');
+    expect(sent()).toHaveLength(0);
+  });
+
   it('sends the AI words in the note at a shop that doesn’t take ideas', async () => {
     mocks.submitLead.mockResolvedValue(accepted);
     const flow = open({ idea: { words: 'iced 6 top' } }, 'gold');

@@ -69,7 +69,7 @@ export default function SignupPage() {
   return (
     <AuthPage
       title={<>Your own 3D grillz <em>builder</em></>}
-      lead="Customers design their set, see your price and send you the order with a studio photo. Free for 14 days, then $149 a month."
+      lead="Customers design their set, see your price, send you the order and try it on with their camera. Free for 14 days, then $149 a month."
       foot={<p>Already have a shop? <a href="/dashboard">Sign in</a></p>}
     >
       <form className="auth-form" onSubmit={submit} noValidate>

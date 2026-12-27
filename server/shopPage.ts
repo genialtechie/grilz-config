@@ -48,7 +48,7 @@ export function configuratorPage(html: string, tenant: PublishedTenant | null): 
 export function shopHead(html: string, tenant: PublishedTenant, origin: string, pageUrl?: string): string {
   const name = tenant.config.brand.name;
   const title = `Design your custom grillz · ${name}`;
-  const description = `Build your grillz in 3D, see the price and get a studio photo of your exact set from ${name}.`;
+  const description = `Build your grillz in 3D, see the price and try your exact set on with your camera, from ${name}.`;
   const logo = tenant.config.brand.logo;
   const logoUrl = logo ? (logo.startsWith('http') ? logo : `${origin}${logo.startsWith('/') ? '' : '/'}${logo}`) : null;
   // The share image is the shop's dynamic card (server/og.ts): the static

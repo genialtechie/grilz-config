@@ -74,7 +74,8 @@ export function AfterFlow({ design, kept, onTotal, onKeepEditing, onStartOver }:
   const moldTurn = useRef(0);
   const [addOns, setAddOns] = useState<string[]>(() => kept?.current?.addOns ?? design.spec.addOns ?? []);
   const [remembered, setRemembered] = useState(rememberedPhone);
-  const [changing, setChanging] = useState(false);
+  // A new number typed over the remembered one survives "Keep editing"; the same number needs no new code.
+  const [changing, setChanging] = useState(() => Boolean(kept?.current?.changing && kept.current.phone !== (remembered ? formatPhone(remembered.phone) : '')));
   const verified = remembered && !changing ? remembered : null;
   const [name, setName] = useState(() => returning?.name ?? kept?.current?.name ?? rememberedName());
   const [phone, setPhone] = useState(() => kept?.current?.phone ?? '');
@@ -142,8 +143,8 @@ export function AfterFlow({ design, kept, onTotal, onKeepEditing, onStartOver }:
 
   // "Keep editing" closes this screen: what they chose is kept for when they come back, until it is sent.
   useEffect(() => {
-    if (kept) kept.current = screen === 'sent' ? null : { name, phone, note, mold, addOns, promoCode, promo, promoMessage };
-  }, [kept, screen, name, phone, note, mold, addOns, promoCode, promo, promoMessage]);
+    if (kept) kept.current = screen === 'sent' ? null : { name, phone, note, mold, addOns, promoCode, promo, promoMessage, changing };
+  }, [kept, screen, name, phone, note, mold, addOns, promoCode, promo, promoMessage, changing]);
 
   // ---------- focus: the new screen's title (the code screen: its boxes) ----------
   const firstScreen = useRef(true);

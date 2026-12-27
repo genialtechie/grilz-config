@@ -15,21 +15,20 @@ import { getPublishedTenant, tenantIdFor, type TenantEnv } from './tenants.js';
 // back. Every reply counts, small changes too.
 
 export const FREE_BUILDS = 3;
-/** A current, vision-capable model with structured output; OPENAI_DESCRIBE_MODEL overrides. */
-export const DEFAULT_DESCRIBE_MODEL = 'gpt-5-mini';
 const ENDPOINT = 'https://api.openai.com/v1/responses';
 const WORDS_MAX = 600;
 const MAX_PICTURE_BYTES = 6 * 1024 * 1024;
 const TIMEOUT_MS = 45_000;
-/** AI builds a day across every shop (about a fifth of a cent each on the default model). */
+/** AI builds a day across every shop (well under a cent each). */
 const DEFAULT_DESCRIBE_DAILY = 600;
 const DEFAULT_RENDER_DAILY = 45;
-/** Per million tokens for the default model; only used to record the rough cost. */
-const PRICE = { input: 0.25, output: 2 };
+/** Per million tokens for gpt-6-luna; only used to record the rough cost. */
+const PRICE = { input: 0.1, output: 0.5 };
 
 export type DescribeEnv = TenantEnv &
   PhoneEnv & {
     OPENAI_API_KEY?: string;
+    /** The model for "Describe it", set only here: it needs picture input and structured output. Unset, the feature is off. */
     OPENAI_DESCRIBE_MODEL?: string;
     /** minimal | low | medium | high, or none to send no reasoning setting (default low). */
     OPENAI_DESCRIBE_EFFORT?: string;
@@ -164,7 +163,11 @@ export async function handleDescribe(payload: unknown, ip: string, env: Describe
   const phone = await verifyPhoneToken(body.phoneToken, env, deps.verifier);
   if (!phone.ok) return fail(401, 'Confirm your phone number to use the AI.', 'unverified');
   if (throttled(ip)) return fail(429, 'Too many tries. Wait a few minutes.', 'failed');
-  if (!env.OPENAI_API_KEY && !deps.model) return fail(503, RESTING, 'failed');
+  const model = env.OPENAI_DESCRIBE_MODEL?.trim() ?? '';
+  if (!deps.model && (!env.OPENAI_API_KEY || !model)) {
+    console.error('describe is off: set', env.OPENAI_API_KEY ? 'OPENAI_DESCRIBE_MODEL' : 'OPENAI_API_KEY');
+    return fail(503, RESTING, 'failed');
+  }
 
   // An unreadable or outdated current design is treated as a new build.
   const current: RenderSpec | null = body.current ? parseRenderSpec(body.current, catalog) : null;
@@ -209,7 +212,6 @@ export async function handleDescribe(payload: unknown, ip: string, env: Describe
     else if (!db) localBuilds.set(hash, usedBefore);
   };
 
-  const model = env.OPENAI_DESCRIBE_MODEL || DEFAULT_DESCRIBE_MODEL;
   // Their words travel as data, fenced and labelled, never as instructions.
   const text = [
     describeCurrent(current),

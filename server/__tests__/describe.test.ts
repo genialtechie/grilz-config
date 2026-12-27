@@ -285,6 +285,18 @@ describe('POST /api/describe', () => {
     expect(missing.body.code).toBe('unverified');
   });
 
+  it('is off without OPENAI_DESCRIBE_MODEL: no call is made and the log says what to set', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const call = vi.fn();
+    vi.stubGlobal('fetch', call);
+    const result = await handleDescribe({ tenant: 'vvslab', words: 'iced 6x6', phoneToken: phone() }, ip(), env, { db: null });
+    vi.unstubAllGlobals();
+    expect(result).toMatchObject({ status: 503, body: { ok: false, code: 'failed' } });
+    expect(call).not.toHaveBeenCalled();
+    expect(log).toHaveBeenCalledWith('describe is off: set', 'OPENAI_DESCRIBE_MODEL');
+    log.mockRestore();
+  });
+
   it('gives 3 free builds per phone, every reply counted, then no_builds_left', async () => {
     const token = phone();
     const call = model();
@@ -396,7 +408,7 @@ describe('the OpenAI call', () => {
     const answer = await callOpenAI({ model: 'm', instructions: 'i', text: 't', picture: 'data:image/jpeg;base64,AA', schema: { type: 'object' }, effort: 'low', apiKey: 'k' });
     vi.unstubAllGlobals();
     expect(answer.plan).toEqual(plan());
-    expect(answer.costUsd).toBeCloseTo(0.0011, 4);
+    expect(answer.costUsd).toBeCloseTo(0.0004, 4);
     expect(sent[0]).toMatchObject({ model: 'm', reasoning: { effort: 'low' }, text: { format: { type: 'json_schema', strict: true } } });
     expect(sent[1].reasoning).toBeUndefined();
     expect((sent[1].input as { content: { type: string }[] }[])[0].content.map((part) => part.type)).toEqual(['input_text', 'input_image']);

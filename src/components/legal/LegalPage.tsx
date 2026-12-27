@@ -25,7 +25,7 @@ function Page({ title, children }: { title: string; children: ReactNode }) {
 export function PrivacyPage() {
   return (
     <Page title="Privacy">
-      <p>VVS Lab is a design tool made by Magpollo. Jewelry shops use it so their customers can design custom grillz, see a price and get a studio photo of the design. This page explains what happens to your information when you use a shop's builder, and when a shop uses VVS Lab.</p>
+      <p>VVS Lab is a design tool made by Magpollo. Jewelry shops use it so their customers can design custom grillz, see a price and see the design on their own teeth. This page explains what happens to your information when you use a shop's builder, and when a shop uses VVS Lab.</p>
 
       <h2>If you design a set in a shop's builder</h2>
       <p><strong>The shop is in charge of your information.</strong> You're sending your design to that shop. We store and deliver it for them, and we don't sell it or use it to contact you ourselves.</p>
@@ -33,10 +33,11 @@ export function PrivacyPage() {
       <ul>
         <li>Your name, Instagram handle or phone number, and email if you give one</li>
         <li>Your note to the shop, your design choices and the estimate</li>
-        <li>An image of your 3D design, and the AI studio photo made from it</li>
+        <li>An image of your 3D design, and the AI studio photo made from it, where the shop's builder offers one</li>
         <li>Where you came from (for example the shop's Instagram link or website), but not your browsing history</li>
         <li>A scrambled (hashed) version of your IP address, and a check from Cloudflare Turnstile, used only to stop spam</li>
       </ul>
+      <p><strong>Your camera:</strong> if you try your set on, your camera or the photo you pick is used only on your device, to find your teeth and draw the set on them. We don't receive, store or share your picture, your video or any measurement of your face. A photo or video leaves your device only if you save or share it yourself.</p>
       <p>We also measure how the builder is used (pages viewed, steps completed) with PostHog, to improve it and to show shops how their builder is doing. We don't use advertising trackers.</p>
       <p><strong>Who receives it:</strong> the shop you sent it to. To run the service we use Supabase (database and file storage), Vercel (hosting), Resend (email), Black Forest Labs (the AI that makes the studio photo, which receives only the image of your design), Cloudflare (spam protection) and PostHog (usage measurement). Each handles the information only to provide its service.</p>
       <p><strong>Texts:</strong> we don't text you. If a shop adds text messages later, we'll ask for your permission first.</p>
