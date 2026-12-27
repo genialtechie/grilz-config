@@ -425,10 +425,9 @@ function Configurator() {
     // Iced teeth take no named extras (MAG-204 review): switching a tooth to
     // iced drops them, so a design can never carry an extra it cannot show.
     if (next.type === 'iced') next.extras = [];
-    // A PVD coat only lives on a plain tooth: switching away from plain
-    // drops it, the same way — an iced face is covered in stones, and a
-    // coat would hide a photo.
-    if (next.type !== 'plain') next.pvd = undefined;
+    // A PVD coat would hide a photo, so switching to one drops it. On an
+    // iced tooth it colours the metal around the stones.
+    if (next.type === 'photo') next.pvd = undefined;
     // A diamond grade only applies to iced teeth, and only the tiers for the
     // tooth's stone (MAG-215): leaving iced, or switching to a stone the grade
     // doesn't pair with, drops it.
@@ -1335,7 +1334,7 @@ function Configurator() {
                         ))}
                       </div>
                     )}
-                    {catalog.pvd && shown.type === 'plain' && (
+                    {catalog.pvd && shown.type !== 'photo' && (
                       <div className="opal-row" role="group" aria-label="PVD colour coat">
                         <span>PVD coat</span>
                         {PVD_COLORS.map((color) => (
