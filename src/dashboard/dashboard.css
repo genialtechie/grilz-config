@@ -205,3 +205,13 @@ button.dash-quick__line { cursor: pointer; }
 .dash-logo__body h2 { margin: 0 0 4px; }
 .dash-logo__body p { margin: 0 0 12px; }
 .dash-logo__actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+
+/* Cancelling a plan: one offer at a time, the way on as easy to press as the offer. */
+.dash-cancel h2:focus { outline: none; }
+.dash-cancel h2 { padding-right: 28px; }
+.dash-cancel a { color: inherit; text-decoration: underline; }
+.dash-cancel__price strong { font-size: 30px; }
+.dash-cancel__actions { display: grid; gap: 8px; width: 100%; margin-top: 6px; }
+.dash-cancel__actions .admin-button { width: 100%; min-height: 44px; justify-content: center; }
+/* Cancel plan: a plain link beside Manage billing, still a full-size tap target. */
+.dash-quiet { min-height: 44px; padding: 0 8px; border: 0; background: none; color: inherit; font: inherit; font-size: 13px; opacity: 0.7; text-decoration: underline; cursor: pointer; }

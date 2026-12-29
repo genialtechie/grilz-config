@@ -343,6 +343,23 @@ export const pauseShop = (tenantId: string) => api<{ status: string }>('pause', 
 
 export const startPlan = (tenantId: string) => api<{ url: string }>('billing_checkout', { tenantId });
 export const billingPortal = (tenantId: string) => api<{ url: string }>('billing_portal', { tenantId });
+export type StayOffer = '49' | '75';
+export type PlanStatus = {
+  regular: number;
+  trialing: boolean;
+  cancelsAt: string | null;
+  next: { date: string; amount: number };
+  coveredUntil: string | null;
+  prepaid: boolean;
+  endsIfCancelled: string;
+  offers: StayOffer[];
+  offerUntil: string | null;
+};
+/** The plan as Stripe has it, and the offers to stay (server/cancelPlan.ts). */
+export const planStatus = (tenantId: string) => api<PlanStatus>('plan_status', { tenantId });
+export const stayOnPlan = (tenantId: string, offer: StayOffer) => api<PlanStatus>('plan_stay', { tenantId, offer });
+export const cancelPlan = (tenantId: string) => api<PlanStatus>('plan_cancel', { tenantId });
+export const keepPlan = (tenantId: string) => api<PlanStatus>('plan_keep', { tenantId });
 export const connectStripe = (tenantId: string) => api<{ url: string }>('connect_onboard', { tenantId });
 export type ConnectStatus = { connected: boolean; chargesEnabled: boolean; detailsSubmitted?: boolean; due?: number };
 export const stripeStatus = (tenantId: string) => api<ConnectStatus>('connect_status', { tenantId });

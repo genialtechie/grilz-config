@@ -6,6 +6,7 @@ import { sendEmail, type EmailEnv } from './email.js';
 import { inviteEmail } from './emailTemplates.js';
 import { deleteLead } from './retention.js';
 import { billingCheckout, billingPortal, connectOnboard, connectStatus, unpaidReason, type BillingEnv } from './billing.js';
+import { planAction } from './cancelPlan.js';
 import { offboardTenant } from './offboard.js';
 import { createClaimLink, revokeClaimLink } from './claims.js';
 import { extendTrial, type ExtendOption } from './trialAdmin.js';
@@ -224,6 +225,7 @@ async function money(db: Db, user: { id: string; email?: string }, action: strin
   if (tenant?.status === 'offboarded') return reply(409, { error: 'closed', message: 'This shop is closed. Message VVS Lab.' });
   if (action === 'billing_checkout') return billingCheckout(db, env, tenantId, user.email);
   if (action === 'billing_portal') return billingPortal(db, env, tenantId);
+  if (action.startsWith('plan_')) return planAction(db, env, tenantId, action, payload.offer);
   return connectOnboard(db, env, tenantId, user.email);
 }
 
@@ -327,7 +329,7 @@ export async function handleDashboard(action: string, payload: unknown, token: s
         typeof body.days === 'number' ? { days: body.days } : typeof body.date === 'string' ? { date: body.date } : { days: NaN };
       return await extendTrial(db, user.id, tenantId, option);
     }
-    if (['billing_checkout', 'billing_portal', 'connect_onboard', 'connect_status'].includes(action)) return await money(db, user, action, body, env);
+    if (['billing_checkout', 'billing_portal', 'connect_onboard', 'connect_status', 'plan_status', 'plan_stay', 'plan_cancel', 'plan_keep'].includes(action)) return await money(db, user, action, body, env);
     return reply(404, { error: 'not_found' });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);

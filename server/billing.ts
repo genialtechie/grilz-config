@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { checkoutTrialEnd, hasCard, type TrialFields } from '../src/lib/trial.js';
 import { analyticsContextFrom, trackServerEvent } from './analytics.js';
+import { dropUnpaidDeal, portalWithoutCancel, type Subscription } from './cancelPlan.js';
 import { createDb, hasDb, type Db } from './db.js';
 import { checkLeadToken } from './leadTokens.js';
 import { verifyLeadToken, type LeadEnv } from './leads.js';
@@ -170,13 +171,14 @@ export async function payLink(slug: string | null, code: string | null, env: Bil
   }
 }
 
-/** The Stripe customer portal: change card, see invoices, cancel. */
+/** The Stripe customer portal: change card, see invoices. Cancelling is in the dashboard (cancelPlan.ts), except after a failed payment. */
 export async function billingPortal(db: Db, env: BillingEnv, tenantId: string): Promise<ApiResult> {
   const tenant = await tenantById(db, tenantId);
   if (!tenant) return reply(404, { error: 'not_found' });
   if (!tenant.stripe_customer_id) return reply(409, { error: 'no_plan', message: 'Start your plan first.' });
   try {
-    const session = await stripe<{ url: string }>(env, 'POST', '/v1/billing_portal/sessions', { customer: tenant.stripe_customer_id, return_url: `${origin(env)}/dashboard/${tenant.slug}` });
+    const configuration = ['active', 'trialing'].includes(tenant.billing_status) ? await portalWithoutCancel(env) : undefined;
+    const session = await stripe<{ url: string }>(env, 'POST', '/v1/billing_portal/sessions', { customer: tenant.stripe_customer_id, configuration, return_url: `${origin(env)}/dashboard/${tenant.slug}` });
     return reply(200, { url: session.url });
   } catch (error) {
     return stripeFail(error);
@@ -296,6 +298,8 @@ async function applySubscription(db: Db, event: Record<string, unknown>, env: Bi
   // Stripe doesn't promise events in order, so apply what the subscription is now,
   // not the snapshot in the event. If Stripe can't say, this throws and it retries.
   const subscription = await stripe(env, 'GET', `/v1/subscriptions/${encodeURIComponent(String(event.id ?? ''))}`);
+  // Ended in Stripe or by offboarding before a $75 deal was paid: it must not be charged.
+  await dropUnpaidDeal(env, subscription as unknown as Subscription);
   const customer = String(subscription.customer ?? '');
   const tenantId = (subscription.metadata as Record<string, string> | undefined)?.tenant_id;
   const filter: Record<string, string> = tenantId ? { id: `eq.${tenantId}` } : { stripe_customer_id: `eq.${customer}` };
