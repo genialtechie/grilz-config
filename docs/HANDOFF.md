@@ -190,7 +190,10 @@ Money for deposits never touches the VVS Lab Stripe account.
 5. **Start plan** → `billing_checkout`: Stripe Checkout (subscription,
    `STRIPE_PRICE_ID`). Remaining trial days carry over when more than 48 h are
    left; otherwise billing starts immediately. **Manage billing** →
-   `billing_portal`.
+   `billing_portal`. **Cancel plan** (Team tab) → `plan_cancel`, after up to two
+   offers to stay: $49 a month for 3 months, then 3 months for $75. One offer per
+   shop, ever; the rules are at the top of `server/cancelPlan.ts`. Stripe's own page
+   has no Cancel button, except after a failed payment.
 6. **Day 14 without a plan**: the public page is served as paused at once,
    `go_live` returns 402, the dashboard is locked to "Start your plan" /
    "Download your data", and the nightly cron persists `status=paused`.
@@ -210,6 +213,7 @@ role for the shop (`platform_admins` → `admin`, else `members.role`).
 | `domain`, `domain_check` | any member | Read / re-check custom domain state |
 | `domain_add`, `domain_remove` | owner, admin | Adds/removes the domain on the Vercel project |
 | `billing_checkout`, `billing_portal`, `connect_onboard` | owner, admin | Stripe |
+| `plan_status`, `plan_stay`, `plan_cancel`, `plan_keep` | owner, admin | The plan as Stripe has it, taking an offer to stay, cancelling and undoing it (`server/cancelPlan.ts`) |
 | `connect_status` | any member | Refreshes `stripe_charges_enabled` |
 | `offboard` | admin | Closes the page, sets the plan to cancel at period end, removes the custom domain. Safe to re-run (`server/offboard.ts`) |
 
