@@ -69,6 +69,10 @@ const devRenderApi = (env: Record<string, string>): Plugin => ({
       const { handleDeposit } = await server.ssrLoadModule('/server/billing.ts')
       return handleDeposit(await readJson(req), env)
     })
+    route('/api/sale', async () => {
+      const { handleSale } = await server.ssrLoadModule('/server/flashSale.ts')
+      return handleSale(env)
+    })
     route('/api/leads', async (req) => {
       const { handleLead } = await server.ssrLoadModule('/server/leads.ts')
       return handleLead(await readJson(req), visitor(req), env, background)

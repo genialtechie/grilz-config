@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useFlashSale } from '../../lib/useFlashSale';
+import { SaleHint } from '../SaleHint';
 import { Loader2 } from 'lucide-react';
 import { Turnstile, useTurnstile } from '../Turnstile';
 import { AuthPage } from '../auth/AuthPage';
@@ -13,6 +15,7 @@ import { analyticsContext } from '../../lib/analytics';
 type Session = { access_token: string; refresh_token: string };
 
 export default function SignupPage() {
+  const sale = useFlashSale();
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [instagram, setInstagram] = useState('');
@@ -69,9 +72,10 @@ export default function SignupPage() {
   return (
     <AuthPage
       title={<>Your own 3D grillz <em>builder</em></>}
-      lead="Customers design their set, see your price, send you the order and try it on with their camera. Free for 14 days, then $149 a month."
+      lead={`Customers design their set, see your price, send you the order and try it on with their camera. Free for 14 days${sale ? '' : ', then $149 a month'}.`}
       foot={<p>Already have a shop? <a href="/dashboard">Sign in</a></p>}
     >
+      <SaleHint />
       <form className="auth-form" onSubmit={submit} noValidate>
         <label className="auth-field">
           <span>Shop name</span>

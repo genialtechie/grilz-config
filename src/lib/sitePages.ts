@@ -73,6 +73,16 @@ export const PRICING = {
   description: 'VVS Lab costs jewelers $149 a month after a 14-day free trial with no card. One plan, no cut of your sales, cancel any time. Designing grillz is free.',
   heading: 'One plan. $149 a month.',
   lede: 'Try it free for 14 days first. No card needed.',
+  /** While the flash sale is on (lib/flashSale.ts). */
+  sale: {
+    heading: 'One plan. A third of the price.',
+    lede: '$49 a month for your first 3 months.',
+    how: [
+      ['Day 1', 'You sign up with your shop name and email. Your builder is live right away.'],
+      ['14 days', 'Everything works. Share your link and take real orders.'],
+      ['Your card', 'Add it with FLASH49 and it’s $49 a month for your first 3 months. If you don’t add one, your page pauses and you’re not charged.'],
+    ] as Pair[],
+  },
   plan: {
     name: 'For jewelers',
     amount: '$149',

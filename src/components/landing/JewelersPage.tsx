@@ -7,6 +7,7 @@ import { trackAnalyticsEvent } from '../../lib/analytics';
 import { JEWELERS as WORDS } from '../../lib/sitePages';
 import { Demo } from './Demo';
 import { INSTAGRAM_DM, usePageBackground, usePageTitle, useReveal } from './pageHooks';
+import { PriceLine, SaleNote } from './Sale';
 import { Faq, SiteBar, SiteFoot } from './shared';
 import './style.css';
 import './pages.css';
@@ -44,7 +45,8 @@ export default function JewelersPage() {
                   See pricing
                 </Link>
               </div>
-              <p className="vl-fine">14 days free, no card. Then $149 a month.</p>
+              <PriceLine regular="14 days free, no card. Then $149 a month." sale="14 days free, no card." />
+              <SaleNote placement="jewelers_hero" />
             </div>
             <Demo />
           </div>
