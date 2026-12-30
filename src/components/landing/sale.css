@@ -1,0 +1,422 @@
+/* The flash sale (Sale.tsx). One clock runs the whole thing from the moment the ribbon goes on:
+     0.0s  the ribbon wraps the card and the bow pops on
+     0.9s  a tug
+     1.35s the loops pull through the knot
+     1.6s  the ribbon slides off; at 1.75s Sale.tsx swaps the price
+     1.85s the knot hops to the corner
+     2.45s it ties itself again
+   Every resting style below is the last frame, so with no motion the sale is simply there. */
+
+.sale-card {
+  --sale-red: #b3121d;
+  position: relative;
+}
+
+.sale-art,
+.sale-wrap {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.sale-art {
+  z-index: 2;
+}
+
+/* ---------- the ribbon ---------- */
+.sale-wrap {
+  overflow: hidden;
+  border-radius: inherit;
+  filter: drop-shadow(0 3px 4px rgba(60, 4, 8, 0.28));
+}
+
+.sale-card > .sale-art {
+  border-radius: inherit;
+}
+
+.sale-r {
+  --rw: 40px;
+  position: absolute;
+  height: var(--rw);
+  background: url('/assets/vvs/sale/ribbon.webp') 0 0 / auto 100% repeat-x;
+  opacity: 0;
+}
+
+.sale-r--l,
+.sale-r--r {
+  top: calc(var(--cy) - var(--rw) / 2);
+  width: calc(var(--cx) + 1px);
+}
+
+.sale-r--l {
+  left: 0;
+  animation: sale-r-l 2.15s both;
+}
+
+.sale-r--r {
+  right: 0;
+  animation: sale-r-r 2.15s both;
+}
+
+/* the two uprights are the same ribbon turned a quarter */
+.sale-r--t,
+.sale-r--b {
+  left: calc(var(--cx) + var(--rw) / 2);
+  transform-origin: 0 0;
+}
+
+.sale-r--t {
+  top: 0;
+  width: calc(var(--cy) + 1px);
+  animation: sale-r-t 2.15s both;
+}
+
+.sale-r--b {
+  top: var(--cy);
+  width: 1000px;
+  animation: sale-r-b 2.15s both;
+}
+
+@keyframes sale-r-l {
+  0% { opacity: 1; transform: translateX(-101%); animation-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1); }
+  20%, 74% { opacity: 1; transform: none; animation-timing-function: cubic-bezier(0.6, 0, 0.9, 0.5); }
+  99% { opacity: 1; }
+  100% { opacity: 0; transform: translateX(-104%); }
+}
+
+@keyframes sale-r-r {
+  0% { opacity: 1; transform: translateX(101%); animation-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1); }
+  20%, 74% { opacity: 1; transform: none; animation-timing-function: cubic-bezier(0.6, 0, 0.9, 0.5); }
+  99% { opacity: 1; }
+  100% { opacity: 0; transform: translateX(104%); }
+}
+
+@keyframes sale-r-t {
+  0% { opacity: 1; transform: rotate(90deg) translateX(-101%); animation-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1); }
+  24%, 76% { opacity: 1; transform: rotate(90deg); animation-timing-function: cubic-bezier(0.6, 0, 0.9, 0.5); }
+  99% { opacity: 1; }
+  100% { opacity: 0; transform: rotate(90deg) translateX(-104%); }
+}
+
+@keyframes sale-r-b {
+  0% { opacity: 1; transform: rotate(90deg) translateX(60%); animation-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1); }
+  24%, 76% { opacity: 1; transform: rotate(90deg); animation-timing-function: cubic-bezier(0.6, 0, 0.9, 0.5); }
+  99% { opacity: 1; }
+  100% { opacity: 0; transform: rotate(90deg) translateX(60%); }
+}
+
+/* ---------- the bow: across on the outside, up on the inside, so the knot travels in an arc ---------- */
+.sale-bow {
+  --bw: 196px;
+  /* where the knot rests, from the card's top right corner */
+  --kr: 24px;
+  --kt: 10px;
+  position: absolute;
+  right: calc(var(--kr) - var(--bw) / 2);
+  top: calc(var(--kt) - var(--bw) * 0.35);
+  width: var(--bw);
+  animation: sale-across 2.5s both;
+}
+
+.sale-bow-lift {
+  animation: sale-up 2.5s both;
+}
+
+.sale-bow-in {
+  position: relative;
+  aspect-ratio: 560 / 547;
+  transform: rotate(9deg) scale(0.7);
+  transform-origin: 50% 35.9%;
+  filter: drop-shadow(0 8px 9px rgba(60, 4, 8, 0.3));
+  animation: sale-bow 3.05s both;
+}
+
+.sale-bow-in img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  transform-origin: 50% 35.9%;
+}
+
+.sale-loop-l,
+.sale-loop-r {
+  animation: sale-loop 3.05s both;
+}
+
+.sale-tail-l,
+.sale-tail-r {
+  animation: sale-tail 3.15s both;
+}
+
+.sale-loop-l {
+  animation: sale-loop 3.05s both, sale-sway-l 5.5s 3.4s ease-in-out infinite;
+}
+
+.sale-loop-r {
+  animation: sale-loop 3.05s both, sale-sway-r 5.5s 3.4s ease-in-out infinite;
+}
+
+.sale-tail-l {
+  animation: sale-tail 3.15s both, sale-sway-r 6.5s 3.5s ease-in-out infinite;
+}
+
+.sale-tail-r {
+  animation: sale-tail 3.2s both, sale-sway-l 6.1s 3.5s ease-in-out infinite;
+}
+
+@keyframes sale-across {
+  0%, 74% { transform: translateX(calc(var(--cx) - var(--w) + var(--kr))); animation-timing-function: cubic-bezier(0.45, 0, 0.35, 1); }
+  100% { transform: none; }
+}
+
+@keyframes sale-up {
+  0%, 74% { transform: translateY(calc(var(--cy) - var(--kt))); animation-timing-function: cubic-bezier(0.1, 0.7, 0.3, 1); }
+  93% { transform: translateY(-34px); animation-timing-function: cubic-bezier(0.5, 0, 0.9, 0.6); }
+  100% { transform: none; }
+}
+
+@keyframes sale-bow {
+  0%, 9% { transform: scale(0); animation-timing-function: cubic-bezier(0.2, 0.9, 0.3, 1); }
+  19% { transform: rotate(-3deg) scale(1.16); }
+  25%, 30% { transform: scale(1); }
+  35% { transform: rotate(-5deg) scale(1.03, 0.97); }
+  40% { transform: rotate(5deg) scale(1.03, 0.97); }
+  45%, 58% { transform: scale(1); animation-timing-function: ease-in-out; }
+  72% { transform: rotate(200deg) scale(1.1); }
+  82% { transform: rotate(369deg) scale(0.84, 0.64); }
+  91% { transform: rotate(366deg) scale(0.72, 0.79); }
+  100% { transform: rotate(369deg) scale(0.7); }
+}
+
+@keyframes sale-loop {
+  0%, 45% { opacity: 1; transform: none; animation-timing-function: cubic-bezier(0.6, 0, 0.8, 0.4); }
+  57% { opacity: 1; transform: scale(0.1); }
+  57.1%, 80% { opacity: 0; transform: scale(0.1); }
+  80.1% { opacity: 1; transform: scale(0.1); animation-timing-function: cubic-bezier(0.2, 0.8, 0.3, 1); }
+  90% { transform: scale(1.14, 1.08); }
+  96% { transform: scale(0.97); }
+  100% { opacity: 1; transform: none; }
+}
+
+@keyframes sale-tail {
+  0%, 44% { opacity: 1; transform: none; animation-timing-function: cubic-bezier(0.5, 0, 0.7, 0.5); }
+  50% { transform: scale(0.92, 1.2); animation-timing-function: cubic-bezier(0.6, 0, 0.8, 0.4); }
+  59% { opacity: 1; transform: scale(0.3, 0.08); }
+  59.1%, 82% { opacity: 0; transform: scale(0.3, 0.08); }
+  82.1% { opacity: 1; transform: scale(0.3, 0.08); animation-timing-function: cubic-bezier(0.2, 0.8, 0.3, 1); }
+  92% { transform: scale(0.97, 1.12); }
+  100% { opacity: 1; transform: none; }
+}
+
+@keyframes sale-sway-l {
+  0%, 100% { transform: none; }
+  50% { transform: rotate(-2.2deg) scale(1.012, 0.99); }
+}
+
+@keyframes sale-sway-r {
+  0%, 100% { transform: none; }
+  50% { transform: rotate(2.2deg) scale(1.012, 0.99); }
+}
+
+/* light catching the stones on the knot */
+.sale-glint {
+  position: absolute;
+  width: 26px;
+  height: 26px;
+  margin: -13px;
+  background: radial-gradient(circle, #fff 0 8%, rgba(255, 255, 255, 0) 30%), linear-gradient(#fff, #fff) center / 100% 1.6px no-repeat, linear-gradient(#fff, #fff) center / 1.6px 100% no-repeat;
+  mask: radial-gradient(circle, #000 10%, transparent 70%);
+  opacity: 0;
+  animation: sale-glint 4.2s 1s infinite;
+}
+
+.sale-glint:nth-of-type(1) { left: 45%; top: 29%; }
+.sale-glint:nth-of-type(2) { left: 55%; top: 38%; animation-delay: 2.3s; }
+.sale-glint:nth-of-type(3) { left: 47%; top: 44%; animation-delay: 3.5s; }
+
+@keyframes sale-glint {
+  0%, 16%, 100% { opacity: 0; transform: scale(0.2) rotate(0); }
+  7% { opacity: 1; transform: scale(1.1) rotate(35deg); }
+}
+
+/* ---------- the price inside ---------- */
+.sale-price {
+  display: grid;
+  gap: 14px;
+  justify-items: start;
+  width: 100%;
+}
+
+.vl .sale-price > .sale-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 8px 7px 12px;
+  border-radius: 999px;
+  background: var(--sale-red);
+  color: #fff;
+  font: 600 13.5px/1 var(--vl-sans);
+  letter-spacing: -0.01em;
+}
+
+.sale-tag b {
+  padding: 4px 8px;
+  margin: -2px 0;
+  border-radius: 999px;
+  background: #fff;
+  color: var(--sale-red);
+  font-weight: 600;
+}
+
+.sale-tag:not(:has(b)) {
+  padding-right: 12px;
+}
+
+.sale-price .vl-pbig {
+  display: flex;
+  align-items: baseline;
+  column-gap: 12px;
+  white-space: nowrap;
+}
+
+.sale-price .vl-pbig .sale-now {
+  color: var(--sale-red);
+  font-weight: 600;
+  font-size: 1em;
+  letter-spacing: -0.06em;
+  transform-origin: 0 100%;
+  animation: sale-now 0.75s cubic-bezier(0.2, 0.8, 0.3, 1) both;
+}
+
+.sale-was {
+  position: relative;
+  color: var(--vl-mut);
+  font-weight: 500;
+  font-size: 0.38em;
+  letter-spacing: -0.04em;
+  text-decoration: none;
+  transform-origin: 0 100%;
+  animation: sale-was 0.6s cubic-bezier(0.3, 0.7, 0.2, 1) both;
+}
+
+.sale-was::after {
+  content: '';
+  position: absolute;
+  left: -5%;
+  right: -5%;
+  top: 48%;
+  height: 0.075em;
+  border-radius: 9px;
+  background: var(--sale-red);
+  transform: rotate(-9deg);
+  transform-origin: 0 50%;
+  animation: sale-strike 0.35s 0.5s cubic-bezier(0.5, 0, 0.2, 1) both;
+}
+
+@keyframes sale-now {
+  0% { opacity: 0; transform: translateY(46%) scale(0.6); }
+  55% { opacity: 1; transform: translateY(-7%) scale(1.09); }
+  100% { opacity: 1; transform: none; }
+}
+
+@keyframes sale-was {
+  from { transform: translateX(-1.9em) scale(2.2); opacity: 0.4; }
+}
+
+@keyframes sale-strike {
+  from { transform: rotate(-9deg) scaleX(0); }
+}
+
+.vl .sale-price > .sale-line {
+  max-width: none;
+  color: var(--fd-fg);
+  font: 600 18px/1.3 var(--vl-sans);
+  letter-spacing: -0.02em;
+}
+
+.vl .sale-price > .sale-save {
+  display: inline-flex;
+  align-items: center;
+  gap: 11px;
+  max-width: none;
+  padding: 8px 18px 8px 13px;
+  border-radius: 14px;
+  background: linear-gradient(100deg, #fbe9e6, #fdf4ea);
+  color: var(--sale-red);
+  font: 500 19px/1 var(--vl-sans);
+  letter-spacing: -0.02em;
+  animation: sale-save 0.7s 0.55s cubic-bezier(0.2, 0.8, 0.3, 1) both;
+}
+
+.sale-save b {
+  font-weight: 600;
+  font-size: 1.35em;
+  letter-spacing: -0.04em;
+}
+
+.sale-save img {
+  width: 27px;
+  height: auto;
+}
+
+@keyframes sale-save {
+  0% { opacity: 0; transform: translateY(14px) scale(0.86); }
+  60% { opacity: 1; transform: translateY(-2px) scale(1.05); }
+  100% { opacity: 1; transform: none; }
+}
+
+/* the first line stays clear of the bow */
+@media (min-width: 900px) {
+  .sale-card[data-stage='open'] ul li:first-child {
+    padding-right: 56px;
+  }
+}
+
+/* ---------- how to get it ---------- */
+.vl .sale-how,
+.vl .vl-pcard .sale-how {
+  max-width: 46ch;
+  font-size: 14.5px;
+  line-height: 1.75;
+}
+
+/* ---------- one line, elsewhere ---------- */
+.sale-note {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  width: fit-content;
+  padding: 7px 14px 7px 8px;
+  border: 1px solid rgba(179, 18, 29, 0.22);
+  border-radius: 999px;
+  background: #fff;
+  color: #121211;
+  font: 400 13.5px/1.3 var(--vl-sans, 'Geist', ui-sans-serif, system-ui, sans-serif);
+  text-decoration: none;
+  animation: vl-rise 0.7s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+
+.sale-note img {
+  width: 28px;
+  height: auto;
+  flex: none;
+}
+
+.sale-note b {
+  color: #b3121d;
+  font-weight: 600;
+}
+
+@media (max-width: 599px) {
+  .sale-bow {
+    --bw: 158px;
+    --kr: 38px;
+    --kt: 12px;
+  }
+
+  .sale-r {
+    --rw: 34px;
+  }
+}

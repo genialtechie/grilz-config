@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import { billingPortal, cancelPlan, keepPlan, planStatus, startPlan, stayOnPlan, type MyShop, type PlanStatus } from '../admin/data';
-import { trialLengthDays } from '../lib/trial';
+import { SaleHint } from '../components/SaleHint';
+import { hasCard, trialLengthDays } from '../lib/trial';
 
 // The plan: what's paid and when, the card and invoices (Stripe's page), and
 // cancelling. Cancelling shows up to two offers to stay, one at a time, each with
@@ -93,6 +94,7 @@ export function PlanCard({ shop }: { shop: MyShop }) {
       <section className="admin-card admin-section">
         <h2>Plan</h2>
         <p className="admin-muted admin-section__hint">{planLine(shop, plan)}</p>
+        {shop.plan === 'trial' && !hasCard(shop) && <SaleHint />}
         {note && <p className="admin-notice" role="status">{note}</p>}
         {error && !step && <p className="admin-error" role="alert">{error}</p>}
         <div className="dash-modal__actions">

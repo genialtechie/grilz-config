@@ -9,6 +9,7 @@ import { policyFaq } from '../../lib/tenant/policies';
 import { fitLine, fittingsFor } from '../creator/after/afterLogic';
 import { GETS, Q_GET, Q_SELL, WORDS } from './content';
 import { INSTAGRAM_DM, usePageBackground, useReveal, useTabTitle } from './pageHooks';
+import { GiftCard, PriceLine, SaleHow, SaleNote } from './Sale';
 import { Faq, SiteBar, SiteFoot } from './shared';
 import { showcaseBuilds } from './showcase';
 import { HOME_TITLE } from './titles';
@@ -133,7 +134,8 @@ export default function LandingPage() {
                 src/lib/trial.ts, Dec 1 2026). Checkout charges $149: production
                 STRIPE_PRICE_ID points at the $149 price since Dec 1, 2026
                 (FOUNDING code archived). */}
-            <p className="vl-fine">Free to design · Shops: 14 days free, then $149/mo founding</p>
+            <PriceLine regular="Free to design · Shops: 14 days free, then $149/mo founding" sale="Free to design · Shops: 14 days free" />
+            <SaleNote placement="home_hero" />
           </div>
         </section>
 
@@ -206,21 +208,32 @@ export default function LandingPage() {
                     Design your grillz
                   </Link>
                 </div>
-                <div className="vl-pcard">
-                  <p className="vl-eyebrow">Shops</p>
-                  <p className="vl-pbig">
-                    $149<span> a month</span>
-                  </p>
-                  <p>14 days free, no card. Your builder link, your prices, and requests and deposits sent straight to you.</p>
-                  <div className="vl-btns2">
-                    <Link className="vl-btn2 vl-ink" to={SIGN_UP} onClick={signup('price_card')}>
-                      Start free
-                    </Link>
-                    <a className="vl-btn2" href={INSTAGRAM_DM} target="_blank" rel="noreferrer" onClick={dm('price_card')}>
-                      DM “BUILD” for a demo
-                    </a>
-                  </div>
-                </div>
+                <GiftCard
+                  className="vl-pcard"
+                  placement="price_card"
+                  regular={
+                    <p className="vl-pbig">
+                      $149<span> a month</span>
+                    </p>
+                  }
+                >
+                  {(price, sale) => (
+                    <>
+                      <p className="vl-eyebrow">Shops</p>
+                      {price}
+                      <p>14 days free, no card. Your builder link, your prices, and requests and deposits sent straight to you.</p>
+                      <div className="vl-btns2">
+                        <Link className="vl-btn2 vl-ink" to={SIGN_UP} onClick={signup(sale ? 'price_card_sale' : 'price_card')}>
+                          Start free
+                        </Link>
+                        <a className="vl-btn2" href={INSTAGRAM_DM} target="_blank" rel="noreferrer" onClick={dm('price_card')}>
+                          DM “BUILD” for a demo
+                        </a>
+                      </div>
+                      {sale && <SaleHow placement="price_card" />}
+                    </>
+                  )}
+                </GiftCard>
               </div>
             </div>
           </section>

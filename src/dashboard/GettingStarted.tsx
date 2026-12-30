@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
+import { SaleHint } from '../components/SaleHint';
 import { Link } from 'react-router-dom';
 import { Check, CheckCircle2, Circle, Copy, CreditCard, Download, ExternalLink, Lock, Rocket, X } from 'lucide-react';
 import { billingPortal, currentRow, exportShopData, goLive, startPlan, type MyShop } from '../admin/data';
@@ -132,6 +133,7 @@ export function CardPrompt({ shop, forced, onClose }: { shop: MyShop; forced?: b
         <h2 id="card-prompt-title">{title}</h2>
         <p>{text}</p>
         <p className="admin-muted dash-small">{chargeNote(shop)}</p>
+        <SaleHint />
         {error && <p className="admin-error" role="alert">{error}</p>}
         <div className="dash-modal__actions">
           <button className="admin-button admin-button--primary" type="button" disabled={busy} onClick={addCard}>{busy ? 'Opening Stripe…' : 'Add card · $149/mo after trial'}</button>
@@ -171,6 +173,7 @@ export function TrialGate({ shop, children }: { shop: MyShop; children: ReactNod
         <p>Your builder at /b/{shop.slug} isn’t taking designs right now. Start your plan and it switches back on straight away, with your prices, options and design requests just as you left them.</p>
         {owner ? (
           <>
+            <SaleHint />
             <button className="admin-button admin-button--primary" type="button" disabled={busy} onClick={addCard}>{busy ? 'Opening Stripe…' : 'Start your plan · $149/mo'}</button>
             <p className="admin-muted dash-small">Cancel any time from your dashboard.</p>
             {error && <p className="admin-error" role="alert">{error}</p>}

@@ -41,6 +41,10 @@
       "destination": "/api/dashboard?action=:action"
     },
     {
+      "source": "/api/sale",
+      "destination": "/api/deposit?route=sale"
+    },
+    {
       "source": "/pay/:slug",
       "destination": "/api/deposit?route=plan&slug=:slug"
     },

@@ -1,4 +1,5 @@
 import { handleDeposit, payLink } from '../server/billing.js';
+import { handleSale } from '../server/flashSale.js';
 
 // Vercel function: POST /api/deposit { leadId, token } → the shop's Stripe
 // Checkout page for that design's deposit. GET /api/deposit?lead=…&t=… is the
@@ -6,6 +7,7 @@ import { handleDeposit, payLink } from '../server/billing.js';
 // or explains why it can't.
 // GET /pay/<shop>?code=… is rewritten here (?route=plan&slug=…), to stay inside the
 // plan's function limit: a shop's own plan checkout, without signing in.
+// GET /api/sale is rewritten here too (?route=sale): whether the flash sale is still on.
 export async function POST(request: Request): Promise<Response> {
   let payload: unknown = null;
   try {
@@ -21,6 +23,10 @@ const escape = (text: string) => text.replace(/[&<>"']/g, (char) => `&#${char.ch
 
 export async function GET(request: Request): Promise<Response> {
   const url = new URL(request.url);
+  if (url.searchParams.get('route') === 'sale') {
+    const { status, body, headers } = await handleSale(process.env);
+    return Response.json(body, { status, headers });
+  }
   const plan = url.searchParams.get('route') === 'plan';
   const result = plan ? await payLink(url.searchParams.get('slug'), url.searchParams.get('code'), process.env) : await handleDeposit({ leadId: url.searchParams.get('lead'), token: url.searchParams.get('t') }, process.env);
   const { status } = result;

@@ -8,6 +8,7 @@ import { trackAnalyticsEvent } from '../../lib/analytics';
 import { PRICING as WORDS } from '../../lib/sitePages';
 import { covers } from './covers';
 import { INSTAGRAM_DM, usePageBackground, usePageTitle, useReveal } from './pageHooks';
+import { GiftCard, SaleHow } from './Sale';
 import { Faq, SiteBar, SiteFoot } from './shared';
 import './style.css';
 import './pages.css';
@@ -39,6 +40,7 @@ function Worth() {
 export default function PricingPage() {
   const page = useRef<HTMLDivElement>(null);
   const viewed = useRef(false);
+  const [opened, setOpened] = useState(false);
   useReveal(page);
   usePageBackground();
   usePageTitle(WORDS.title);
@@ -55,35 +57,49 @@ export default function PricingPage() {
       <main>
         <section className="vl-phead" aria-labelledby="vl-h1">
           <div className="vl-in">
-            <h1 id="vl-h1">{WORDS.heading}</h1>
-            <p className="vl-lede">{WORDS.lede}</p>
+            <h1 id="vl-h1">{opened ? WORDS.sale.heading : WORDS.heading}</h1>
+            <p className="vl-lede">{opened ? WORDS.sale.lede : WORDS.lede}</p>
           </div>
         </section>
         <div className="vl-more">
           <div className="vl-in vl-plans">
-            <section className="vl-plan" aria-labelledby="vl-plan">
-              <div className="vl-plan-top">
-                <h2 id="vl-plan" className="vl-plan-name">
-                  {plan.name}
-                </h2>
+            <GiftCard
+              as="section"
+              className="vl-plan"
+              labelledBy="vl-plan"
+              placement="pricing_plan"
+              onOpen={() => setOpened(true)}
+              regular={
                 <p className="vl-pbig">
                   {plan.amount}
                   <span> {plan.per}</span>
                 </p>
-                <p>{plan.note}</p>
-                <Link className="vl-btn2 vl-ink" to="/signup" onClick={signup('pricing_plan')}>
-                  Start 14 days free
-                </Link>
-              </div>
-              <ul>
-                {plan.list.map((line) => (
-                  <li key={line}>
-                    <Check size={17} strokeWidth={2.4} aria-hidden="true" />
-                    {line}
-                  </li>
-                ))}
-              </ul>
-            </section>
+              }
+            >
+              {(price, sale) => (
+                <>
+                  <div className="vl-plan-top">
+                    <h2 id="vl-plan" className="vl-plan-name">
+                      {plan.name}
+                    </h2>
+                    {price}
+                    {!sale && <p>{plan.note}</p>}
+                    <Link className="vl-btn2 vl-ink" to="/signup" onClick={signup(sale ? 'pricing_plan_sale' : 'pricing_plan')}>
+                      Start 14 days free
+                    </Link>
+                    {sale && <SaleHow placement="pricing_plan" />}
+                  </div>
+                  <ul>
+                    {plan.list.map((line) => (
+                      <li key={line}>
+                        <Check size={17} strokeWidth={2.4} aria-hidden="true" />
+                        {line}
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              )}
+            </GiftCard>
             <section className="vl-shoppers" aria-labelledby="vl-shoppers">
               <h2 id="vl-shoppers" className="vl-plan-name">
                 {shoppers.name}
@@ -110,7 +126,7 @@ export default function PricingPage() {
             <div className="vl-in">
               <h2 id="vl-how">{how.heading}</h2>
               <dl className="vl-when">
-                {how.list.map(([when, what]) => (
+                {(opened ? WORDS.sale.how : how.list).map(([when, what]) => (
                   <div key={when} className="vl-rise">
                     <dt>{when}</dt>
                     <dd>{what}</dd>

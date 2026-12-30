@@ -1,0 +1,45 @@
+/* The flash sale's code and the line that offers it, on the site and in the dashboard (SaleHint.tsx). */
+
+.sale-code {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 30px;
+  padding: 0 10px;
+  border: 1px dashed currentColor;
+  border-radius: 8px;
+  background: #faeeec;
+  color: #b3121d;
+  font: 600 14px/1 var(--vl-sans, 'Geist', ui-sans-serif, system-ui, sans-serif);
+  letter-spacing: 0.03em;
+  cursor: pointer;
+}
+
+.sale-hint {
+  display: grid;
+  grid-template-columns: 38px 1fr;
+  gap: 12px;
+  align-items: center;
+  margin: 4px 0 18px;
+  padding: 12px 14px;
+  border: 1px solid rgba(179, 18, 29, 0.22);
+  border-radius: 14px;
+  background: #fff;
+  color: #121211;
+  font-size: 14px;
+  line-height: 1.7;
+  text-align: left;
+}
+
+.sale-hint img {
+  width: 38px;
+  height: auto;
+}
+
+.sale-hint b {
+  color: #b3121d;
+}
+
+.sale-hint p {
+  margin: 0;
+}
