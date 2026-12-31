@@ -136,7 +136,7 @@ export async function checkPhoto(photo: string, still: string, labels: string, s
     // The metal rim round an opal dilutes its colour, so the bar is lower than the stone's own.
     else if (opal === 'fire') ok = (colour.hue <= 50 || colour.hue >= 340) && colour.sat >= 0.18;
     else if (opal === 'blue') ok = colour.hue >= 180 && colour.hue <= 270 && colour.sat >= 0.15;
-    else if (design.metal === 'yellow') ok = colour.hue >= 22 && colour.hue <= 62 && colour.sat >= (design.type === 'iced' ? 0.1 : 0.2);
+    else if (design.metal === 'yellow' || design.metal === 'dental') ok = colour.hue >= 22 && colour.hue <= 62 && colour.sat >= (design.type === 'iced' ? 0.1 : 0.2);
     else if (design.metal === 'rose') ok = (colour.hue <= 45 || colour.hue >= 330) && colour.sat >= 0.1;
     else ok = colour.sat <= (opal === 'white' || design.type === 'iced' ? 0.3 : 0.24); // white metals stay neutral
     teeth.push({ index, ok, hue: Math.round(colour.hue), sat: Math.round(colour.sat * 100) / 100 });
