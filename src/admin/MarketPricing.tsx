@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { isGold, KARATS, METALS, type MetalId } from '../lib/renderSpec';
-import { marketPerTooth, type Spot } from '../lib/metalMarket';
+import { hasMarketPrice, marketPerTooth, type Spot } from '../lib/metalMarket';
 import type { TenantConfig } from '../lib/tenant/schema';
 import { latestMetalPrices } from './data';
 
@@ -42,7 +42,7 @@ export function MarketPricing({ pricing, metals, karats, update }: { pricing: Pr
       <div className="admin-grid admin-grid--prices">
         <Field label="Markup on metal" suffix="%" step={5} value={market.markupPercent} onChange={(value) => update((next) => { next.markupPercent = value; })} />
       </div>
-      {METALS.filter((metal) => metals.includes(metal.id)).map((metal) => (
+      {METALS.filter((metal) => metals.includes(metal.id) && hasMarketPrice(metal.id)).map((metal) => (
         <div key={metal.id} className="admin-grid admin-grid--prices">
           <Field label={`${metal.label}: metal per tooth`} suffix="g" step={0.1} value={market.gramsPerTooth[metal.id]} onChange={(value) => update((next) => { next.gramsPerTooth[metal.id] = value; })} />
           <Field label={`${metal.label}: labour per tooth`} prefix="$" step={5} value={market.labourPerTooth[metal.id]} onChange={(value) => update((next) => { next.labourPerTooth[metal.id] = value; })} />
@@ -58,7 +58,7 @@ export function MarketPricing({ pricing, metals, karats, update }: { pricing: Pr
             Today ({new Date(spot.asOf).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}): gold {usd(Math.round(spot.gold))}/oz · silver {usd(spot.silver)}/oz · platinum {usd(Math.round(spot.platinum))}/oz
           </p>
           <ul>
-            {METALS.filter((metal) => metals.includes(metal.id)).flatMap((metal) =>
+            {METALS.filter((metal) => metals.includes(metal.id) && hasMarketPrice(metal.id)).flatMap((metal) =>
               (isGold(metal.id) ? KARATS.filter((karat) => karats.includes(karat.id)) : KARATS.slice(0, 1)).map((karat) => {
                 const price = marketPerTooth(pricing, spot, metal.id, karat.id);
                 return (

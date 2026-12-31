@@ -121,8 +121,9 @@ export function Money({ label, value, onChange, step = 5, suffix = '', min = 0, 
 type IcedKey = (typeof ICED_KEYS)[number];
 const pickOptions = <T extends Option>(list: readonly T[], ids: readonly string[]) => list.filter((item) => ids.includes(item.id));
 
-/** The iced columns a shop's catalog has: silver and platinum by name, gold by karat. */
+/** The iced columns a shop's catalog has: dental gold, silver and platinum by name, gold by karat. */
 const icedColumns = (catalog: TenantConfig['catalog']): { key: IcedKey; label: string }[] => [
+  ...(catalog.metals.includes('dental') ? [{ key: 'dental' as const, label: 'Dental gold' }] : []),
   ...(catalog.metals.includes('silver') ? [{ key: 'silver' as const, label: 'Silver' }] : []),
   ...(catalog.metals.includes('platinum') ? [{ key: 'platinum' as const, label: 'Platinum' }] : []),
   ...(catalog.metals.some((metal) => metal === 'yellow' || metal === 'white' || metal === 'rose') ? pickOptions(KARATS, catalog.karats).map((karat) => ({ key: karat.id, label: karat.label })) : []),
@@ -135,7 +136,7 @@ const startingIcedTable = (pricing: TenantPricing, catalog: TenantConfig['catalo
       stone,
       Object.fromEntries(
         icedColumns(catalog).map(({ key }) => {
-          const metal = key === 'silver' || key === 'platinum' ? metalPerTooth(pricing, key, '10k') : metalPerTooth(pricing, 'yellow', key);
+          const metal = key === 'dental' || key === 'silver' || key === 'platinum' ? metalPerTooth(pricing, key, '10k') : metalPerTooth(pricing, 'yellow', key);
           return [key, Math.round(metal + (pricing.stonePerTooth[stone] ?? 0))];
         }),
       ),
@@ -282,7 +283,7 @@ function SetPricesTable({ pricing, catalog, kind, onChange }: { pricing: TenantP
         const overpriced = table.flatMap((tier) => rows.flatMap((row) => {
           const price = tier.prices[row.key];
           if (price === undefined) return [];
-          const perTooth = row.key === 'silver' || row.key === 'platinum' ? metalPerTooth(pricing, row.key, '10k') : metalPerTooth(pricing, 'yellow', row.key);
+          const perTooth = row.key === 'dental' || row.key === 'silver' || row.key === 'platinum' ? metalPerTooth(pricing, row.key, '10k') : metalPerTooth(pricing, 'yellow', row.key);
           return price > tier.size * perTooth ? [`${row.label} · ${tier.size} teeth: $${price} is more than ${tier.size} × $${perTooth} = $${tier.size * perTooth}`] : [];
         }));
         if (!overpriced.length) return null;
@@ -1028,10 +1029,16 @@ export function ShopEditor({ mode = 'admin', slug: slugProp, role = 'admin', uns
                 <h3>Iced, all-in per tooth</h3>
                 <p className="admin-muted admin-section__hint">Metal + stones in one price, by karat. Setting/grades still add. Blank = not offered.</p>
                 <label className="admin-check">
-                  <input type="checkbox" checked={Boolean(pricing.icedPerTooth)} onChange={(event) => update((next) => { if (event.target.checked) next.pricing.icedPerTooth = startingIcedTable(next.pricing, next.catalog); else delete next.pricing.icedPerTooth; })} />
+                  <input type="checkbox" checked={Boolean(pricing.icedPerTooth)} onChange={(event) => update((next) => { if (event.target.checked) next.pricing.icedPerTooth = startingIcedTable(next.pricing, next.catalog); else { delete next.pricing.icedPerTooth; delete next.pricing.icedUsesSetPrices; } })} />
                   <span>Price iced teeth all-in by metal and karat</span>
                 </label>
                 {pricing.icedPerTooth && <IcedTable pricing={pricing} catalog={catalog} onChange={(table) => update((next) => { next.pricing.icedPerTooth = table; })} />}
+                {pricing.icedPerTooth && (
+                  <label className="admin-check">
+                    <input type="checkbox" checked={Boolean(pricing.icedUsesSetPrices)} onChange={(event) => update((next) => { if (event.target.checked) next.pricing.icedUsesSetPrices = true; else delete next.pricing.icedUsesSetPrices; })} />
+                    <span>Set prices lower iced sets too</span>
+                  </label>
+                )}
                 {catalog.styles.includes('open-face') && (
                   <>
                     <h3>Iced open face</h3>
