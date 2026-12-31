@@ -38,7 +38,7 @@ export const metalQuoted = (pricing: TenantPricing, metal: MetalId, karat: Karat
 export const setPriceKey = (metal: MetalId, karat: KaratId): IcedKey => icedKey(metal, karat);
 
 /** The label for a set-price row: a karat ("10K") or a metal ("Silver"). */
-export const setPriceKeyLabel = (key: IcedKey) => KARATS.find((karat) => karat.id === key)?.label ?? `${key[0].toUpperCase()}${key.slice(1)}`;
+export const setPriceKeyLabel = (key: IcedKey) => KARATS.find((karat) => karat.id === key)?.label ?? (key === 'dental' ? 'Dental gold' : `${key[0].toUpperCase()}${key.slice(1)}`);
 
 /**
  * The set price for this many teeth of one metal (gold by karat): the biggest
@@ -79,6 +79,20 @@ export const icedKey = (metal: MetalId, karat: KaratId): IcedKey => (isGold(meta
 /** An iced tooth's all-in price from the shop's table; undefined without a table or when the shop doesn't offer it. */
 export const icedAllIn = (pricing: TenantPricing, design: Pick<ToothDesign, 'metal' | 'karat' | 'stone'>) =>
   pricing.icedPerTooth?.[design.stone]?.[icedKey(design.metal, design.karat)];
+
+/**
+ * The all-in price a tooth is charged, or undefined when it's priced as metal plus stones. With
+ * `icedUsesSetPrices` the all-in price is split: the plain metal, which set prices can lower, and the
+ * rest, which is the stones (stoneCharge). Below the first set size the total is the same either way.
+ */
+const chargedAllIn = (pricing: TenantPricing, design: Pick<ToothDesign, 'metal' | 'karat' | 'stone'>) =>
+  pricing.icedUsesSetPrices ? undefined : icedAllIn(pricing, design);
+
+/** One iced tooth's stones: what the all-in price adds to the plain metal when it's split, else the stone price. */
+const stoneCharge = (pricing: TenantPricing, design: Pick<ToothDesign, 'metal' | 'karat' | 'stone'>) => {
+  const allIn = pricing.icedUsesSetPrices ? icedAllIn(pricing, design) : undefined;
+  return allIn === undefined ? pricing.stonePerTooth[design.stone] ?? 0 : allIn - metalPerTooth(pricing, design.metal, design.karat);
+};
 
 /** Does the shop offer this tooth? Everything but iced does; iced needs a cell in the table, when there is one. */
 export const offered = (pricing: TenantPricing, design: Pick<ToothDesign, 'type' | 'metal' | 'karat' | 'stone'>) =>
@@ -189,7 +203,7 @@ export const patchIcedOpenFace = (
 export const icedSetTiers = (pricing: TenantPricing, teeth: readonly RenderTooth[]) => {
   const byKey = new Map<IcedKey, RenderTooth[]>();
   teeth.forEach((tooth) => {
-    if (tooth.type !== 'iced' || icedAllIn(pricing, tooth) !== undefined) return;
+    if (tooth.type !== 'iced' || chargedAllIn(pricing, tooth) !== undefined) return;
     const key = setPriceKey(tooth.metal, tooth.karat);
     byKey.set(key, [...(byKey.get(key) ?? []), tooth]);
   });
@@ -252,7 +266,7 @@ export const volumeHints = (pricing: TenantPricing, teeth: readonly RenderTooth[
   // Untyped tiers: the teeth of each metal that an iced set tier doesn't cover.
   const byKey = new Map<IcedKey, { count: number; takesSetPrice: boolean; minList: number }>();
   teeth.forEach((tooth) => {
-    if (tooth.type === 'iced' && icedAllIn(pricing, tooth) !== undefined) return;
+    if (tooth.type === 'iced' && chargedAllIn(pricing, tooth) !== undefined) return;
     if (covered.has(tooth.index)) return;
     const key = setPriceKey(tooth.metal, tooth.karat);
     const group = byKey.get(key) ?? { count: 0, takesSetPrice: false, minList: Infinity };
@@ -284,13 +298,13 @@ export const volumeHints = (pricing: TenantPricing, teeth: readonly RenderTooth[
   // current reference is the all-in list of the cheapest unquoted iced tooth (metal + stones + setting).
   const icedByKey = new Map<IcedKey, { count: number; takesSetPrice: boolean; minList: number }>();
   teeth.forEach((tooth) => {
-    if (tooth.type !== 'iced' || icedAllIn(pricing, tooth) !== undefined) return;
+    if (tooth.type !== 'iced' || chargedAllIn(pricing, tooth) !== undefined) return;
     const key = setPriceKey(tooth.metal, tooth.karat);
     const group = icedByKey.get(key) ?? { count: 0, takesSetPrice: false, minList: Infinity };
     group.count += 1;
     if (!metalQuoted(pricing, tooth.metal, tooth.karat)) {
       group.takesSetPrice = true;
-      group.minList = Math.min(group.minList, metalPerTooth(pricing, tooth.metal, tooth.karat) + (pricing.stonePerTooth[tooth.stone] ?? 0) + (pricing.settingPerTooth[tooth.setting] ?? 0));
+      group.minList = Math.min(group.minList, metalPerTooth(pricing, tooth.metal, tooth.karat) + stoneCharge(pricing, tooth) + (pricing.settingPerTooth[tooth.setting] ?? 0));
     }
     icedByKey.set(key, group);
   });
@@ -335,7 +349,7 @@ export const priceBreakdown = (pricing: TenantPricing, teeth: RenderTooth[], set
     return tooth.type === 'iced' ? 0 : pricing.stylePerTooth[tooth.style] ?? 0;
   };
   // Iced teeth from the shop's all-in table replace metal plus stones.
-  const allIn = (tooth: ToothDesign) => (tooth.type === 'iced' ? icedAllIn(pricing, tooth) : undefined);
+  const allIn = (tooth: ToothDesign) => (tooth.type === 'iced' ? chargedAllIn(pricing, tooth) : undefined);
   // Set prices replace the metal part: the biggest set size at or below how
   // many teeth of this metal (gold by karat) the set has. Counted per key, so
   // a mixed set only discounts the metal that reaches a set size.
@@ -359,13 +373,14 @@ export const priceBreakdown = (pricing: TenantPricing, teeth: RenderTooth[], set
   const metalOf = (tooth: ToothDesign) => (allIn(tooth) === undefined ? (setPerTooth(tooth) ?? metalPerTooth(pricing, tooth.metal, tooth.karat)) : 0);
   // Colour is a flat surcharge on the fixed metal price, on top of a set
   // price too; all-in iced teeth already include everything.
-  const colourOf = (tooth: ToothDesign) => (allIn(tooth) === undefined && !metalQuoted(pricing, tooth.metal, tooth.karat) ? colourPerTooth(pricing, tooth.metal) : 0);
+  const inIcedTable = (tooth: ToothDesign) => tooth.type === 'iced' && icedAllIn(pricing, tooth) !== undefined;
+  const colourOf = (tooth: ToothDesign) => (!inIcedTable(tooth) && !metalQuoted(pricing, tooth.metal, tooth.karat) ? colourPerTooth(pricing, tooth.metal) : 0);
   // Named extras never apply to iced teeth (MAG-204 review): the whole face
   // is covered edge to edge, so there is nowhere to put a cross or a
   // starburst — the same rule as the other finishes, which the builder
   // already gates for iced teeth. The picker hides them there too.
   const extrasOf = (tooth: ToothDesign) => (tooth.type === 'iced' ? 0 : (tooth.extras ?? []).reduce((total, extra) => total + extraPrice(pricing, extra), 0));
-  const stonesOf = (tooth: ToothDesign) => (tooth.type === 'iced' && allIn(tooth) === undefined ? (pricing.stonePerTooth[tooth.stone] ?? 0) * openFaceShare(tooth) : 0);
+  const stonesOf = (tooth: ToothDesign) => (tooth.type === 'iced' && allIn(tooth) === undefined ? stoneCharge(pricing, tooth) * openFaceShare(tooth) : 0);
   const settingOf = (tooth: ToothDesign) => (tooth.type === 'iced' ? (pricing.settingPerTooth[tooth.setting] ?? 0) * openFaceShare(tooth) : 0);
   // A diamond grade is a stone-quality upgrade (MAG-215): it stacks on
   // everything a stone price stacks on — the per-part model, an all-in iced
