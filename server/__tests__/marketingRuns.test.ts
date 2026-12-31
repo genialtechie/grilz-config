@@ -111,6 +111,15 @@ describe('the trial sequence', () => {
     expect(to('a@x.test')).toHaveLength(1);
   });
 
+  it('a shop that added its card gets the tips, not the card warnings; one that is paying or has no card yet gets nothing', async () => {
+    const card = { plan: 'paid', billing_status: 'trialing' };
+    run({ tenants: [shop('a', card), shop('b', { ...card, billing_status: 'active' }), shop('c', { status: 'draft', trial_started_at: null, trial_ends_at: null })], member_invites: owned('a', 'b', 'c') });
+    for (const day of [1, 7, 13]) await runTrialSequence(env, { now: start + (day + 0.2) * DAY });
+    expect(to('a@x.test').map((mail) => mail.subject)).toEqual(['Your builder is live. Are those your prices?']);
+    expect(to('b@x.test')).toHaveLength(0);
+    expect(to('c@x.test')).toHaveLength(0);
+  });
+
   it('a tip already sent under the old key is not sent again', async () => {
     run({ tenants: [shop('a')], member_invites: owned('a'), email_sends: [{ id: 'e', dedupe_key: `trial-day-1:a:${iso(14)}`, status: 'sent' }] });
     expect((await runTrialSequence(env, { now: start + 2.05 * DAY })).results).toEqual({ duplicate: 1 });

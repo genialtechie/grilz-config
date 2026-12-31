@@ -129,7 +129,7 @@ export default function LandingPage() {
               </Link>
             </div>
             {/* MAG-211 (decided Dec 1, 2026): the standard offer is $149/mo
-                founding after a 14-day free trial, no card. Claim links and
+                founding after a 14-day free trial. Claim links and
                 owner invites get the same 14 days (CLAIM_TRIAL_DAYS in
                 src/lib/trial.ts, Dec 1 2026). Checkout charges $149: production
                 STRIPE_PRICE_ID points at the $149 price since Dec 1, 2026
@@ -221,7 +221,7 @@ export default function LandingPage() {
                     <>
                       <p className="vl-eyebrow">Shops</p>
                       {price}
-                      <p>14 days free, no card. Your builder link, your prices, and requests and deposits sent straight to you.</p>
+                      <p>14 days free. Your builder link, your prices, and requests and deposits sent straight to you.</p>
                       <div className="vl-btns2">
                         <Link className="vl-btn2 vl-ink" to={SIGN_UP} onClick={signup(sale ? 'price_card_sale' : 'price_card')}>
                           Start free
@@ -265,7 +265,7 @@ export default function LandingPage() {
           <section className="vl-band vl-final" aria-labelledby="vl-close">
             <div className="vl-in">
               <h2 id="vl-close">Put it in your bio tonight.</h2>
-              <p>14 days free, no card needed. Or DM “BUILD” and we’ll walk you through it.</p>
+              <p>14 days free. Or DM “BUILD” and we’ll walk you through it.</p>
               <div className="vl-btns2">
                 <Link className="vl-btn2 vl-ink" to={SIGN_UP} onClick={signup('final_cta')}>
                   Start free trial

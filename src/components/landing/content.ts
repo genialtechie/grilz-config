@@ -29,5 +29,5 @@ export const Q_SELL: [string, string][] = [
   ['Where does the deposit go?', 'Through your own Stripe account, straight to you. VVS Lab never holds your money.'],
   ['Can customers see it on their own teeth?', 'Yes. Once the design is sent to you, their camera opens with the set on their top front teeth. They can share a photo or a video of it with your shop’s name on it.'],
   ['Can customers ask for a one-of-one?', 'Yes. They can send their own idea with a photo, and it arrives with their design for you to quote. You can also offer charms at your own price.'],
-  ['Is there a contract?', 'No. 14 days free with no card, then $149 a month founding. Cancel any month.'],
+  ['Is there a contract?', 'No. 14 days free, then $149 a month founding. Cancel any month.'],
 ];

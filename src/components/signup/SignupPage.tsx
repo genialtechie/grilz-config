@@ -4,12 +4,13 @@ import { SaleHint } from '../SaleHint';
 import { Loader2 } from 'lucide-react';
 import { Turnstile, useTurnstile } from '../Turnstile';
 import { AuthPage } from '../auth/AuthPage';
-import { openShop } from '../../lib/openShop';
+import { openCheckout } from '../../lib/openShop';
 import { analyticsContext } from '../../lib/analytics';
 
 // /signup: a jeweler starts a free trial on their own (MAG-91: three fields).
-// We create the shop, live on the starting prices, with its link from their
-// Instagram handle or shop name, and sign them in right here. The welcome
+// We create the shop with its link from their Instagram handle or shop name,
+// sign them in right here and send them to Stripe for their card. The shop goes
+// live, and the 14 days start, when the card is in. The welcome
 // email's link or code confirms the email later.
 
 type Session = { access_token: string; refresh_token: string };
@@ -48,8 +49,8 @@ export default function SignupPage() {
         setState('idle');
         return;
       }
-      // A new account opens its dashboard here; an existing one signs in from the email.
-      if (body.session && body.slug && (await openShop(body.session, body.slug))) return;
+      // A new account goes on to add its card; an existing one signs in from the email and is asked there.
+      if (body.session && body.slug && (await openCheckout(body.session, body.slug))) return;
       setSentMessage(body.message ?? '');
       setState('sent');
     } catch {
@@ -63,7 +64,7 @@ export default function SignupPage() {
     return (
       <AuthPage
         title={<>Check your <em>email</em></>}
-        lead={sentMessage || <>We sent a link to <strong>{email}</strong>. Open it on this phone: {name || 'your shop'} is live, and you set your prices with three quick questions.</>}
+        lead={sentMessage || <>We sent a link to <strong>{email}</strong>. Open it on this phone and add your card, and {name || 'your shop'} goes live.</>}
         foot={<p>Nothing there in a minute? Check spam, or email <a href="mailto:salesteam@magpollo.com">salesteam@magpollo.com</a>.</p>}
       />
     );
@@ -105,7 +106,7 @@ export default function SignupPage() {
         <button className="auth-button" type="submit" disabled={state === 'sending'}>
           {state === 'sending' ? <><Loader2 className="auth-spinner" size={18} /> Creating your shop…</> : 'Start my free trial'}
         </button>
-        <p className="auth-note">No card needed to start. By continuing you agree to the <a href="/terms" target="_blank" rel="noopener">Terms</a> and <a href="/privacy" target="_blank" rel="noopener">Privacy Policy</a>.</p>
+        <p className="auth-note">You’ll add a card next and pay nothing today. Cancel within 14 days and you won’t be charged. By continuing you agree to the <a href="/terms" target="_blank" rel="noopener">Terms</a> and <a href="/privacy" target="_blank" rel="noopener">Privacy Policy</a>.</p>
       </form>
     </AuthPage>
   );

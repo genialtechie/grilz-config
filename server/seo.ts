@@ -12,7 +12,7 @@
 // quote only. It does not manufacture grillz and does not export STL or
 // other production files. Grillz prices are set by each shop, so no price
 // ranges are published here; the only price named is the shop plan, which
-// matches the landing page copy ($149/mo after 14 days free, no card).
+// matches the landing page copy ($149/mo after 14 days free).
 
 import { CONFIGURATOR_TITLE } from '../src/components/landing/titles.js';
 import { JEWELERS, PRICING, type Pair } from '../src/lib/sitePages.js';
@@ -87,7 +87,7 @@ export const ROUTE_SEO: Record<SeoRoute, RouteSeo> = {
     title: JEWELERS.title,
     description: JEWELERS.description,
     heading: JEWELERS.heading,
-    summary: [JEWELERS.lede, '14 days free, no card. Then $149 a month.'],
+    summary: [JEWELERS.lede, '14 days free. Then $149 a month.'],
     sections: [
       { heading: JEWELERS.dms.heading, lede: JEWELERS.dms.lede, items: [] },
       { heading: JEWELERS.steps.heading, items: JEWELERS.steps.list.map(([title, note]) => `${title}. ${note}`) },
@@ -114,16 +114,16 @@ export const ROUTE_SEO: Record<SeoRoute, RouteSeo> = {
     path: '/signup',
     title: 'Sign Up for VVS Lab — Grillz Builder for Jewelers',
     description:
-      'Create your VVS Lab shop so customers can design custom grillz and get instant quotes from your page. 14 days free, no card, then $149 a month.',
+      'Create your VVS Lab shop so customers can design custom grillz and get instant quotes from your page. 14 days free, then $149 a month.',
     heading: 'Put the grillz builder in your bio.',
     summary: [
       'VVS Lab gives your shop a builder link: customers design their set, see your price and send you the order, then try it on with their camera.',
-      'You set your metal, stone and per-tooth prices. 14 days free with no card, then $149 a month founding. Cancel any month.',
+      'You set your metal, stone and per-tooth prices. 14 days free, then $149 a month founding. Cancel any month.',
     ],
     faq: [
       ['Do I need a website?', 'No. The builder is its own link, so it works from your Instagram bio, a story or a DM. If you have a site, it can sit there too.'],
       ['Whose prices does it show?', 'Yours. You set your metal, stone and per-tooth prices, so the total a customer sees matches what you would quote.'],
-      ['Is there a contract?', 'No. 14 days free with no card, then $149 a month founding. Cancel any month.'],
+      ['Is there a contract?', 'No. 14 days free, then $149 a month founding. Cancel any month.'],
     ],
   },
   privacy: {
@@ -165,7 +165,7 @@ function routeJsonLd(route: SeoRoute, seo: RouteSeo) {
       applicationCategory: 'BusinessApplication',
       operatingSystem: 'Web',
       description: JEWELERS.description,
-      offers: { '@type': 'Offer', price: '149', priceCurrency: 'USD', url: `${SITE_ORIGIN}/pricing`, description: 'Per month for jewelers, after 14 days free with no card.' },
+      offers: { '@type': 'Offer', price: '149', priceCurrency: 'USD', url: `${SITE_ORIGIN}/pricing`, description: 'Per month for jewelers, after 14 days free.' },
     });
   }
   // An FAQPage only where visitors can see the questions: search engines don't accept markup for hidden text, and the

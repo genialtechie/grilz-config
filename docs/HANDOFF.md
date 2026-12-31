@@ -180,12 +180,14 @@ Money for deposits never touches the VVS Lab Stripe account.
    limits, reserved slugs. **Refuses to run unless Supabase Auth has public
    sign-up disabled** (accounts are only created by the server).
 2. Creates the tenant as `status=draft, plan=trial, created_via=signup`,
-   `trial_ends_at = now + 14 days` (`TRIAL_DAYS`), publishes config v1 from the
+   no trial dates yet, publishes config v1 from the
    first template with a 30-generation AI allowance, records an owner invite and
    emails a one-time sign-in link.
 3. The owner signs in at `/dashboard`; `accept_member_invites()` turns the
    invite into a membership. They edit, publish and **Go live** themselves.
-4. The card is optional during the trial. The dashboard prompts for it on a
+4. Self-signups add a card first (Dec 31 2026): no trial dates and `draft` until
+   Stripe reports the subscription, then `live` with 14 days free. For shops we
+   build, the card is optional during the trial. The dashboard prompts for it on a
    schedule that gets more insistent near the end (`src/lib/trial.ts`).
 5. **Start plan** → `billing_checkout`: Stripe Checkout (subscription,
    `STRIPE_PRICE_ID`). Remaining trial days carry over when more than 48 h are

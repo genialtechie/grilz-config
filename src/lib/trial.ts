@@ -1,5 +1,8 @@
 // The free trial, shared by the server (public page gate, actions) and the dashboard.
-// 14 days, card optional. When it ends without a plan, the public builder stops
+// 14 days. A shop that signs up on its own adds a card first (Haleem, Dec 31 2026):
+// it stays a draft with no trial dates until Stripe has the card, then goes live
+// and the 14 days start. Shops we build (claim links, owner invites) and trials
+// from before that date don't need a card. When one of those ends without a plan, the public builder stops
 // and the dashboard is locked to "Start your plan" and "Download your data".
 // Every new shop gets the same offer (Haleem, Dec 1 2026): 14 days free, then
 // $149/mo, whether they sign up themselves or claim a shop we built. Shops
@@ -28,6 +31,9 @@ export type TrialFields = { plan?: string | null; trial_ends_at?: string | null;
 /** On a card (trialing/active/past_due) means Stripe owns the trial from here. */
 export const hasCard = (shop: TrialFields) => ['trialing', 'active', 'past_due'].includes(shop.billing_status ?? '');
 
+/** Signed up on its own and hasn't added a card yet: no trial dates, builder off. */
+export const needsCard = (shop: TrialFields) => shop.plan === 'trial' && !hasCard(shop) && !shop.trial_ends_at;
+
 /** A no-card trial that is still running. */
 export const onFreeTrial = (shop: TrialFields, now = Date.now()) =>
   shop.plan === 'trial' && !hasCard(shop) && Boolean(shop.trial_ends_at) && new Date(shop.trial_ends_at as string).getTime() > now;
@@ -45,9 +51,11 @@ export const trialDaysLeft = (shop: TrialFields, now = Date.now()) =>
  * time left down ("13 days free") while the dashboard rounds up ("14 days left"),
  * so this ends the Stripe trial on the dashboard's whole-day count, plus an hour
  * so Stripe's rounding lands on the same number. Null within 48 hours of the
- * end (Stripe's minimum): billing then starts right away.
+ * end (Stripe's minimum): billing then starts right away. A shop still waiting
+ * for its card gets the whole trial from today.
  */
 export const checkoutTrialEnd = (shop: TrialFields, now = Date.now()): number | null => {
+  if (needsCard(shop)) return Math.floor((now + TRIAL_DAYS * 864e5 + 3600_000) / 1000);
   if (!shop.trial_ends_at || new Date(shop.trial_ends_at).getTime() - now <= 48 * 3600_000) return null;
   return Math.floor((now + trialDaysLeft(shop, now) * 864e5 + 3600_000) / 1000);
 };

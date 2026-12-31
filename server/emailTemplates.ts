@@ -321,16 +321,19 @@ export async function customerEmail({ lead, config, origin, images, depositHref 
  */
 export async function welcomeEmail({ shop, slug, link, origin, trialDays, claimed = false, oneTime = true, code }: { shop: string; slug: string; link: string; origin: string; trialDays: number; claimed?: boolean; oneTime?: boolean; code?: string }): Promise<RenderedEmail> {
   const brand = vvsBrand(origin);
-  const next = claimed ? 'It’s live now. Check your prices: it takes about 2 minutes.' : 'It’s live now with starting prices. Set your own with three quick questions.';
+  const next = claimed ? 'It’s live now. Check your prices: it takes about 2 minutes.' : 'It goes live as soon as your card is in. Then set your prices with three quick questions.';
+  // Self-signups add a card first; shops we built don't need one.
+  const trial = claimed ? `Your free trial runs ${trialDays} days.` : `You pay nothing today. It’s free for ${trialDays} days, then $149 a month, and you can cancel before then.`;
+  const state = claimed ? 'live' : 'ready';
   const element = h(
     EmailFrame,
-    { brand, title: 'Your builder is live', preheader: `${shop}'s grillz builder is live`, footer: { reason: claimed ? "You're getting this because you claimed your shop on VVS Lab." : "You're getting this because you signed up for VVS Lab." } },
-    h(Headline, { brand, align: 'center', size: 54, text: 'Your builder is *live*' }),
+    { brand, title: `Your builder is ${state}`, preheader: `${shop}'s grillz builder is ${state}`, footer: { reason: claimed ? "You're getting this because you claimed your shop on VVS Lab." : "You're getting this because you signed up for VVS Lab." } },
+    h(Headline, { brand, align: 'center', size: 54, text: `Your builder is *${state}*` }),
     h(Illustration, { src: `${origin.replace(/\/$/, '')}/assets/mascot/karat-wink.png`, width: 216, alt: 'Karat, the VVS Lab mascot, winking' }),
     h(Paragraph, { brand, margin: '18px 0 16px' }, 'Hey there,'),
     h(Paragraph, { brand }, `${shop} now has its own 3D grillz builder at `, h('strong', null, `${host(origin)}/b/${slug}`), '. Customers design their set, see your prices, send it straight to you and try it on with their camera.'),
-    h(Paragraph, { brand }, `${next} Your free trial runs ${trialDays} days.`),
-    h(CTA, { brand, href: link }, claimed ? 'Open my dashboard' : 'Set my prices'),
+    h(Paragraph, { brand }, `${next} ${trial}`),
+    h(CTA, { brand, href: link }, claimed ? 'Open my dashboard' : 'Open my shop'),
     code ? codeBlock(brand, code) : null,
     oneTime
       ? h(
@@ -347,8 +350,8 @@ export async function welcomeEmail({ shop, slug, link, origin, trialDays, claime
     subject: claimed ? `${shop} is yours on VVS Lab` : 'Set up your VVS Lab builder',
     html: await html(element),
     text: oneTime
-      ? `Welcome to VVS Lab.\n\nYour builder link is ${origin}/b/${slug}. ${claimed ? 'Open your dashboard' : 'Set your prices'} here: ${link}${code ? `\nOr enter this code: ${code}` : ''}\n\nThe link works once, for an hour. After that, sign in any time at ${dashboardUrl(origin)}. Your free trial runs ${trialDays} days.`
-      : `Welcome to VVS Lab.\n\nYour builder link is ${origin}/b/${slug}. ${next} Your dashboard: ${link}\n\nOn another phone or computer, sign in at ${dashboardUrl(origin)} with this email. Your free trial runs ${trialDays} days.`,
+      ? `Welcome to VVS Lab.\n\nYour builder link is ${origin}/b/${slug}. ${claimed ? 'Open your dashboard here' : `${next} Your dashboard`}: ${link}${code ? `\nOr enter this code: ${code}` : ''}\n\nThe link works once, for an hour. After that, sign in any time at ${dashboardUrl(origin)}. ${trial}`
+      : `Welcome to VVS Lab.\n\nYour builder link is ${origin}/b/${slug}. ${next} Your dashboard: ${link}\n\nOn another phone or computer, sign in at ${dashboardUrl(origin)} with this email. ${trial}`,
   };
 }
 

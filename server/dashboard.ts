@@ -11,7 +11,7 @@ import { offboardTenant } from './offboard.js';
 import { createClaimLink, revokeClaimLink } from './claims.js';
 import { extendTrial, type ExtendOption } from './trialAdmin.js';
 import { checkEmailConfirmed, emailUnconfirmed, resendConfirmation } from './emailConfirm.js';
-import { trialExpired, type TrialFields } from '../src/lib/trial.js';
+import { trialExpired, type TrialFields, needsCard } from '../src/lib/trial.js';
 import type { ApiResult } from './tenantApi.js';
 import { forgetTenant, type TenantEnv } from './tenants.js';
 
@@ -239,6 +239,7 @@ async function setLive(db: Db, userId: string, action: string, payload: Record<s
   const [tenant] = await db.select<{ slug: string; status: string; published_version: number | null; past_due_since: string | null } & TrialFields>('tenants', { id: `eq.${tenantId}`, select: 'slug,status,published_version,plan,trial_ends_at,billing_status,past_due_since' });
   if (!tenant || tenant.status === 'offboarded') return reply(409, { error: 'closed', message: 'This shop is closed. Message VVS Lab.' });
   if (action === 'go_live' && trialExpired(tenant)) return reply(402, { error: 'trial_over', message: 'Your free trial has ended. Start your plan to switch your builder back on.' });
+  if (action === 'go_live' && role !== 'admin' && needsCard(tenant)) return reply(402, { error: 'card_needed', message: 'Add your card first. You pay nothing today.' });
   // Admins still can: they switch a shop on by hand when they've agreed something with it.
   const unpaid = action === 'go_live' && role !== 'admin' ? unpaidReason(tenant) : null;
   if (unpaid) return reply(402, { error: unpaid, message: unpaid === 'canceled' ? 'Start your plan first.' : 'Your last payment didn’t go through. Update your card to keep your builder on.' });

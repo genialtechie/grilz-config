@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { checkoutTrialEnd, hasCard, type TrialFields } from '../src/lib/trial.js';
+import { checkoutTrialEnd, hasCard, needsCard, TRIAL_DAYS, type TrialFields } from '../src/lib/trial.js';
 import { analyticsContextFrom, trackServerEvent } from './analytics.js';
 import { dropUnpaidDeal, portalWithoutCancel, type Subscription } from './cancelPlan.js';
 import { createDb, hasDb, type Db } from './db.js';
@@ -310,6 +310,8 @@ async function applySubscription(db: Db, event: Record<string, unknown>, env: Bi
   if (!tenant) return;
   // An older subscription ending (a cancelled duplicate) says nothing about the one the shop pays on.
   if ((status === 'canceled' || status === 'none') && tenant.stripe_subscription_id && tenant.stripe_subscription_id !== subscription.id && hasCard(tenant)) return;
+  // The card a new sign-up was asked for: its trial starts now and its builder goes on.
+  const cardIn = needsCard(tenant) && (status === 'trialing' || status === 'active');
   await db.update('tenants', { id: `eq.${tenant.id}` }, {
     stripe_subscription_id: String(subscription.id ?? ''),
     stripe_customer_id: customer || tenant.stripe_customer_id,
@@ -317,6 +319,9 @@ async function applySubscription(db: Db, event: Record<string, unknown>, env: Bi
     plan: status === 'active' || status === 'trialing' || status === 'past_due' ? 'paid' : tenant.plan === 'paid' ? 'canceled' : tenant.plan,
     current_period_end: periodEnd ? new Date(periodEnd * 1000).toISOString() : null,
     past_due_since: status === 'past_due' ? tenant.past_due_since ?? new Date().toISOString() : null,
+    ...(cardIn ? { trial_started_at: new Date().toISOString(), trial_ends_at: new Date(Date.now() + TRIAL_DAYS * 864e5).toISOString() } : {}),
+    // In the same write: a retry wouldn't see it was waiting for a card.
+    ...(cardIn && tenant.status === 'draft' ? { status: 'live' } : {}),
   });
   // A paying shop that had been paused for billing comes back on.
   if ((status === 'active' || status === 'trialing') && tenant.status === 'paused' && (tenant.billing_status === 'past_due' || tenant.billing_status === 'canceled' || tenant.plan === 'trial')) {

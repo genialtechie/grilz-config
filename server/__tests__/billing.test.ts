@@ -181,6 +181,46 @@ describe('subscription webhooks', () => {
   });
 });
 
+describe('a new sign-up that needs a card', () => {
+  const waiting = (extra: Row = {}) => shop({ status: 'draft', plan: 'trial', billing_status: 'none', trial_ends_at: null, trial_started_at: null, stripe_customer_id: null, stripe_subscription_id: null, ...extra });
+  const card = (status: string): Row => ({ id: 'sub_1', status, customer: 'cus_1', metadata: { tenant_id: TENANT }, items: { data: [{ current_period_end: 1_900_000_000 }] } });
+
+  it('gets 14 days free at Checkout, from today', async () => {
+    vi.useFakeTimers({ now: Date.parse('2026-12-31T12:09:00Z') });
+    const calls = fakeSupabase({ tenants: [waiting()] }, services());
+    expect((await billingCheckout(createDb(env), env, TENANT, 'o@x.test')).status).toBe(200);
+    const form = new URLSearchParams(calls.find((call) => call.path === '/v1/checkout/sessions')!.raw);
+    const left = Number(form.get('subscription_data[trial_end]')) * 1000 - Date.now();
+    expect(Math.floor(left / DAY)).toBe(14);
+  });
+
+  it('goes live and starts its 14 days when the card is in, and only then', async () => {
+    const tables = { tenants: [waiting()] };
+    let now = card('incomplete');
+    fakeSupabase(tables, services(() => now));
+    await webhook('customer.subscription.created', now);
+    expect(tables.tenants[0]).toMatchObject({ status: 'draft', plan: 'trial', trial_ends_at: null });
+    now = card('trialing');
+    await webhook('customer.subscription.updated', now);
+    expect(tables.tenants[0]).toMatchObject({ status: 'live', plan: 'paid', billing_status: 'trialing' });
+    const ends = tables.tenants[0].trial_ends_at;
+    expect((Date.parse(String(ends)) - Date.now()) / DAY).toBeCloseTo(14, 2);
+    // Later events don't restart the trial, and cancelling leaves no second one.
+    await webhook('customer.subscription.updated', now);
+    expect(tables.tenants[0].trial_ends_at).toBe(ends);
+    now = card('canceled');
+    await webhook('customer.subscription.deleted', now);
+    expect(tables.tenants[0]).toMatchObject({ status: 'paused', plan: 'canceled', trial_ends_at: ends });
+  });
+
+  it('leaves a draft shop we are still building off when its plan starts', async () => {
+    const tables = { tenants: [shop({ status: 'draft', plan: 'founding', billing_status: 'none' })] };
+    fakeSupabase(tables, services(() => card('trialing')));
+    await webhook('customer.subscription.created', card('trialing'));
+    expect(tables.tenants[0].status).toBe('draft');
+  });
+});
+
 describe('switching the builder on without paying', () => {
   const goLive = async (extra: Row, admin = false) => {
     const tables = { tenants: [shop(extra)], members: [{ tenant_id: TENANT, user_id: 'u1', role: 'owner' }], platform_admins: admin ? [{ user_id: 'u1' }] : [] };
@@ -192,6 +232,12 @@ describe('switching the builder on without paying', () => {
   it('is refused for a cancelled plan and for a payment that failed over a week ago', async () => {
     expect(await goLive({ status: 'paused', plan: 'canceled', billing_status: 'canceled' })).toEqual({ status: 402, shop: 'paused' });
     expect(await goLive({ status: 'paused', billing_status: 'past_due', past_due_since: ago(8) })).toEqual({ status: 402, shop: 'paused' });
+  });
+
+  it('is refused for a new sign-up with no card, and not for a no-card trial from before', async () => {
+    const draft = { status: 'draft', plan: 'trial', billing_status: 'none' };
+    expect(await goLive({ ...draft, trial_ends_at: null })).toEqual({ status: 402, shop: 'draft' });
+    expect(await goLive({ ...draft, trial_ends_at: ago(-5) })).toEqual({ status: 200, shop: 'live' });
   });
 
   it('still works for a VVS Lab admin, who may have agreed something with the shop', async () => {
