@@ -26,7 +26,7 @@ export function loadInscriptionFont(font: Inscription['font']): Promise<unknown>
 }
 
 /** Metal colours for raised letters (sRGB). */
-const METAL_LETTER: Record<MetalId, string> = { yellow: '#f6d27e', white: '#f1f1ee', rose: '#f3bfa8', silver: '#f4f4f2', platinum: '#e6e6e3' };
+const METAL_LETTER: Record<MetalId, string> = { yellow: '#f6d27e', white: '#f1f1ee', rose: '#f3bfa8', dental: '#f3dc9c', silver: '#f4f4f2', platinum: '#e6e6e3' };
 const ENGRAVED_LINE = '#2a2621';
 
 /** A darker shade of a #rrggbb colour. */

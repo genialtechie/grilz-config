@@ -16,6 +16,8 @@ export const METALS = [
   { id: 'yellow', label: 'Yellow gold', swatch: '#d9ad45', image: card('metal-yellow'), render: 'yellow gold, warm rich gold colour' },
   { id: 'white', label: 'White gold', swatch: '#e4e2da', image: card('metal-white'), render: 'white gold, cool bright rhodium-plated white metal (not champagne, not yellow)' },
   { id: 'rose', label: 'Rose gold', swatch: '#c28b83', image: card('metal-rose'), render: 'rose gold, soft pinkish copper-gold colour' },
+  // One grade, no karat: a gold-coloured dental alloy, priced on its own.
+  { id: 'dental', label: 'Dental gold', swatch: '#d6b566', image: card('metal-dental'), render: 'dental gold, a polished pale yellow gold-coloured alloy' },
   { id: 'silver', label: 'Sterling silver', swatch: '#c9cdd1', image: card('metal-silver'), render: 'sterling silver, bright cool silver' },
   { id: 'platinum', label: 'Platinum', swatch: '#bec5c9', image: card('metal-platinum'), render: 'platinum, cool bright silver-white metal' },
 ] as const;

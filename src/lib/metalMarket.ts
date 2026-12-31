@@ -14,7 +14,8 @@ export type Spot = Record<Commodity, number> & { asOf: string; source: string };
 
 export const GRAMS_PER_TROY_OUNCE = 31.1035;
 
-const COMMODITY: Record<MetalId, Commodity> = { yellow: 'gold', white: 'gold', rose: 'gold', silver: 'silver', platinum: 'platinum' };
+/** Dental gold has no market price: dental alloys differ too much in gold content, so it keeps the shop's fixed price. */
+const COMMODITY: Record<MetalId, Commodity | null> = { yellow: 'gold', white: 'gold', rose: 'gold', dental: null, silver: 'silver', platinum: 'platinum' };
 
 /** Share of pure metal in the alloy: karat for gold, sterling for silver, 950 platinum. */
 export const purity = (metal: MetalId, karat: KaratId) => {
@@ -23,6 +24,9 @@ export const purity = (metal: MetalId, karat: KaratId) => {
   return { '10k': 10 / 24, '14k': 14 / 24, '18k': 18 / 24, '22k': 22 / 24 }[karat];
 };
 
+/** Whether a metal can follow the live market price. */
+export const hasMarketPrice = (metal: MetalId) => COMMODITY[metal] !== null;
+
 /** The quote's key: gold prices differ by karat, silver and platinum don't. */
 export const quoteKey = (metal: MetalId, karat: KaratId) => (isGold(metal) ? `${metal}:${karat}` : metal);
 
@@ -30,8 +34,9 @@ export const quoteKey = (metal: MetalId, karat: KaratId) => (isGold(metal) ? `${
 export function marketPerTooth(pricing: TenantPricing, spot: Spot, metal: MetalId, karat: KaratId): number | null {
   const market = pricing.market;
   const grams = market?.gramsPerTooth[metal];
-  if (!market || !grams) return null;
-  const perGram = spot[COMMODITY[metal]] / GRAMS_PER_TROY_OUNCE;
+  const commodity = COMMODITY[metal];
+  if (!market || !grams || !commodity) return null;
+  const perGram = spot[commodity] / GRAMS_PER_TROY_OUNCE;
   const metalValue = grams * perGram * purity(metal, karat) * (1 + market.markupPercent / 100);
   return Math.round(metalValue + (market.labourPerTooth[metal] ?? 0));
 }

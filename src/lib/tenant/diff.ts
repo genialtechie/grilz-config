@@ -194,13 +194,14 @@ export function describeChanges(live: TenantConfig | null, draft: TenantConfig):
     if (p0.extras[key] !== p1.extras[key]) add('Prices', `${{ fangs: 'Fangs', photo: 'Photo artwork' }[key]}: ${usd(p0.extras[key])} → ${usd(p1.extras[key])}`);
   });
   // Iced all-in prices: switched on or off, or each cell that changed.
+  if (Boolean(p0.icedUsesSetPrices) !== Boolean(p1.icedUsesSetPrices)) add('Prices', p1.icedUsesSetPrices ? 'Set prices lower iced sets too' : 'Set prices no longer lower iced sets');
   if (Boolean(p0.icedPerTooth) !== Boolean(p1.icedPerTooth)) add('Prices', p1.icedPerTooth ? 'Iced teeth priced all-in by metal and karat' : 'Iced teeth priced as metal plus stones');
   else if (p0.icedPerTooth && p1.icedPerTooth) {
     STONES.forEach((stone) => {
       ICED_KEYS.forEach((key) => {
         const before = p0.icedPerTooth?.[stone.id]?.[key];
         const after = p1.icedPerTooth?.[stone.id]?.[key];
-        const name = KARATS.find((karat) => karat.id === key)?.label ?? `${key[0].toUpperCase()}${key.slice(1)}`;
+        const name = setPriceKeyLabel(key as Parameters<typeof setPriceKeyLabel>[0]);
         if (before !== after) add('Prices', `Iced ${stone.label.toLowerCase()}, ${name}: ${before === undefined ? 'not offered' : usd(before)} → ${after === undefined ? 'not offered' : usd(after)}`);
       });
     });

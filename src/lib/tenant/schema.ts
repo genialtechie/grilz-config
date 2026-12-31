@@ -55,7 +55,7 @@ export const FONT_PAIRS = ['serif-classic', 'modern-sans', 'editorial'] as const
 export const PRICE_DISPLAYS = ['exact', 'from', 'hidden'] as const;
 export const CUT_UNITS = ['order', 'arch', 'tooth'] as const;
 /** The columns of the iced price table: gold by karat, the other metals by name. */
-export const ICED_KEYS = ['silver', 'platinum', ...KARATS.map((karat) => karat.id)] as const;
+export const ICED_KEYS = ['dental', 'silver', 'platinum', ...KARATS.map((karat) => karat.id)] as const;
 export const IcedKeySchema = z.enum(ICED_KEYS);
 
 const hex = z.string().regex(/^#[0-9a-fA-F]{6}$/, 'Use a 6-digit hex colour like #C9A45C.');
@@ -153,6 +153,8 @@ export const PricingSchema = z.object({
    * stones, as before.
    */
   icedPerTooth: z.record(StoneIdSchema, z.record(IcedKeySchema, money)).optional(),
+  /** Set prices lower the metal in an all-in iced price too, and iced teeth count toward the set size. Absent = all-in prices never change with set size. */
+  icedUsesSetPrices: z.boolean().optional(),
   /** The fangs price is for the set (default) or for each fang (one per upper canine in the set). */
   fangsPer: z.enum(['set', 'fang']).optional(),
   inscription: priceMap(InscriptionStyleIdSchema),
