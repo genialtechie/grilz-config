@@ -6,6 +6,7 @@
 import { spawn } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { chromium } from 'playwright';
+import { cardReminderEmail } from '../server/cardReminder';
 import { trialEmail, type TrialShop } from '../server/trialEmails';
 import { ANNOUNCEMENTS, announcementEmail } from '../server/announcements';
 import { winbackEmail } from '../server/winback';
@@ -48,6 +49,8 @@ const emails: Record<string, string> = {
   'customer-confirmation': withPhoto((await customerEmail({ lead, config: shop, origin, images: { photo: true, preview: false }, depositHref: `${origin}/api/deposit?lead=x&t=x` })).html),
   'deposit-paid': (await depositPaidEmail({ lead, config: shop, origin, amount: 500 })).html,
   welcome: (await welcomeEmail({ shop: 'Gold Mouth Jewelers', slug: 'gold-mouth', link: `${origin}/dashboard/welcome?token_hash=x&type=invite`, origin, trialDays: 14 })).html,
+  'card-reminder': (await cardReminderEmail(trialShop, false, origin, unsubscribe)).html,
+  'card-reminder-sale': (await cardReminderEmail(trialShop, true, origin, unsubscribe)).html,
   'trial-day-1': (await trialEmail('day-1', trialShop, origin, unsubscribe)).html,
   'trial-day-3': (await trialEmail('day-3', { ...trialShop, live: true, pricesSet: true }, origin, unsubscribe)).html,
   'trial-day-7': (await trialEmail('day-7', { ...trialShop, live: true }, origin, unsubscribe)).html,
