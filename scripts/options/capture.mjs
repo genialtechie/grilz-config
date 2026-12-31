@@ -31,6 +31,7 @@ const ROW_VIEW = { azimuth: 0.3, polar: 1.48, fill: 0.86 };
 // Stones and settings differ stone by stone: tight on the two front teeth.
 const STONE_VIEW = { azimuth: 0.18, polar: 1.5, fill: 0.98 };
 
+// metal-dental.webp is a blend of the yellow (64%) and silver (36%) pictures, so it matches the set.
 const shots = [
   ...['yellow', 'white', 'rose', 'silver', 'platinum'].map((metal) => ({ file: `metal-${metal}`, spec: spec(SIX, { metal }), frame: SIX, view: SET_VIEW })),
   { file: 'type-plain', spec: spec(SIX), frame: SIX, view: SET_VIEW },
