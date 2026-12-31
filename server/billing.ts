@@ -160,7 +160,8 @@ export async function payLink(slug: string | null, code: string | null, env: Bil
         metadata: { tenant_id: tenant.id, purpose: 'plan' },
         // Stripe takes one or the other: a code already applied, or a box to type one in.
         ...(promotion ? { discounts: [{ promotion_code: promotion }] } : { allow_promotion_codes: true }),
-        success_url: `${origin(env)}/b/${tenant.slug}`,
+        // A new sign-up's builder is off until Stripe tells us about the card, and the dashboard waits for that.
+        success_url: needsCard(tenant) ? `${origin(env)}/dashboard/${tenant.slug}?billing=done` : `${origin(env)}/b/${tenant.slug}`,
         cancel_url: `${origin(env)}/pricing`,
       },
       { idempotencyKey: `pay-${tenant.id}-${promotion ?? 'full'}-${trialEnd ?? 'now'}-${Math.floor(Date.now() / (TAP_SECONDS * 1000))}` },
