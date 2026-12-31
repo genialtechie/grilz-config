@@ -735,7 +735,7 @@ export function BuildPanel(props: Props) {
             {hint.more} more {hint.label} {hint.more === 1 ? 'tooth' : 'teeth'} → −${hint.saving}/tooth
           </p>
         ))}
-        {props.showPrices && (
+        {props.showPrices && props.shop.config.pricing.base > 0 && (
           <p className="note">
             Includes {feeLabel(props.shop.config.pricing)} {money(props.shop.config.pricing.base)}
           </p>
