@@ -50,9 +50,11 @@ describe.skipIf(!url || !key)('trial sequence (integration)', () => {
     const ip = `10.${(stamp >> 8) % 250}.${stamp % 250}.77`;
     const result = await handleSignup({ name: 'Trial Seq Gold', email: owner, slug, terms: true, elapsedMs: 20_000 }, ip, env);
     expect(result.status).toBe(200);
-    const [tenant] = await rest(`tenants?slug=eq.${slug}&select=id,trial_ends_at`);
+    const [tenant] = await rest(`tenants?slug=eq.${slug}&select=id`);
     tenantId = tenant.id;
-    start = new Date(tenant.trial_ends_at).getTime() - 14 * DAY;
+    // A no-card trial (a shop from before Dec 31 2026, or one we built): the one that gets every step.
+    start = Date.now();
+    await rest(`tenants?id=eq.${tenantId}`, { method: 'PATCH', body: JSON.stringify({ status: 'live', trial_started_at: new Date(start).toISOString(), trial_ends_at: new Date(start + 14 * DAY).toISOString() }) });
   });
 
   afterAll(async () => {

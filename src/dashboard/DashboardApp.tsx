@@ -211,7 +211,7 @@ function ShopShell({ shops, email, reload }: { shops: MyShop[]; email: string; r
       <ConfirmBanner email={email} shop={shop.slug} />
       <TrialBanner shop={shop} onCard={() => setCardOpen(true)} />
       <CardPrompt key={`${shop.id}-${cardOpen}`} shop={shop} forced={cardOpen} onClose={() => setCardOpen(false)} />
-      <TrialGate shop={shop}>
+      <TrialGate shop={shop} reload={reload}>
       <nav className="dash-nav" aria-label="Dashboard">
         {tabs.map((tab) => (
           <NavLink key={tab.to} to={tab.to} end={tab.end} className={({ isActive }) => (isActive ? 'is-active' : '')}>

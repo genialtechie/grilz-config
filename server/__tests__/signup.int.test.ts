@@ -5,7 +5,7 @@ import { handleSignup, pickSlug, TRIAL_DAYS, TRIAL_GENERATIONS } from '../signup
 import { forgetTenant, getPublishedTenant } from '../tenants';
 
 // Self-serve signup against a real (local) Supabase (MAG-90, MAG-91): three
-// fields, the link from the Instagram handle, the shop live on the starting
+// fields, the link from the Instagram handle, the shop off until its card is in, on the starting
 // prices with deposits off, the new owner signed in on the spot with the
 // email confirmed later by the welcome email's link or 6-digit code. Until
 // then payouts, team invites and custom domains are locked.
@@ -53,7 +53,7 @@ describe.skipIf(!url || !key || !anon)('self-serve signup (integration)', () => 
   const codeIn = (mail: { html: string; text?: string } | undefined) => (mail as { text?: string } | undefined)?.text?.match(/enter this code: (\d{6})/)?.[1];
   let device = '';
 
-  it('three fields: a live shop on the starting prices, deposits off, and the owner signed in right away', async () => {
+  it('three fields: a shop waiting for its card on the starting prices, deposits off, and the owner signed in right away', async () => {
     const result = await handleSignup({ name: 'Gold Mouth ATL', email, instagram: `@${handle}`, elapsedMs: 20_000 }, ip(10), env);
     expect(result.status).toBe(200);
     const reply = result.body as { ok: boolean; slug: string; session?: { access_token: string; refresh_token: string } };
@@ -62,17 +62,14 @@ describe.skipIf(!url || !key || !anon)('self-serve signup (integration)', () => 
     device = reply.session!.access_token;
 
     const [tenant] = await rest(`tenants?slug=eq.${slug}&select=id,status,plan,created_via,trial_ends_at,published_version`);
-    expect(tenant).toMatchObject({ status: 'live', plan: 'trial', created_via: 'signup', published_version: 1 });
-    const days = (new Date(tenant.trial_ends_at).getTime() - Date.now()) / 864e5;
-    expect(days).toBeGreaterThan(TRIAL_DAYS - 0.1);
+    expect(tenant).toMatchObject({ status: 'draft', plan: 'trial', trial_ends_at: null, created_via: 'signup', published_version: 1 });
     const [config] = await rest(`tenant_configs?tenant_id=eq.${tenant.id}&status=eq.published&select=config`);
     expect(config.config.ai.monthlyGenerations).toBe(TRIAL_GENERATIONS);
     expect(config.config.leads.email).toEqual([email]);
     expect(config.config.brand.instagram).toBe(handle);
     expect(config.config.pricing.source).toBe('default');
     expect(config.config.deposit.mode).toBe('none');
-    const builder = await getPublishedTenant(slug, env);
-    expect(builder.ok && builder.tenant.status).toBe('live');
+    expect((await getPublishedTenant(slug, env)).ok).toBe(false);
 
     // Signed in: joining the shop works with the session they were handed.
     const accepted = await realFetch(`${url}/rest/v1/rpc/accept_member_invites`, { method: 'POST', headers: { apikey: anon!, Authorization: `Bearer ${device}`, 'Content-Type': 'application/json' }, body: '{}' }).then((r) => r.json());
@@ -98,7 +95,9 @@ describe.skipIf(!url || !key || !anon)('self-serve signup (integration)', () => 
     const accept = () => realFetch(`${url}/rest/v1/rpc/accept_member_invites`, { method: 'POST', headers: { apikey: anon!, Authorization: `Bearer ${device}`, 'Content-Type': 'application/json' }, body: '{}' }).then((r) => r.json());
     expect(await accept()).toBe(0);
     expect(await rest(`members?tenant_id=eq.${other.id}&select=role`)).toEqual([]);
-    // Pausing and switching back on aren't locked.
+    // The builder stays off until the card is in; from then on pausing and switching back on aren't locked by the email.
+    expect(await handleDashboard('go_live', { tenantId: tenant.id }, device, env)).toMatchObject({ status: 402, body: { error: 'card_needed' } });
+    await rest(`tenants?id=eq.${tenant.id}`, { method: 'PATCH', body: JSON.stringify({ status: 'live', plan: 'paid', billing_status: 'trialing', trial_started_at: new Date().toISOString(), trial_ends_at: new Date(Date.now() + TRIAL_DAYS * 864e5).toISOString() }) });
     await forgetTenant(slug);
     expect(await handleDashboard('pause', { tenantId: tenant.id }, device, env)).toMatchObject({ status: 200, body: { status: 'paused' } });
     expect(await handleDashboard('go_live', { tenantId: tenant.id }, device, env)).toMatchObject({ status: 200, body: { status: 'live' } });

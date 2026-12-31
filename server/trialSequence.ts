@@ -141,13 +141,15 @@ export async function runTrialSequence(env: MarketingEnv & { MARKETING_REPLY_TO?
   const run: TrialRun = { shops: 0, due: 0, results: {} };
   if (!hasDb(env)) return run;
   const db = createDb(env);
-  const rows = await db.select<ShopRow>('tenants', {
+  const found = await db.select<ShopRow>('tenants', {
     kind: 'eq.shop',
-    plan: 'eq.trial',
+    plan: 'in.(trial,paid)',
     status: 'in.(draft,live)',
     trial_ends_at: `gt.${new Date(now).toISOString()}`,
     select: 'id,slug,name,status,plan,billing_status,trial_ends_at,trial_started_at,created_at,created_via,stripe_charges_enabled',
   });
+  // On a card but not charged yet is still the trial (every self-signup since Dec 31): it gets the tips, never the "add a card" warnings.
+  const rows = found.filter((row) => row.plan === 'trial' || row.billing_status === 'trialing');
   run.shops = rows.length;
   const origin = env.PUBLIC_ORIGIN || 'https://vvslab.io';
   const replyTo = marketingReplyTo(env);

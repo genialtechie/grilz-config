@@ -14,9 +14,10 @@ import { isValidSlug, type TenantEnv } from './tenants.js';
 
 // POST /api/signup: a jeweler creates their shop without us.
 // Three fields (MAG-91): shop name, email, Instagram; the link comes from the
-// handle (or the name). Creates the shop live with the starting prices (14-day
-// trial with the card optional, deposits off, small AI allowance, their email
-// as the lead inbox) and records an owner invite. A new account is signed in
+// handle (or the name). Creates the shop as a draft with the starting prices
+// (deposits off, small AI allowance, their email as the lead inbox) and records
+// an owner invite. The page sends them on to Stripe for their card; the webhook
+// then switches the shop on and starts the 14-day trial (billing.ts). A new account is signed in
 // right there and lands on its dashboard; the welcome email carries a link and
 // a 6-digit code that confirm the email (see emailConfirm.ts). An email that
 // already has an account gets the sign-in by email instead.
@@ -156,12 +157,10 @@ export async function handleSignup(payload: unknown, ip: string, env: SignupEnv,
       slug,
       name,
       kind: 'shop',
-      // Live from the start (MAG-90): customers can use the link while they set their prices.
-      status: 'live',
+      // Off, with no trial dates, until Stripe has their card (needsCard in lib/trial; applySubscription in billing.ts).
+      status: 'draft',
       plan: 'trial',
       created_via: 'signup',
-      trial_started_at: new Date().toISOString(),
-      trial_ends_at: new Date(Date.now() + TRIAL_DAYS * 864e5).toISOString(),
     });
   let tenantId: string;
   try {
@@ -179,12 +178,12 @@ export async function handleSignup(payload: unknown, ip: string, env: SignupEnv,
   }
   try {
     const draft = await db.insert<{ id: string }>('tenant_configs', { tenant_id: tenantId, version: 1, config, status: 'draft', created_by: access.userId });
-    // v1 is published straight away (the shop is live), so the trial allowance is
+    // v1 is published straight away (the shop goes live the moment the card is in), so the trial allowance is
     // the live value their later edits are held to.
     await db.rpc('publish_config_service', { config_id: draft.id, final_config: config, actor: access.userId });
     await db.insert('member_invites', { tenant_id: tenantId, email, role: 'owner', invited_by: access.userId });
   } catch (error) {
-    // Half a shop is a live link with no builder or no owner: take it back, so they can try again and keep the link.
+    // Half a shop is a link with no builder or no owner: take it back, so they can try again and keep the link.
     console.error('signup failed: undoing the shop', slug, error instanceof Error ? error.message : error);
     await db.remove('tenants', { id: `eq.${tenantId}` }).catch((undo: Error) => console.error('signup left half a shop behind', tenantId, slug, undo.message));
     return down;

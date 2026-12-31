@@ -8,11 +8,15 @@ path for founding shops and shops we set up for them.
 Nothing to do unless something goes wrong. What happens (`server/signup.ts`):
 
 1. The jeweler enters shop name, email, link (`/b/<slug>`) and Instagram.
-2. The shop is created as a **draft** on a **14-day trial** (card optional), with
+2. The shop is created as a **draft** that
+   needs a card, with
    a 30-photo AI allowance and their email as the lead inbox. Config v1 is
    published straight away from the first template.
 3. They get a **"Set up your VVS Lab builder"** email from `hello@` with a
    one-time link to `/dashboard/welcome`, which signs them in and opens their shop.
+   The sign-up page sends them straight to Stripe for their card ($0 today). When
+   it's in, the shop goes **live** and the 14-day trial starts. Without it, the
+   dashboard only shows **Add your card to go live**.
 4. The dashboard's **Getting started** list walks them through logo, prices,
    lead email, publish and **Go live**.
 

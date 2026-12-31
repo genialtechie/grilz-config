@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ExternalLink, Plus } from 'lucide-react';
-import { adminStatus, ADMIN_STATUS_LABEL, trialDisplay } from '../lib/trial';
+import { adminStatus, ADMIN_STATUS_LABEL, needsCard, trialDisplay } from '../lib/trial';
 import { listTenants, type TenantRow } from './data';
 
 type Row = TenantRow & { leads: number; generations: number };
@@ -21,6 +21,7 @@ function trialCell(row: TenantRow) {
   }
   if (trial.kind === 'ended') return <span className="admin-trial--soon">Ended {fmt(trial.endsAt)}</span>;
   if (trial.kind === 'paid') return 'Paid';
+  if (needsCard(row)) return 'No card yet';
   return row.plan === 'founding' ? 'No trial' : '—';
 }
 

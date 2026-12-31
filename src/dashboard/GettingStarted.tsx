@@ -5,7 +5,7 @@ import { Check, CheckCircle2, Circle, Copy, CreditCard, Download, ExternalLink, 
 import { billingPortal, currentRow, exportShopData, goLive, startPlan, type MyShop } from '../admin/data';
 import { parseTenantConfig } from '../lib/tenant/schema';
 import { loadTenantOnce } from './shopConfig';
-import { onFreeTrial, pickPrompt, trialDaysLeft, trialExpired, trialLengthDays, type Seen } from '../lib/trial';
+import { needsCard, onFreeTrial, pickPrompt, trialDaysLeft, trialExpired, trialLengthDays, TRIAL_DAYS, type Seen } from '../lib/trial';
 import { breakable } from '../admin/breakable';
 
 // First-run checklist for a shop that isn't live yet, the trial banner, the
@@ -144,11 +144,63 @@ export function CardPrompt({ shop, forced, onClose }: { shop: MyShop; forced?: b
   );
 }
 
+// ---------- The card a new sign-up needs before its builder goes on ----------
+
+/** Stripe tells us about the card a moment after sending them back, so look again for a while. */
+const CARD_CHECKS = 15;
+
+function CardGate({ shop, reload }: { shop: MyShop; reload: () => void }) {
+  const { busy, error, addCard } = useCheckout(shop);
+  const [paid] = useState(() => new URLSearchParams(window.location.search).get('billing') === 'done');
+  const [checks, setChecks] = useState(paid ? CARD_CHECKS : 0);
+  useEffect(() => {
+    if (!checks) return;
+    const timer = window.setTimeout(() => {
+      reload();
+      setChecks(checks - 1);
+    }, 2000);
+    return () => window.clearTimeout(timer);
+  }, [checks, reload]);
+
+  // Never the card button here: a second try would start a second plan.
+  if (paid) {
+    return (
+      <main className="admin-main">
+        <section className="admin-card admin-section dash-gate" aria-live="polite">
+          <Rocket size={22} />
+          <h1>Switching your builder on…</h1>
+          <p>{checks ? 'Your card is in. This takes a few seconds.' : 'Your card is in, but this is taking longer than usual. Refresh in a minute, or message VVS Lab.'}</p>
+        </section>
+      </main>
+    );
+  }
+  return (
+    <main className="admin-main">
+      <section className="admin-card admin-section dash-gate">
+        <CreditCard size={22} />
+        <h1>Add your card to go live</h1>
+        <p>Your builder at /b/{shop.slug} is ready, and it switches on as soon as your card is in. You pay nothing today.</p>
+        {shop.role !== 'staff' ? (
+          <>
+            <SaleHint />
+            <button className="admin-button admin-button--primary" type="button" disabled={busy} onClick={addCard}>{busy ? 'Opening Stripe…' : 'Add card'}</button>
+            <p className="admin-muted dash-small">Free for {TRIAL_DAYS} days, then $149 a month. Cancel before then and you pay nothing.</p>
+            {error && <p className="admin-error" role="alert">{error}</p>}
+          </>
+        ) : (
+          <p className="admin-muted">Ask the shop owner to add the card.</p>
+        )}
+      </section>
+    </main>
+  );
+}
+
 // ---------- The gate when the trial ends ----------
 
-export function TrialGate({ shop, children }: { shop: MyShop; children: ReactNode }) {
+export function TrialGate({ shop, reload, children }: { shop: MyShop; reload: () => void; children: ReactNode }) {
   const { busy, error, addCard } = useCheckout(shop);
   const [note, setNote] = useState('');
+  if (needsCard(shop)) return <CardGate shop={shop} reload={reload} />;
   if (!trialExpired(shop)) return <>{children}</>;
   const owner = shop.role !== 'staff';
   const download = async () => {

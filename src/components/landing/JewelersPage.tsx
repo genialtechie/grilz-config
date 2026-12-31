@@ -45,7 +45,7 @@ export default function JewelersPage() {
                   See pricing
                 </Link>
               </div>
-              <PriceLine regular="14 days free, no card. Then $149 a month." sale="14 days free, no card." />
+              <PriceLine regular="14 days free. Then $149 a month." sale="14 days free." />
               <SaleNote placement="jewelers_hero" />
             </div>
             <Demo />
