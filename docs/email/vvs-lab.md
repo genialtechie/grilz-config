@@ -47,6 +47,7 @@ mark and the illustrations (the metal), not to type or buttons.
 | Welcome / set up builder | transactional | redesigned + illustration |
 | Team invite | transactional | redesigned |
 | Sign-in link (Supabase template) | transactional | to do |
+| Card reminder (the day after sign-up, no card yet) | marketing | built (`server/cardReminder.ts`, daily cron) |
 | Trial sequence (days 1, 3, 7, 12, 14) | marketing | built (`server/trialEmails.ts`, daily cron) |
 | Announcements | marketing | built (`server/announcements.ts`, reviewed in PRs) |
 | Win-back | marketing | built (`server/winback.ts`, daily cron) |
