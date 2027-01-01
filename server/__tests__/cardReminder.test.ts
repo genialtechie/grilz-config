@@ -88,7 +88,7 @@ describe('the card reminder', () => {
     const form = new URLSearchParams(calls.find((call) => call.path === '/v1/checkout/sessions')!.raw);
     expect(Math.floor((Number(form.get('subscription_data[trial_end]')) * 1000 - now) / (24 * HOUR))).toBe(14);
     expect(form.get('discounts[0][promotion_code]')).toBe('promo');
-    expect(form.get('success_url')).toBe('https://vvslab.io/dashboard/a?billing=done');
+    expect(form.get('success_url')).toBe('https://vvslab.io/signup/a?billing=done');
   });
 
   it('escapes the shop name', async () => {

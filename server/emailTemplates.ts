@@ -321,7 +321,7 @@ export async function customerEmail({ lead, config, origin, images, depositHref 
  */
 export async function welcomeEmail({ shop, slug, link, origin, trialDays, claimed = false, oneTime = true, code }: { shop: string; slug: string; link: string; origin: string; trialDays: number; claimed?: boolean; oneTime?: boolean; code?: string }): Promise<RenderedEmail> {
   const brand = vvsBrand(origin);
-  const next = claimed ? 'It’s live now. Check your prices: it takes about 2 minutes.' : 'It goes live as soon as your card is in. Then set your prices with three quick questions.';
+  const next = claimed ? 'It’s live now. Check your prices: it takes about 2 minutes.' : 'Put your prices in and add your card, and it goes live.';
   // Self-signups add a card first; shops we built don't need one.
   const trial = claimed ? `Your free trial runs ${trialDays} days.` : `You pay nothing today. It’s free for ${trialDays} days, then $149 a month, and you can cancel before then.`;
   const state = claimed ? 'live' : 'ready';

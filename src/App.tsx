@@ -18,6 +18,7 @@ const ShopPage = loadable<{ slug?: string }>(() => import('./components/ShopPage
 const AdminApp = lazy(() => import('./admin/AdminApp'));
 const DashboardApp = lazy(() => import('./dashboard/DashboardApp'));
 const SignupPage = lazy(() => import('./components/signup/SignupPage'));
+const SetupPage = lazy(pageFile(() => import('./components/signup/SetupPage')));
 const JewelersPage = lazy(pageFile(() => import('./components/landing/JewelersPage')));
 const PricingPage = lazy(pageFile(() => import('./components/landing/PricingPage')));
 const ClaimPage = lazy(() => import('./components/claim/ClaimPage'));
@@ -76,6 +77,7 @@ function App() {
       {AfterLab && <Route path="/lab/after" element={<Suspense fallback={null}><AfterLab /></Suspense>} />}
       <Route path="/human-check" element={<HumanCheck />} />
       <Route path="/signup" element={<Suspense fallback={null}><SignupPage /></Suspense>} />
+      <Route path="/signup/:slug" element={<Suspense fallback={null}><SetupPage /></Suspense>} />
       <Route path="/jewelers" element={<Suspense fallback={null}><JewelersPage /></Suspense>} />
       <Route path="/pricing" element={<Suspense fallback={null}><PricingPage /></Suspense>} />
       <Route path="/claim/*" element={<Suspense fallback={null}><ClaimPage /></Suspense>} />

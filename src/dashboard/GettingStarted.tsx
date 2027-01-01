@@ -1,11 +1,11 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { SaleHint } from '../components/SaleHint';
-import { Link } from 'react-router-dom';
+import { Link, Navigate } from 'react-router-dom';
 import { Check, CheckCircle2, Circle, Copy, CreditCard, Download, ExternalLink, Lock, Rocket, X } from 'lucide-react';
 import { billingPortal, currentRow, exportShopData, goLive, startPlan, type MyShop } from '../admin/data';
 import { parseTenantConfig } from '../lib/tenant/schema';
 import { loadTenantOnce } from './shopConfig';
-import { needsCard, onFreeTrial, pickPrompt, trialDaysLeft, trialExpired, trialLengthDays, TRIAL_DAYS, type Seen } from '../lib/trial';
+import { needsCard, onFreeTrial, pickPrompt, trialDaysLeft, trialExpired, trialLengthDays, type Seen } from '../lib/trial';
 import { breakable } from '../admin/breakable';
 
 // First-run checklist for a shop that isn't live yet, the trial banner, the
@@ -150,7 +150,6 @@ export function CardPrompt({ shop, forced, onClose }: { shop: MyShop; forced?: b
 const CARD_CHECKS = 15;
 
 function CardGate({ shop, reload }: { shop: MyShop; reload: () => void }) {
-  const { busy, error, addCard } = useCheckout(shop);
   const [paid] = useState(() => new URLSearchParams(window.location.search).get('billing') === 'done');
   const [checks, setChecks] = useState(paid ? CARD_CHECKS : 0);
   useEffect(() => {
@@ -174,22 +173,14 @@ function CardGate({ shop, reload }: { shop: MyShop; reload: () => void }) {
       </main>
     );
   }
+  // Their prices, logo, builder and card are one flow now (components/signup/SetupPage).
+  if (shop.role !== 'staff') return <Navigate to={`/signup/${shop.slug}`} replace />;
   return (
     <main className="admin-main">
       <section className="admin-card admin-section dash-gate">
         <CreditCard size={22} />
-        <h1>Add your card to go live</h1>
-        <p>Your builder at /b/{shop.slug} is ready, and it switches on as soon as your card is in. You pay nothing today.</p>
-        {shop.role !== 'staff' ? (
-          <>
-            <SaleHint />
-            <button className="admin-button admin-button--primary" type="button" disabled={busy} onClick={addCard}>{busy ? 'Opening Stripe…' : 'Add card'}</button>
-            <p className="admin-muted dash-small">Free for {TRIAL_DAYS} days, then $149 a month. Cancel before then and you pay nothing.</p>
-            {error && <p className="admin-error" role="alert">{error}</p>}
-          </>
-        ) : (
-          <p className="admin-muted">Ask the shop owner to add the card.</p>
-        )}
+        <h1>This builder isn’t live yet</h1>
+        <p className="admin-muted">Ask the shop owner to finish setting it up and add the card.</p>
       </section>
     </main>
   );

@@ -65,7 +65,7 @@ describe('signing up', () => {
     expect((await handleSignup(form, '1.1.1.1', env)).status).toBe(200);
     expect(tables.tenants[0]).toMatchObject({ status: 'draft', plan: 'trial' });
     expect(tables.tenants[0].trial_ends_at).toBeUndefined();
-    expect(sent[0].text).toContain('goes live as soon as your card is in');
+    expect(sent[0].text).toContain('Put your prices in and add your card, and it goes live');
     expect(sent[0].text).not.toMatch(/live now/);
   });
 

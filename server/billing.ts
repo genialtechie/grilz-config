@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { FLASH_SALE } from '../src/lib/flashSale.js';
 import { checkoutTrialEnd, hasCard, needsCard, TRIAL_DAYS, type TrialFields } from '../src/lib/trial.js';
 import { analyticsContextFrom, trackServerEvent } from './analytics.js';
 import { dropUnpaidDeal, portalWithoutCancel, type Subscription } from './cancelPlan.js';
@@ -71,6 +72,18 @@ const stripeFail = (error: unknown) => {
   return reply(error instanceof StripeError && error.code === 'not_configured' ? 503 : 502, { error: 'stripe', message: 'Payments aren’t available right now. Try again in a minute.' });
 };
 
+/** A code's id at Stripe while it works; undefined once it has ended. */
+async function promotionFor(env: BillingEnv, code: string): Promise<string | undefined> {
+  const found = await stripe<{ data?: { id: string }[] }>(env, 'GET', '/v1/promotion_codes', { code, active: true, limit: 1 });
+  return found.data?.[0]?.id;
+}
+
+/** Still on the example prices every new shop starts with: none of them are the jeweler's. */
+async function onExamplePrices(db: Db, tenantId: string): Promise<boolean> {
+  const [row] = await db.select<{ config: { pricing?: { source?: string } } | null }>('tenant_configs', { tenant_id: `eq.${tenantId}`, status: 'eq.published', select: 'config' });
+  return row?.config?.pricing?.source === 'default';
+}
+
 // ---------- Billing (owner actions from the dashboard) ----------
 
 /** Checkout for the plan. Any trial days left carry over; the card is charged when the trial ends. */
@@ -98,7 +111,11 @@ export async function billingCheckout(db: Db, env: BillingEnv, tenantId: string,
     // different trial_end, and the hour checkoutTrialEnd adds covers the minutes lost.
     const exactEnd = checkoutTrialEnd(tenant);
     const trialEnd = exactEnd === null ? null : Math.floor(exactEnd / TAP_SECONDS) * TAP_SECONDS;
-    const back = `${origin(env)}/dashboard/${tenant.slug}`;
+    // A new sign-up is in the middle of setting up, where the card comes last (/signup/<shop>).
+    const joining = needsCard(tenant);
+    const back = `${origin(env)}/${joining ? 'signup' : 'dashboard'}/${tenant.slug}`;
+    // The sale's price is on for them, as the page before this one says: no code to copy.
+    const promotion = joining ? await promotionFor(env, FLASH_SALE.code) : undefined;
     const session = await stripe<{ url: string }>(
       env,
       'POST',
@@ -110,11 +127,11 @@ export async function billingCheckout(db: Db, env: BillingEnv, tenantId: string,
         line_items: [{ price: env.STRIPE_PRICE_ID, quantity: 1 }],
         subscription_data: { metadata: { tenant_id: tenant.id }, trial_end: trialEnd ?? undefined },
         metadata: { tenant_id: tenant.id, purpose: 'plan' },
-        allow_promotion_codes: true,
+        ...(promotion ? { discounts: [{ promotion_code: promotion }] } : { allow_promotion_codes: true }),
         success_url: `${back}?billing=done`,
-        cancel_url: back,
+        cancel_url: joining ? `${back}?card=back` : back,
       },
-      { idempotencyKey: `plan-${tenant.id}-${trialEnd ?? 'now'}-${Math.floor(Date.now() / (TAP_SECONDS * 1000))}` },
+      { idempotencyKey: `plan-${tenant.id}-${promotion ?? 'full'}-${trialEnd ?? 'now'}-${Math.floor(Date.now() / (TAP_SECONDS * 1000))}` },
     );
     return reply(200, { url: session.url });
   } catch (error) {
@@ -141,8 +158,7 @@ export async function payLink(slug: string | null, code: string | null, env: Bil
     if (hasCard(tenant)) return reply(200, { url: `${origin(env)}/dashboard/${tenant.slug}` });
     let promotion: string | undefined;
     if (code) {
-      const found = await stripe<{ data?: { id: string }[] }>(env, 'GET', '/v1/promotion_codes', { code, active: true, limit: 1 });
-      promotion = found.data?.[0]?.id;
+      promotion = await promotionFor(env, code);
       // Never quietly charge the full price to someone who was sent a discount.
       if (!promotion) return reply(410, { error: 'code_ended', message: 'This offer has ended. You can still start your plan at the regular price.', next: `/pay/${tenant.slug}` });
     }
@@ -160,8 +176,9 @@ export async function payLink(slug: string | null, code: string | null, env: Bil
         metadata: { tenant_id: tenant.id, purpose: 'plan' },
         // Stripe takes one or the other: a code already applied, or a box to type one in.
         ...(promotion ? { discounts: [{ promotion_code: promotion }] } : { allow_promotion_codes: true }),
-        // A new sign-up's builder is off until Stripe tells us about the card, and the dashboard waits for that.
-        success_url: needsCard(tenant) ? `${origin(env)}/dashboard/${tenant.slug}?billing=done` : `${origin(env)}/b/${tenant.slug}`,
+        // A new sign-up's builder is off until Stripe tells us about the card; the set-up page waits for that, then
+        // finishes what's left (this link can skip their prices).
+        success_url: needsCard(tenant) ? `${origin(env)}/signup/${tenant.slug}?billing=done` : `${origin(env)}/b/${tenant.slug}`,
         cancel_url: `${origin(env)}/pricing`,
       },
       { idempotencyKey: `pay-${tenant.id}-${promotion ?? 'full'}-${trialEnd ?? 'now'}-${Math.floor(Date.now() / (TAP_SECONDS * 1000))}` },
@@ -312,7 +329,9 @@ async function applySubscription(db: Db, event: Record<string, unknown>, env: Bi
   // An older subscription ending (a cancelled duplicate) says nothing about the one the shop pays on.
   if ((status === 'canceled' || status === 'none') && tenant.stripe_subscription_id && tenant.stripe_subscription_id !== subscription.id && hasCard(tenant)) return;
   // The card a new sign-up was asked for: its trial starts now and its builder goes on.
+  // Not with our example prices on it, though: then they finish setting up and switch it on themselves.
   const cardIn = needsCard(tenant) && (status === 'trialing' || status === 'active');
+  const ready = cardIn && tenant.status === 'draft' && !(await onExamplePrices(db, tenant.id));
   await db.update('tenants', { id: `eq.${tenant.id}` }, {
     stripe_subscription_id: String(subscription.id ?? ''),
     stripe_customer_id: customer || tenant.stripe_customer_id,
@@ -322,7 +341,7 @@ async function applySubscription(db: Db, event: Record<string, unknown>, env: Bi
     past_due_since: status === 'past_due' ? tenant.past_due_since ?? new Date().toISOString() : null,
     ...(cardIn ? { trial_started_at: new Date().toISOString(), trial_ends_at: new Date(Date.now() + TRIAL_DAYS * 864e5).toISOString() } : {}),
     // In the same write: a retry wouldn't see it was waiting for a card.
-    ...(cardIn && tenant.status === 'draft' ? { status: 'live' } : {}),
+    ...(ready ? { status: 'live' } : {}),
   });
   // A paying shop that had been paused for billing comes back on.
   if ((status === 'active' || status === 'trialing') && tenant.status === 'paused' && (tenant.billing_status === 'past_due' || tenant.billing_status === 'canceled' || tenant.plan === 'trial')) {

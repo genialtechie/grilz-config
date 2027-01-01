@@ -213,6 +213,37 @@ describe('a new sign-up that needs a card', () => {
     expect(tables.tenants[0]).toMatchObject({ status: 'paused', plan: 'canceled', trial_ends_at: ends });
   });
 
+  it('has the sale price on at Checkout, and comes back to setting up', async () => {
+    const open = async (ids: string[], extra: Row = {}) => {
+      const calls = fakeSupabase({ tenants: [waiting(extra)] }, services((call) => (call.path === '/v1/promotion_codes' ? { data: ids.map((id) => ({ id })) } : { id: 'cs_1', url: 'https://stripe.test/pay' })));
+      await billingCheckout(createDb(env), env, TENANT, 'o@x.test');
+      return new URLSearchParams(calls.find((call) => call.path === '/v1/checkout/sessions')!.raw);
+    };
+    const sale = await open(['promo_1']);
+    expect(sale.get('discounts[0][promotion_code]')).toBe('promo_1');
+    expect(sale.has('allow_promotion_codes')).toBe(false);
+    expect(sale.get('success_url')).toBe('https://vvslab.io/signup/gold?billing=done');
+    expect(sale.get('cancel_url')).toBe('https://vvslab.io/signup/gold?card=back');
+    const over = await open([]);
+    expect(over.has('discounts[0][promotion_code]')).toBe(false);
+    expect(over.get('allow_promotion_codes')).toBe('true');
+    // A shop past sign-up still types its own code, and goes back to its dashboard.
+    const running = await open(['promo_1'], { trial_ends_at: new Date(Date.now() + 5 * DAY).toISOString() });
+    expect(running.has('discounts[0][promotion_code]')).toBe(false);
+    expect(running.get('cancel_url')).toBe('https://vvslab.io/dashboard/gold');
+  });
+
+  it('never goes live on our example prices, even with the card in', async () => {
+    const paid = async (source: string) => {
+      const tables = { tenants: [waiting()], tenant_configs: [{ id: 'c1', tenant_id: TENANT, version: 1, status: 'published', config: { pricing: { source } } }] };
+      fakeSupabase(tables, services(() => card('trialing')));
+      await webhook('customer.subscription.created', card('trialing'));
+      return tables.tenants[0];
+    };
+    expect(await paid('default')).toMatchObject({ status: 'draft', plan: 'paid', billing_status: 'trialing', trial_ends_at: expect.any(String) });
+    expect(await paid('custom')).toMatchObject({ status: 'live', plan: 'paid' });
+  });
+
   it('leaves a draft shop we are still building off when its plan starts', async () => {
     const tables = { tenants: [shop({ status: 'draft', plan: 'founding', billing_status: 'none' })] };
     fakeSupabase(tables, services(() => card('trialing')));
