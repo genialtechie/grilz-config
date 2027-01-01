@@ -38,7 +38,7 @@ alert: …"** (the daily spend and error check). See `HANDOFF.md` →
 - **Bad migration:** migrations are applied by hand (see `HANDOFF.md`). Write
   and apply the reverse SQL; never edit a migration that was already applied.
   If data was damaged, see `restore.md`.
-- **One shop misbehaving:** `/admin` → shop → **Pause** (page shows "back
+- **One shop misbehaving:** `/admin/shops` → shop → **Pause** (page shows "back
   soon"). Publishing the previous config version fixes a bad config.
 
 ## 3. Common failures
@@ -46,7 +46,7 @@ alert: …"** (the daily spend and error check). See `HANDOFF.md` →
 | Symptom | Likely cause | Fix |
 | --- | --- | --- |
 | Every `/b/<slug>` except the demo says "couldn't load" | **Database**: Supabase down or keys rotated | status.supabase.com; Supabase → project `grillz` → health. Check `SUPABASE_URL` / `SUPABASE_SERVICE_ROLE_KEY` in Vercel. |
-| One shop "couldn't load" / 404 | **Bad config** or the shop isn't live | `/admin` → shop: status and live config version. Re-publish the last good version. |
+| One shop "couldn't load" / 404 | **Bad config** or the shop isn't live | `/admin/shops` → shop: status and live config version. Re-publish the last good version. |
 | Studio photos "paused" | AI budget or credits | Vercel logs: `render paused:` gives the reason. `low credits` → top up Black Forest Labs. `daily budget reached` → wait for UTC midnight or raise `RENDER_DAILY_GENERATIONS`. `monthly allowance used` → that shop's plan allowance (raise `ai.monthlyGenerations` in `/admin` if agreed). `usage ledger unavailable` → database. |
 | Shops not getting design emails | Resend | Vercel logs: `lead email failed`. resend.com → Logs. Leads are always saved: shops can see them in **Design requests**. |
 | "Payments aren't available right now" | Stripe | status.stripe.com; Vercel logs `stripe`. Check `STRIPE_SECRET_KEY`. |
