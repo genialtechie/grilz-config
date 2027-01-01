@@ -1,11 +1,12 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { Link, Route, Routes } from 'react-router-dom';
+import { Link, NavLink, Route, Routes } from 'react-router-dom';
 import type { Session } from '@supabase/supabase-js';
 import { LogOut, Mail, RefreshCw } from 'lucide-react';
 import { isAdmin } from './data';
 import { NewShop } from './NewShop';
 import { ShopEditor } from './ShopEditor';
 import { ShopList } from './ShopList';
+import { ToDoPage } from './ToDoPage';
 import { friendlyAuthError, supabase } from './supabase';
 import './admin.css';
 
@@ -111,13 +112,18 @@ export default function AdminApp() {
     <div className="admin">
       <header className="admin-header">
         <Link to="/admin" className="admin-header__brand">VVS Lab <span>admin</span></Link>
+        <nav className="admin-header__nav" aria-label="Admin">
+          <NavLink to="/admin" end>To do</NavLink>
+          <NavLink to="/admin/shops">Shops</NavLink>
+        </nav>
         <div className="admin-header__user">
           <span>{session.user.email}</span>
           <button className="admin-icon-button" type="button" onClick={() => void supabase().auth.signOut()} aria-label="Sign out"><LogOut size={16} /></button>
         </div>
       </header>
       <Routes>
-        <Route index element={<ShopList />} />
+        <Route index element={<ToDoPage email={session.user.email} />} />
+        <Route path="shops" element={<ShopList />} />
         <Route path="shops/new" element={<NewShop />} />
         <Route path="shops/:slug" element={<ShopEditor />} />
       </Routes>
