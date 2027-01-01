@@ -425,7 +425,7 @@ export function ShopEditor({ mode = 'admin', slug: slugProp, role = 'admin', uns
   if (!loaded || !config) {
     return (
       <main className="admin-main">
-        {!shop && <Link to="/admin" className="admin-back"><ArrowLeft size={15} /> Shops</Link>}
+        {!shop && <Link to="/admin/shops" className="admin-back"><ArrowLeft size={15} /> Shops</Link>}
         <p className="admin-error">{notice?.text ?? 'Shop not found.'}</p>
       </main>
     );
@@ -580,7 +580,7 @@ export function ShopEditor({ mode = 'admin', slug: slugProp, role = 'admin', uns
 
   return (
     <main className="admin-main">
-      {!shop && <Link to="/admin" className="admin-back"><ArrowLeft size={15} /> Shops</Link>}
+      {!shop && <Link to="/admin/shops" className="admin-back"><ArrowLeft size={15} /> Shops</Link>}
       <div className="admin-title-row">
         <div>
           <h1>{config.brand.name}</h1>

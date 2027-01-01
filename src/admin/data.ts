@@ -1,6 +1,7 @@
 import type { Spot } from '../lib/metalMarket';
 import { parseTenantConfig, type TenantConfig } from '../lib/tenant/schema';
 import { supabase } from './supabase';
+import type { ToDoClaim, ToDoInvite, ToDoLead, ToDoRows } from './toDo';
 
 // Admin queries. Everything goes through row-level security as the signed-in
 // user; the policies let platform admins read and write every shop.
@@ -100,6 +101,25 @@ export async function listTenants() {
     leads: leads.filter((row) => row.tenant_id === tenant.id).length,
     generations: usage.reduce((sum, row) => (row.tenant_id === tenant.id ? sum + row.generations : sum), 0),
   }));
+}
+
+/** What the To do page is worked out from (toDo.ts): every shop, the leads still marked new, and who hasn't joined yet. */
+export async function toDoRows(): Promise<ToDoRows> {
+  const db = supabase();
+  const [tenants, leads, invites, claims, members] = await Promise.all([
+    db.from('tenants').select(TENANT_COLUMNS).order('created_at').then((result) => must(result) as TenantRow[]),
+    allRows<ToDoLead>((from, to) => db.from('leads').select('id,tenant_id,created_at,name,contact,total,phone_verified,spec', { count: 'exact' }).eq('status', 'new').order('created_at').order('id').range(from, to)),
+    allRows<ToDoInvite>((from, to) => db.from('member_invites').select('tenant_id,email,role,created_at', { count: 'exact' }).is('accepted_at', null).is('revoked_at', null).order('created_at').order('id').range(from, to)),
+    allRows<ToDoClaim>((from, to) => db.from('claim_links').select('tenant_id,expires_at', { count: 'exact' }).is('claimed_at', null).is('revoked_at', null).order('created_at').order('id').range(from, to)),
+    allRows<{ tenant_id: string }>((from, to) => db.from('members').select('tenant_id', { count: 'exact' }).order('tenant_id').order('user_id').range(from, to)),
+  ]);
+  return { tenants, leads, invites, claims, members };
+}
+
+/** When anyone on the shop's team last signed in; null if nobody has. */
+export async function lastSignIn(tenantId: string): Promise<string | null> {
+  const times = (await shopTeam(tenantId)).map((member) => member.last_sign_in_at).filter((at): at is string => Boolean(at));
+  return times.sort().at(-1) ?? null;
 }
 
 export async function getTenant(slug: string) {

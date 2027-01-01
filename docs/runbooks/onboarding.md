@@ -22,7 +22,7 @@ Nothing to do unless something goes wrong. What happens (`server/signup.ts`):
 
 ### Check a new signup
 
-- `/admin` lists the shop (status Draft, plan Trial).
+- `/admin/shops` lists the shop (status Draft, plan Trial).
 - Their page `https://vvslab.io/b/<slug>` says the builder will be
   back soon until they go live.
 
@@ -42,7 +42,7 @@ Use for founding shops (`plan = founding`, never trial-gated) or when we set a
 shop up on someone's behalf. Needs a platform-admin account
 (`supabase/README.md` explains the one-time SQL grant).
 
-1. `/admin` → **New shop**: shop name, link, template, kind **Shop** (use
+1. `/admin/shops` → **New shop**: shop name, link, template, kind **Shop** (use
    **Test or demo shop** only for internal fixtures; their leads go to
    `PLATFORM_LEADS_EMAIL`, marked `[Test shop]`).
 2. In the editor: logo (PNG/JPEG/WebP, under 2 MB), catalog, prices, deposit
