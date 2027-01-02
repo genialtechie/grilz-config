@@ -83,6 +83,27 @@ p .su-link { min-height: 0; padding: 0; }
 .su-file input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
 .su-file:focus-within { outline: 2px solid var(--su-ink); outline-offset: 2px; }
 
+/* Their own price list, over the table */
+.su-list { display: grid; gap: 4px; margin-top: 20px; }
+.su-list h2 { margin: 0; font-size: 19px; line-height: 1.25; font-weight: 600; letter-spacing: -0.02em; }
+.su-list .su-muted { font-size: 14px; }
+.su-list__box { margin-top: 8px; border: 1px solid var(--su-edge); border-radius: 18px; background: #fff; }
+.su-list__box:focus-within { border-color: var(--su-ink); }
+.su-list__box textarea { display: block; width: 100%; padding: 14px 14px 6px; border: 0; outline: 0; background: none; color: inherit; font: 400 16px/1.45 'Geist', sans-serif; resize: none; field-sizing: content; max-height: 260px; }
+.su-list__box textarea::placeholder { color: #6f6c65; }
+.su-list__box > div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; padding: 8px; }
+.su-pill { display: inline-flex; align-items: center; gap: 8px; }
+.su .su-pill--ink { border-color: var(--su-ink); background: var(--su-ink); color: #fff; }
+.su-list .su-error { margin-top: 6px; }
+.su-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.su .su-filled { margin-top: 16px; }
+.su-left { display: flex; align-items: center; gap: 12px; margin-top: 12px; font-size: 14px; color: var(--su-mut); }
+.su-left p { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.su-left strong { color: var(--su-ink); font-weight: 600; }
+.su-ask { display: grid; gap: 8px; margin-bottom: 10px; font-size: 15px; }
+.su-ask strong { font-weight: 600; overflow-wrap: anywhere; }
+.su-ask p { display: flex; flex-wrap: wrap; gap: 8px; }
+
 /* The price table */
 .su-prices { display: grid; grid-template-columns: minmax(0, 1fr); gap: 30px; margin-top: 20px; padding-bottom: 28px; }
 .su-prices section { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
@@ -112,11 +133,11 @@ p .su-link { min-height: 0; padding: 0; }
 .su-extras .su-price { flex: none; width: 84px; }
 .su-set { margin-top: 8px; }
 .su-set[data-check] { padding: 12px; border: 2px solid #b47825; border-radius: 14px; background: #fdf4e4; }
-.su-set > div { display: flex; align-items: center; gap: 6px; }
+.su-set > div:not(.su-ask) { display: flex; align-items: center; gap: 6px; }
 .su-set select { flex: 1 1 0; min-width: 0; height: 44px; padding: 0 6px; border: 1px solid var(--su-edge); border-radius: 10px; background: #fff; font-size: 16px; }
 .su-set .su-price { flex: none; width: 76px; background: #fff; }
 .su-x { flex: none; display: grid; place-items: center; width: 44px; height: 44px; margin-right: -10px; border: 0; background: none; cursor: pointer; }
-.su-set + .su-pill, .su-prices .su-pill { justify-self: start; margin-top: 10px; }
+.su-set + .su-pill, .su-prices section > .su-pill { justify-self: start; margin-top: 10px; }
 
 .su-quote { background: #fff; }
 .su-quote__shop { display: none; }

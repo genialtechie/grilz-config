@@ -78,7 +78,10 @@ async function readPicture(value: unknown): Promise<string | null | 'invalid'> {
   }
 }
 
-export type ModelCall = (request: { model: string; instructions: string; text: string; picture: string | null; schema: Record<string, unknown>; effort: string | null; apiKey: string }) => Promise<{
+/** A picture or PDF sent with the words. */
+export type Attachment = { type: 'input_image'; image_url: string; detail: 'auto' | 'high' } | { type: 'input_file'; filename: string; file_data: string };
+
+export type ModelCall = (request: { model: string; instructions: string; text: string; picture: string | null; attachments?: Attachment[]; name?: string; schema: Record<string, unknown>; effort: string | null; apiKey: string }) => Promise<{
   plan: unknown;
   costUsd: number;
 }>;
@@ -86,7 +89,7 @@ export type ModelCall = (request: { model: string; instructions: string; text: s
 class ModelError extends Error {}
 
 /** One Responses API call with strict JSON-schema output. */
-export const callOpenAI: ModelCall = async ({ model, instructions, text, picture, schema, effort, apiKey }) => {
+export const callOpenAI: ModelCall = async ({ model, instructions, text, picture, attachments = [], name = 'grill_choices', schema, effort, apiKey }) => {
   const send = (withEffort: boolean) =>
     fetch(ENDPOINT, {
       method: 'POST',
@@ -95,8 +98,8 @@ export const callOpenAI: ModelCall = async ({ model, instructions, text, picture
       body: JSON.stringify({
         model,
         instructions,
-        input: [{ role: 'user', content: [{ type: 'input_text', text }, ...(picture ? [{ type: 'input_image', image_url: picture, detail: 'auto' }] : [])] }],
-        text: { format: { type: 'json_schema', name: 'grill_choices', strict: true, schema } },
+        input: [{ role: 'user', content: [{ type: 'input_text', text }, ...(picture ? [{ type: 'input_image', image_url: picture, detail: 'auto' }] : []), ...attachments] }],
+        text: { format: { type: 'json_schema', name, strict: true, schema } },
         max_output_tokens: 4000,
         store: false,
         ...(withEffort && effort ? { reasoning: { effort } } : {}),

@@ -7,6 +7,7 @@ import { inviteEmail } from './emailTemplates.js';
 import { deleteLead } from './retention.js';
 import { billingCheckout, billingPortal, connectOnboard, connectStatus, unpaidReason, type BillingEnv } from './billing.js';
 import { planAction } from './cancelPlan.js';
+import type { ReadPricesEnv } from './readPrices.js';
 import { offboardTenant } from './offboard.js';
 import { createClaimLink, revokeClaimLink } from './claims.js';
 import { extendTrial, type ExtendOption } from './trialAdmin.js';
@@ -26,7 +27,8 @@ import { forgetTenant, type TenantEnv } from './tenants.js';
 export type DashboardEnv = TenantEnv &
   EmailEnv &
   DomainEnv &
-  BillingEnv & {
+  BillingEnv &
+  ReadPricesEnv & {
     PUBLIC_ORIGIN?: string;
     POSTHOG_PERSONAL_API_KEY?: string;
     POSTHOG_PROJECT_ID?: string;
@@ -302,6 +304,16 @@ export async function handleDashboard(action: string, payload: unknown, token: s
       return reply(200, { sent: result === 'sent', confirmed: result === 'confirmed' });
     }
     if (action === 'invite') return await invite(db, user, body, env);
+    if (action === 'prices_read') {
+      const tenantId = String(body.tenantId ?? '');
+      if (!UUID.test(tenantId)) return reply(400, { error: 'invalid' });
+      const role = await roleFor(db, user.id, tenantId);
+      if (!role) return reply(404, { error: 'not_found' });
+      if (role === 'staff') return reply(403, { error: 'owner_only', message: 'Only the shop owner can set prices.' });
+      // Loaded only here: it brings the image library, which nothing else in this function needs.
+      const { readPrices } = await import('./readPrices.js');
+      return await readPrices(db, tenantId, body, env);
+    }
     if (action === 'stats') return await stats(db, user.id, body, env);
     if (action.startsWith('domain')) return await domain(db, user.id, action, body, env);
     if (action === 'lead_delete') return await removeLead(db, user.id, body);

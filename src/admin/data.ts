@@ -1,3 +1,4 @@
+import type { ReadPrices } from '../lib/readPrices';
 import type { Spot } from '../lib/metalMarket';
 import { parseTenantConfig, type TenantConfig } from '../lib/tenant/schema';
 import { supabase } from './supabase';
@@ -283,6 +284,8 @@ export const publishAsMember = (configId: string) => api<{ version: number; rese
 /** Platform admins: closes the page, ends the plan at period end, removes the custom domain. Safe to run again. */
 export const offboardShop = (tenantId: string) => api<{ ok: boolean; message: string }>('offboard', { tenantId });
 export const inviteMember = (tenantId: string, email: string, role: MemberRole) => api<{ invited: boolean; message: string }>('invite', { tenantId, email, role });
+/** Reads a shop's own price list (photos, PDF, text) into prices for them to check. Saves nothing. */
+export const readPriceList = (tenantId: string, list: { text: string; files: string[] }) => api<ReadPrices>('prices_read', { tenantId, ...list });
 /** Whether the signed-in email is confirmed (MAG-91: signup signs in before the email is proved). */
 export const emailStatus = () => api<{ confirmed: boolean }>('email_status', {});
 /** Emails a fresh confirm link and code. */

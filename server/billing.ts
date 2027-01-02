@@ -79,7 +79,7 @@ async function promotionFor(env: BillingEnv, code: string): Promise<string | und
 }
 
 /** Still on the example prices every new shop starts with: none of them are the jeweler's. */
-async function onExamplePrices(db: Db, tenantId: string): Promise<boolean> {
+export async function onExamplePrices(db: Db, tenantId: string): Promise<boolean> {
   const [row] = await db.select<{ config: { pricing?: { source?: string } } | null }>('tenant_configs', { tenant_id: `eq.${tenantId}`, status: 'eq.published', select: 'config' });
   return row?.config?.pricing?.source === 'default';
 }

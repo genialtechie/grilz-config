@@ -4,7 +4,7 @@ import '@fontsource/geist/500.css';
 import '@fontsource/geist/600.css';
 import './signup.css';
 
-// The jeweler's sign-up, in the front door's look (Haleem, Jan 1 2027): stone,
+// The jeweler's sign-up, in the front door's look (Charles, Jan 1 2027): stone,
 // ink and Geist from here to "You're live". The dashboard has its own look.
 
 export function Frame({ step, back, side, wide = false, children }: { step?: number; back?: () => void; side?: ReactNode; wide?: boolean; children: ReactNode }) {

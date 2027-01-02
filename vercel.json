@@ -4,6 +4,9 @@
     "api/render.ts": {
       "maxDuration": 120
     },
+    "api/dashboard.ts": {
+      "maxDuration": 60
+    },
     "api/leads.ts": {
       "maxDuration": 60
     },

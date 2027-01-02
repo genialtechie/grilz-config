@@ -1,21 +1,23 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { Camera, Check, Copy, Loader2 } from 'lucide-react';
-import { acceptInvites, currentRow, goLive, myShops, startPlan, uploadLogo, type MyShop } from '../../admin/data';
+import { acceptInvites, currentRow, goLive, myShops, readPriceList, startPlan, uploadLogo, type MyShop } from '../../admin/data';
 import { supabase } from '../../admin/supabase';
 import { loadShopConfig, publishChange, type Loaded } from '../../dashboard/shopConfig';
 import { logoFile } from '../../dashboard/shrinkImage';
 import { trackAnalyticsEvent } from '../../lib/analytics';
 import { FLASH_SALE } from '../../lib/flashSale';
 import { applyTable, emptyTable, hasPrices, sampleQuote, tableFrom, tableIssues, type PriceTable } from '../../lib/priceTable';
+import { addRead, noReview, reviewCount, type Review } from '../../lib/readPrices';
 import { monogram } from '../../lib/tenant/monogram';
 import { needsCard, TRIAL_DAYS } from '../../lib/trial';
 import { useFlashSale } from '../../lib/useFlashSale';
 import { Frame } from './Frame';
+import { PriceListBox } from './PriceListBox';
 import { PriceTableForm } from './PriceTableForm';
 
 // /signup/<shop>: the rest of sign-up, once the shop exists (MAG-261; order picked
-// by Haleem, Jan 1 2027): prices, logo, their own builder, then the card. Nothing
+// by Charles, Jan 1 2027): prices, logo, their own builder, then the card. Nothing
 // is live until their prices are in and Stripe has the card. Every step saves, so
 // someone who leaves comes back to the step they were on. Shops that are already
 // on, and anyone who isn't the owner, go to the dashboard.
@@ -29,17 +31,18 @@ const usd = (value: number) => `$${value.toLocaleString('en-US')}`;
 
 const draftKey = (slug: string) => `vvs-setup-prices:${slug}`;
 /** Prices typed but not saved yet: phones drop a tab when someone goes to look up their price list. */
-const readDraft = (slug: string): PriceTable | null => {
+type Draft = { table: PriceTable; review: Review };
+const readDraft = (slug: string): Draft | null => {
   try {
-    const saved = JSON.parse(localStorage.getItem(draftKey(slug)) ?? 'null') as Partial<PriceTable> | null;
-    return saved ? { ...emptyTable(), ...saved } : null;
+    const saved = JSON.parse(localStorage.getItem(draftKey(slug)) ?? 'null') as { table?: Partial<PriceTable>; review?: Partial<Review> } | null;
+    return saved?.table ? { table: { ...emptyTable(), ...saved.table }, review: { ...noReview(), ...saved.review } } : null;
   } catch {
     return null;
   }
 };
-const writeDraft = (slug: string, table: PriceTable | null) => {
+const writeDraft = (slug: string, draft: Draft | null) => {
   try {
-    if (table) localStorage.setItem(draftKey(slug), JSON.stringify(table));
+    if (draft) localStorage.setItem(draftKey(slug), JSON.stringify(draft));
     else localStorage.removeItem(draftKey(slug));
   } catch {
     // Private mode: the table lives as long as the tab does.
@@ -57,21 +60,26 @@ function Logo({ loaded }: { loaded: Loaded }) {
   );
 }
 
-function Prices({ slug, loaded, paid, onSaved }: { slug: string; loaded: Loaded; paid: boolean; onSaved: (next: Loaded) => void }) {
-  const [table, setTable] = useState<PriceTable>(() => readDraft(slug) ?? tableFrom(loaded.config));
+function Prices({ shop, loaded, paid, onSaved }: { shop: MyShop; loaded: Loaded; paid: boolean; onSaved: (next: Loaded) => void }) {
+  const { slug } = shop;
+  const [{ table, review }, setDraft] = useState<Draft>(() => readDraft(slug) ?? { table: tableFrom(loaded.config), review: noReview() });
+  const [filled, setFilled] = useState(false);
+  const top = useRef<HTMLParagraphElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const page = useRef<HTMLElement>(null);
   const issues = useMemo(() => tableIssues(table), [table]);
   const sample = useMemo(() => sampleQuote(loaded.config, table), [loaded.config, table]);
-  const change = (next: PriceTable) => {
-    setTable(next);
-    writeDraft(slug, next);
-  };
+  useEffect(() => writeDraft(slug, { table, review }), [slug, table, review]);
   const ready = hasPrices(table);
+  // A set we're asking about is one thing to check, not two.
+  const left = issues.filter((issue) => issue.at === 'row' || !review.sets[issue.id]).length + reviewCount(review);
+  useEffect(() => {
+    if (filled) top.current?.scrollIntoView({ block: 'center' });
+  }, [filled]);
 
   const submit = async () => {
-    if (issues.length) {
+    if (left) {
       const first = page.current?.querySelector<HTMLElement>('[data-check]');
       first?.scrollIntoView({ block: 'center' });
       first?.querySelector<HTMLElement>('input, select')?.focus({ preventScroll: true });
@@ -96,7 +104,32 @@ function Prices({ slug, loaded, paid, onSaved }: { slug: string; loaded: Loaded;
           <h1>What do you charge?</h1>
           {paid && <p role="status">Your card is in. Put your prices in and you can go live.</p>}
         </div>
-        <PriceTableForm table={table} onChange={change} issues={issues} />
+        <PriceListBox
+          read={(list) => readPriceList(shop.id, list)}
+          onRead={(prices) => {
+            setDraft((now) => addRead(now.table, prices, now.review));
+            setFilled(true);
+            trackAnalyticsEvent('signup_prices_read', { shop: slug, to_check: prices.check.length, left_out: prices.leftOut.length });
+          }}
+        />
+        {filled && (
+          <p className="su-note su-filled" role="status" ref={top}>
+            <strong>Filled in from your list.</strong> {left ? (left === 1 ? '1 thing to check below.' : `${left} things to check below.`) : 'Look it over, then tap These are right.'}
+          </p>
+        )}
+        {review.leftOut.length > 0 && (
+          <div className="su-left">
+            <p><strong>Not in the table:</strong> {review.leftOut.join(' · ')}</p>
+            <button className="su-link" type="button" onClick={() => setDraft((now) => ({ ...now, review: { ...now.review, leftOut: [] } }))}>Got it</button>
+          </div>
+        )}
+        <PriceTableForm
+          table={table}
+          issues={issues}
+          review={review}
+          onChange={(next) => setDraft((now) => ({ ...now, table: next }))}
+          onReview={(next) => setDraft((now) => ({ ...now, review: next }))}
+        />
       </div>
       <div className="su-foot su-quote">
         <div className="su-quote__shop"><Logo loaded={loaded} /></div>
@@ -105,8 +138,8 @@ function Prices({ slug, loaded, paid, onSaved }: { slug: string; loaded: Loaded;
           <strong>{sample ? usd(sample.total) : ''}</strong>
         </div>
         {error && <p className="su-error" role="alert">{error}</p>}
-        <button className="su-button" data-waiting={issues.length > 0 || undefined} type="button" disabled={busy || !ready} onClick={() => void submit()}>
-          {busy ? 'Saving…' : !ready ? 'Add at least one price' : issues.length ? (issues.length === 1 ? 'Check 1 more thing' : `Check ${issues.length} things`) : 'These are right'}
+        <button className="su-button" data-waiting={left > 0 || undefined} type="button" disabled={busy || !ready} onClick={() => void submit()}>
+          {busy ? 'Saving…' : !ready ? 'Add at least one price' : left ? (left === 1 ? 'Check 1 more thing' : `Check ${left} things`) : 'These are right'}
         </button>
       </div>
     </main>
@@ -370,7 +403,7 @@ export default function SetupPage() {
   const previous = back[step];
   return (
     <Frame step={NUMBER[step]} back={previous ? () => show(previous) : undefined} wide={step === 'prices' || step === 'builder'}>
-      {step === 'prices' && <Prices slug={slug} loaded={loaded} paid={!needsCard(shop)} onSaved={(next) => { setLoaded(next); show('logo'); }} />}
+      {step === 'prices' && <Prices shop={shop} loaded={loaded} paid={!needsCard(shop)} onSaved={(next) => { setLoaded(next); show('logo'); }} />}
       {step === 'logo' && <LogoStep shop={shop} loaded={loaded} onSaved={setLoaded} onNext={() => show('builder')} />}
       {step === 'builder' && (
         <BuilderStep

@@ -69,6 +69,16 @@ describe('the card reminder', () => {
     expect(sent).toHaveLength(0);
   });
 
+  it('sends a shop with no prices yet back to finish setting up', async () => {
+    const config = (id: string, source: string): Row => ({ id: `c-${id}`, tenant_id: id, status: 'published', config: { pricing: { source } } });
+    world([shop('a', 20), shop('b', 20)], { tenant_configs: [config('a', 'default'), config('b', 'custom')] });
+    await runCardReminders(env, { now });
+    expect(sent[0].text).toContain('https://vvslab.io/signup/a?utm_source');
+    expect(sent[0].text).toContain('Put your prices in, add your card, and it goes live at');
+    expect(sent[0].text).not.toMatch(/right away|\/pay\//);
+    expect(sent[1].text).toContain('/pay/b?code=FLASH49&');
+  });
+
   it('puts the sale code on the link only while the code works', async () => {
     world([shop('a', 20)]);
     await runCardReminders(env, { now });
