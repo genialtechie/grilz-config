@@ -248,6 +248,12 @@ export async function listLeads(tenantId: string, from = 0) {
   });
 }
 
+/** What the customer was quoted, line by line, and how it was paid for. */
+export async function leadPrice(leadId: string) {
+  const [row] = must(await supabase().from('leads').select('price').eq('id', leadId)) as { price: { lines?: { label: string; amount: number }[]; quoted?: string[] } | null }[];
+  return row?.price ?? null;
+}
+
 export async function setLeadStatus(leadId: string, status: string) {
   must(await supabase().from('leads').update({ status }).eq('id', leadId).select('id'));
 }

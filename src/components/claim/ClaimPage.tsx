@@ -90,11 +90,11 @@ export default function ClaimPage() {
     setBusy(false);
   };
 
-  if (done) return <AuthPage title={<>It's <em>yours</em></>} lead={done} foot={<p>Nothing in a minute? Check spam, or sign in at <a href="/dashboard">{host}/dashboard</a>.</p>} />;
-  if (status.state === 'loading') return <AuthPage title={<>One <em>moment</em></>} lead="Opening your shop." />;
+  if (done) return <AuthPage title="It’s yours." lead={done} foot={<p>Nothing in a minute? Check spam, or sign in at <a href="/dashboard">{host}/dashboard</a>.</p>} />;
+  if (status.state === 'loading') return <AuthPage title="One moment…" lead="Opening your shop." />;
   if (status.state === 'claimed') {
     return (
-      <AuthPage title={<>Already <em>claimed</em></>} lead={<>{status.shop?.name ?? 'This shop'} already has an owner. Sign in to open it.</>}>
+      <AuthPage title="Already claimed." lead={<>{status.shop?.name ?? 'This shop'} already has an owner. Sign in to open it.</>}>
         <a className="auth-button" href="/dashboard">Sign in</a>
       </AuthPage>
     );
@@ -105,12 +105,12 @@ export default function ClaimPage() {
         : status.state === 'revoked' ? 'This link was cancelled. Ask VVS Lab for a new one.'
           : status.state === 'error' ? 'We couldn’t open this link. Check your connection and try again.'
             : 'This link isn’t valid. Check it, or ask VVS Lab for a new one.';
-    return <AuthPage title={<>Link not <em>working</em></>} lead={lead} foot={<p>Already have a shop? <a href="/dashboard">Sign in</a></p>} />;
+    return <AuthPage title="That link isn’t working." lead={lead} foot={<p>Already have a shop? <a href="/dashboard">Sign in</a></p>} />;
   }
 
   const shop = status.shop;
   return (
-    <AuthPage title={<>This is your <em>shop</em></>} lead={<>VVS Lab built <strong>{shop.name}</strong> a 3D grillz builder. Enter your email to claim it.</>}>
+    <AuthPage title="This is your shop." lead={<>VVS Lab built <strong>{shop.name}</strong> a 3D grillz builder. Enter your email to claim it.</>}>
       <Preview shop={shop} />
       <form className="auth-form" onSubmit={(event) => void submit(event)} noValidate>
         <label className="auth-field">

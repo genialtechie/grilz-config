@@ -18,3 +18,6 @@ interface ImportMetaEnv {
 interface ImportMeta {
   readonly env: ImportMetaEnv;
 }
+
+/** Set by vite.config.ts: whether this build has the sample shop. */
+declare const __SAMPLE_SHOP__: boolean;

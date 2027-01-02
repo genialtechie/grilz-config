@@ -7,8 +7,9 @@ import { fakeDb, type FakeDb } from '../../admin/__tests__/fakeDb';
 import { mount, stubPage } from '../../admin/__tests__/render';
 import type { MyShop } from '../../admin/data';
 import { VVSLAB_CONFIG } from '../../lib/tenant/vvslab';
-import { GettingStarted } from '../GettingStarted';
-import { StatsPanel } from '../StatsPanel';
+import { RequestsPage } from '../requests/RequestsPage';
+import { RequestsProvider } from '../requests/requests';
+import { StatsPage } from '../StatsPage';
 import { WebsitePanel } from '../WebsitePanel';
 
 let db: FakeDb;
@@ -38,11 +39,11 @@ it('Stats ignores a late reply for the period before', async () => {
   db.client.rpc = () => Promise.resolve({ data: stats as never, error: null });
   let late: (reply: unknown) => void = () => undefined;
   answer = (_action, { days }) => (days === 7 ? new Promise((done) => { late = done; }) : { available: true, views: 90, halfway: 0, finished: 0 });
-  const page = await mount(<MemoryRouter><StatsPanel shop={shop} /></MemoryRouter>);
-  await page.fire(page.find('select')[0], 'onChange', { target: { value: '90' } });
-  expect(page.text()).toContain('Viewed your shop90');
+  const page = await mount(<MemoryRouter><StatsPage shop={shop} /></MemoryRouter>);
+  await page.fire(page.button('90 days'), 'onClick');
+  expect(page.text()).toContain('90Opened your link');
   await page.settle(() => late({ available: true, views: 3, halfway: 0, finished: 0 }));
-  expect(page.text()).toContain('Viewed your shop90');
+  expect(page.text()).toContain('90Opened your link');
 });
 
 it('the domain card says a check failed, and offers the form only once the server says there is no domain', async () => {
@@ -56,14 +57,6 @@ it('the domain card says a check failed, and offers the form only once the serve
   expect(form()).toHaveLength(1);
 });
 
-it('the checklist only reads the config for a shop that is still off', async () => {
-  const page = await mount(<MemoryRouter><GettingStarted shop={shop} onLive={() => undefined} /></MemoryRouter>);
-  await page.render(<MemoryRouter><GettingStarted shop={{ ...shop, status: 'draft' }} onLive={() => undefined} compact /></MemoryRouter>);
-  expect(db.requests).toEqual([]);
-  await page.render(<MemoryRouter><GettingStarted shop={{ ...shop, status: 'draft' }} onLive={() => undefined} /></MemoryRouter>);
-  expect(db.requests).toEqual(['select tenants']);
-});
-
 it('Leads lists every request, not the newest 200', async () => {
   const leads = Array.from({ length: 230 }, (_, index) => ({ id: `l${index}`, tenant_id: 't1', name: `Lead ${index}`, contact: '@x', status: 'new', total: 1, deposit: null, render_status: 'none', spec: {}, source: {}, created_at: new Date(index * 1000).toISOString() }));
   db = fakeDb({ leads, lead_events: [] });
@@ -71,6 +64,10 @@ it('Leads lists every request, not the newest 200', async () => {
   await page.settle();
   expect(page.text()).toContain('All (230)');
   expect(page.find('article')).toHaveLength(230);
+  const dashboard = await mount(<MemoryRouter><RequestsProvider shopId="t1"><RequestsPage shop={shop} /></RequestsProvider></MemoryRouter>);
+  await dashboard.settle();
+  expect(dashboard.text()).toContain('All 230');
+  expect(dashboard.find('time')).toHaveLength(230);
 });
 
 describe('/admin', () => {

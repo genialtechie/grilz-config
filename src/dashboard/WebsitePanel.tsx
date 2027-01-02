@@ -179,43 +179,50 @@ function DomainSection({ shop, owner }: { shop: MyShop; owner: boolean }) {
   );
 }
 
-export function WebsitePanel({ shop, embedded = false }: { shop: MyShop; embedded?: boolean }) {
+/** The code for their website, with steps for each site builder. */
+export function EmbedSection({ shop }: { shop: MyShop }) {
   const origin = window.location.origin;
-  const link = `${origin}/b/${shop.slug}`;
   const code = `<script src="${origin}/embed.js" data-shop="${shop.slug}" async></script>`;
   const [guide, setGuide] = useState(GUIDES[0].name);
-  const owner = shop.role === 'owner' || shop.role === 'admin';
   const current = GUIDES.find((item) => item.name === guide) ?? GUIDES[0];
-
   return (
-    <main className={embedded ? '' : 'admin-main'}>
-      {!embedded && <h1 className="dash-h1">Your builder, everywhere</h1>}
+    <section className="admin-card admin-section">
+      <h2>Your website</h2>
+      <p className="admin-muted admin-section__hint">Paste this where the builder should appear. On phones it shows a button that opens the builder full screen. Designs sent from your site arrive like any other, marked with your site’s name.</p>
+      <CopyBox label="Embed code" value={code} multiline />
+      <div className="admin-tabs dash-guide-tabs" role="tablist">
+        {GUIDES.map((item) => (
+          <button key={item.name} role="tab" type="button" aria-selected={guide === item.name} className={guide === item.name ? 'is-active' : ''} onClick={() => setGuide(item.name)}>{item.name}</button>
+        ))}
+      </div>
+      <ol className="dash-steps">{current.steps.map((step, index) => <li key={index}>{step}</li>)}</ol>
+      <p className="admin-muted dash-small">Your site only lets you add code to the page header? Paste the code there, then put <code>{`<div data-vvslab-shop="${shop.slug}"></div>`}</code> where the builder should go.</p>
+    </section>
+  );
+}
+
+export function DomainCard({ shop }: { shop: MyShop }) {
+  return (
+    <section className="admin-card admin-section">
+      <h2>Your own domain</h2>
+      <p className="admin-muted admin-section__hint">Run the builder at an address like <strong>build.yourshop.com</strong>. Use a subdomain so your main website keeps working.</p>
+      <DomainSection shop={shop} owner={shop.role !== 'staff'} />
+    </section>
+  );
+}
+
+/** Everything about sharing on one page, in our admin. The dashboard has a page for each (Share and Settings). */
+export function WebsitePanel({ shop }: { shop: MyShop }) {
+  return (
+    <main>
       <section className="admin-card admin-section">
         <h2>Link</h2>
         <p className="admin-muted admin-section__hint">For your Instagram bio, stories, DMs and texts.</p>
-        <CopyBox label="Your builder link" value={link} />
+        <CopyBox label="Your builder link" value={`${window.location.origin}/b/${shop.slug}`} />
       </section>
-
       <PromoCodes shop={shop} />
-
-      <section className="admin-card admin-section">
-        <h2>Your website</h2>
-        <p className="admin-muted admin-section__hint">Paste this where the builder should appear. On phones it shows a button that opens the builder full screen. Designs sent from your site arrive like any other, marked with your site’s name.</p>
-        <CopyBox label="Embed code" value={code} multiline />
-        <div className="admin-tabs dash-guide-tabs" role="tablist">
-          {GUIDES.map((item) => (
-            <button key={item.name} role="tab" type="button" aria-selected={guide === item.name} className={guide === item.name ? 'is-active' : ''} onClick={() => setGuide(item.name)}>{item.name}</button>
-          ))}
-        </div>
-        <ol className="dash-steps">{current.steps.map((step, index) => <li key={index}>{step}</li>)}</ol>
-        <p className="admin-muted dash-small">Your site only lets you add code to the page header? Paste the code there, then put <code>{`<div data-vvslab-shop="${shop.slug}"></div>`}</code> where the builder should go.</p>
-      </section>
-
-      <section className="admin-card admin-section">
-        <h2>Your own domain</h2>
-        <p className="admin-muted admin-section__hint">Run the builder at an address like <strong>build.yourshop.com</strong>. Use a subdomain so your main website keeps working.</p>
-        <DomainSection shop={shop} owner={owner} />
-      </section>
+      <EmbedSection shop={shop} />
+      <DomainCard shop={shop} />
     </main>
   );
 }

@@ -15,6 +15,11 @@ export function supabase(): SupabaseClient {
   return client;
 }
 
+/** The sample shop's made-up data in place of the database (lab/sampleShop.ts; never on the live site). */
+export const setStandIn = (fake: unknown) => {
+  client = fake as SupabaseClient;
+};
+
 /** Supabase sign-in errors in our words. Its rate limit ("…only request this after 16 seconds") means a link was just sent. */
 export const friendlyAuthError = (message: string) =>
   /only request this after|rate limit|too many requests/i.test(message) ? 'We just sent a link. Check your email, or try again in a minute.' : message;

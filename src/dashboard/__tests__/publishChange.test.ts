@@ -1,9 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeDb, type FakeDb } from '../../admin/__tests__/fakeDb';
-import { quickPricing } from '../../lib/quickPricing';
 import type { TenantConfig } from '../../lib/tenant/schema';
 import { VVSLAB_CONFIG } from '../../lib/tenant/vvslab';
-import { loadTenantOnce, publishChange, withQuickPrices } from '../shopConfig';
+import { loadShopConfig, loadTenantOnce, publishChange, settleWaiting, waitingEdits } from '../shopConfig';
 
 let db: FakeDb;
 let publishFails = false;
@@ -29,8 +28,7 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
-// The logo card and the quick prices publish without a list of changes, so
-// they may only publish their own change.
+// A page saves without a list of changes, so it may only publish its own.
 describe('publishChange', () => {
   const halfDone = cfg((config) => { config.pricing.metalPerTooth.yellow = 1; });
 
@@ -69,11 +67,27 @@ describe('publishChange', () => {
   });
 });
 
-it('quick prices keep the prices they do not ask about', () => {
-  const answered = quickPricing(cfg().pricing, { gold: 200, iced: 300, fee: { kind: 'none', amount: 0 } });
-  const since = cfg((config) => { config.pricing.extras.photo = 999; config.pricing.display = 'hidden'; });
-  const { pricing } = withQuickPrices(since, answered);
-  expect(pricing).toMatchObject({ source: 'quick', display: 'hidden', base: 0, metalPerTooth: { yellow: 200 }, extras: { photo: 999, fangs: 200 } });
+describe('edits saved before Save went live right away', () => {
+  const older = cfg((config) => { config.pricing.base = 7; });
+
+  it('are noticed, and go live or away', async () => {
+    db = shop(['published', cfg()], ['draft', older]);
+    expect(waitingEdits((await loadShopConfig('shop'))!)).toBe(true);
+    await settleWaiting('shop', false);
+    expect(waitingEdits((await loadShopConfig('shop'))!)).toBe(false);
+    expect(configs('published')[0].pricing.base).toBe(VVSLAB_CONFIG.pricing.base);
+
+    db = shop(['published', cfg()], ['draft', older]);
+    await settleWaiting('shop', true);
+    expect(configs('published')[0].pricing.base).toBe(7);
+  });
+
+  it('are not a shop that has nothing live yet, or a draft that changes nothing', async () => {
+    db = shop(['draft', older]);
+    expect(waitingEdits((await loadShopConfig('shop'))!)).toBe(false);
+    db = shop(['published', cfg()], ['draft', cfg()]);
+    expect(waitingEdits((await loadShopConfig('shop'))!)).toBe(false);
+  });
 });
 
 it('cards that ask at the same moment share one read, and a later one reads again', async () => {

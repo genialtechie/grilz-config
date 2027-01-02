@@ -113,6 +113,14 @@ The redesign started Nov 14, 2026. The owner leads on taste and UX; Claude works
 - **The owner directs every flow (Nov 16).** After an outline was approved, a full version of the shopper's journey was started without walking the owner through it, and two earlier decisions were quietly changed. The owner stopped it: "you are not one shotting the customer journey and ux flows, you need to run that by me, i know better". From then on: a clickable low-fidelity flow lab first, then selectable versions of each screen, and nothing built as final until picked. A good case-study beat on how the collaboration worked.
 - **Three ways to start, from the owner (Nov 16).** Describe it to AI, start from a picture and let AI build the closest version, or build it yourself. And a new goal: a verified, contactable phone before the studio photo, while the builder and price stay free.
 
+## The jeweler's dashboard (Jan 1, 2027)
+
+- **Mapped, asked, then built.** A full map first (every page, where each old thing goes), then 12 choices put to Charles one per slide, then the build. He changed three of the recommendations: a Home page before Requests, a menu button on the phone in place of a bottom bar, and VVS black buttons in place of the Engine's red.
+- **Five tabs became six jobs.** Home, Requests, Shop, Share, Stats, Settings. Six separate banners and pop-ups became one line that shows whatever matters most.
+- **Draft and Publish became Save.** One button per page, and it says when customers see it.
+- **One price table everywhere.** The same table as sign-up, over shops with much more complex pricing. Only the boxes someone changed are written, so grades, discounts and live gold keep working where the table can't show them.
+- **Texting a customer moves the request along.** One tap opens the message with a greeting and marks it Contacted, with a way back.
+
 ## Numbers so far
 
 - **Timeline:** blank canvas Nov 14 → prototype signed off Nov 17 → in the real app Nov 18 → preview address Nov 25.
