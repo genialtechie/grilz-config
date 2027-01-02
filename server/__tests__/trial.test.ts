@@ -17,7 +17,6 @@ import {
 
 const now = Date.parse('2026-11-01T12:00:00Z');
 const at = (days: number) => new Date(now + days * 864e5).toISOString();
-const H = 3600_000;
 
 describe('free trial', () => {
   it('reads the trial length off the shop: 14 self-signup, 30 claim', () => {
