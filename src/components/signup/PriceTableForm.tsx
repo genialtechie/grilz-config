@@ -1,4 +1,4 @@
-import { X } from 'lucide-react';
+import { Star, X } from 'lucide-react';
 import type { Review } from '../../lib/readPrices';
 import { COLUMNS, GOLD_COLORS, ROWS, SET_SIZES, rowName, type ColumnId, type Issue, type PriceTable, type RowId, type TableExtra } from '../../lib/priceTable';
 
@@ -6,33 +6,36 @@ import { COLUMNS, GOLD_COLORS, ROWS, SET_SIZES, rowName, type ColumnId, type Iss
 // we read from a photo or a pasted list use the same table. It only shows and
 // changes a PriceTable, and marks the boxes (`review`) a read wasn't sure about.
 
-const EXTRAS: { id: TableExtra; label: string; per: string; image: string }[] = [
+const EXTRAS: { id: TableExtra; label: string; per: string; image?: string }[] = [
   { id: 'fangs', label: 'Fangs', per: 'Per fang', image: '/assets/vvs/jewelers/fangs.webp' },
   { id: 'open-face', label: 'Open face', per: 'Per tooth', image: '/assets/vvs/jewelers/open.webp' },
+  { id: 'diamond-cut', label: 'Diamond cut', per: 'Per tooth', image: '/assets/options/grillz/style-diamond-cut.webp' },
+  { id: 'diamond-dust', label: 'Diamond dust', per: 'Per tooth', image: '/assets/options/grillz/style-diamond-dust.webp' },
   { id: 'heart', label: 'Heart cut-outs', per: 'Per tooth', image: '/assets/vvs/jewelers/heart.webp' },
+  { id: 'star', label: 'Star cut-outs', per: 'Per tooth' },
   { id: 'nugget', label: 'Nugget cut', per: 'Per tooth', image: '/assets/vvs/jewelers/nugget.webp' },
 ];
 
-/** What was typed as whole dollars; nothing (or zero) is an empty box. A pasted "$149.99" is $149, not $14,999. */
-const dollars = (text: string): number | undefined => {
-  const value = Number(text.split('.')[0].replace(/\D/g, '').slice(0, 5));
-  return value > 0 ? value : undefined;
+/** What was typed as whole dollars; nothing is an empty box, and so is zero unless it can be free. A pasted "$149.99" is $149, not $14,999. */
+const dollars = (text: string, free: boolean): number | undefined => {
+  const digits = text.split('.')[0].replace(/\D/g, '').slice(0, 5);
+  return digits && (free || Number(digits) > 0) ? Number(digits) : undefined;
 };
 const shown = (value: number | null | undefined, sign = '$') => (value ? `${sign}${value.toLocaleString('en-US')}` : '');
 
-function Price({ label, value, onChange, onSeen, sign = '$', wrong = false }: { label: string; value: number | null | undefined; onChange: (value: number | undefined) => void; onSeen?: () => void; sign?: string; wrong?: boolean }) {
+function Price({ label, value, onChange, onSeen, sign = '$', free = false, wrong = false }: { label: string; value: number | null | undefined; onChange: (value: number | undefined) => void; onSeen?: () => void; sign?: string; free?: boolean; wrong?: boolean }) {
   return (
     <input
       className="su-price"
       aria-label={label}
       aria-invalid={wrong || undefined}
-      data-filled={Boolean(value) || undefined}
+      data-filled={Boolean(value) || (free && value === 0) || undefined}
       inputMode="numeric"
       autoComplete="off"
       placeholder={sign}
-      value={shown(value, sign)}
+      value={free && value === 0 ? 'Free' : shown(value, sign)}
       onClick={onSeen}
-      onChange={(event) => onChange(dollars(event.target.value))}
+      onChange={(event) => onChange(dollars(event.target.value, free))}
     />
   );
 }
@@ -55,7 +58,7 @@ export function PriceTableForm({ table, onChange, issues, review, onReview }: { 
   };
   const setExtra = (id: TableExtra, value: number | undefined) => {
     const extras = { ...table.extras };
-    if (value) extras[id] = value;
+    if (value !== undefined) extras[id] = value;
     else delete extras[id];
     onChange({ ...table, extras });
     seen(`extra:${id}`);
@@ -123,13 +126,13 @@ export function PriceTableForm({ table, onChange, issues, review, onReview }: { 
 
       <section aria-labelledby="su-extras">
         <h2 id="su-extras">Extras</h2>
-        <p className="su-muted">Added to the tooth price.</p>
+        <p className="su-muted">Added to the tooth price. Type 0 if it’s free.</p>
         <ul className="su-extras">
           {EXTRAS.map((extra) => (
             <li key={extra.id} data-check={asked(`extra:${extra.id}`) || undefined}>
-              <img src={extra.image} alt="" width={66} height={44} loading="lazy" decoding="async" />
+              {extra.image ? <img src={extra.image} alt="" width={66} height={44} loading="lazy" decoding="async" /> : <i className="su-star" aria-hidden="true"><Star size={22} /></i>}
               <span>{extra.label}<small>{extra.per}</small></span>
-              <Price label={`${extra.label}, ${extra.per.toLowerCase()}`} sign="+$" value={table.extras[extra.id]} wrong={asked(`extra:${extra.id}`)} onSeen={() => seen(`extra:${extra.id}`)} onChange={(value) => setExtra(extra.id, value)} />
+              <Price label={`${extra.label}, ${extra.per.toLowerCase()}`} sign="+$" free value={table.extras[extra.id]} wrong={asked(`extra:${extra.id}`)} onSeen={() => seen(`extra:${extra.id}`)} onChange={(value) => setExtra(extra.id, value)} />
             </li>
           ))}
         </ul>
@@ -138,7 +141,7 @@ export function PriceTableForm({ table, onChange, issues, review, onReview }: { 
 
       <section aria-labelledby="su-sets">
         <h2 id="su-sets">Whole-set prices</h2>
-        <p className="su-muted">If you charge one price for a solid set, it replaces the per-tooth math.</p>
+        <p className="su-muted">If you charge one price for a set, it replaces the per-tooth math.</p>
         {table.sets.map((set) => {
           const ask = review.sets[set.id];
           const issue = ask ? undefined : issues.find((item) => item.at === 'set' && item.id === set.id);
@@ -161,8 +164,9 @@ export function PriceTableForm({ table, onChange, issues, review, onReview }: { 
                   <option value="">Set size</option>
                   {SET_SIZES.map((item) => <option key={item.size} value={item.size}>{item.label}</option>)}
                 </select>
-                <select aria-label="Metal" value={set.metal} onChange={(event) => change({ metal: event.target.value as RowId })}>
+                <select aria-label="Metal" value={`${set.metal}${set.iced ? ':iced' : ''}`} onChange={(event) => { const [metal, iced] = event.target.value.split(':'); change({ metal: metal as RowId, iced: iced ? true : undefined }); }}>
                   {ROWS.map((row) => <option key={row.id} value={row.id}>{rowName(row.id)}</option>)}
+                  {ROWS.map((row) => <option key={`${row.id}:iced`} value={`${row.id}:iced`}>{row.label} iced</option>)}
                 </select>
                 <Price label="Price for the whole set" value={set.price} onChange={(value) => change({ price: value ?? null })} />
                 <button type="button" className="su-x" aria-label="Remove this set price" onClick={() => { onChange({ ...table, sets: table.sets.filter((item) => item.id !== set.id) }); settle(set.id); }}><X size={18} aria-hidden="true" /></button>

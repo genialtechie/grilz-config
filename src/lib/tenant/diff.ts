@@ -195,6 +195,7 @@ export function describeChanges(live: TenantConfig | null, draft: TenantConfig):
   });
   // Iced all-in prices: switched on or off, or each cell that changed.
   if (Boolean(p0.icedUsesSetPrices) !== Boolean(p1.icedUsesSetPrices)) add('Prices', p1.icedUsesSetPrices ? 'Set prices lower iced sets too' : 'Set prices no longer lower iced sets');
+  if (Boolean(p0.icedSetsOverTable) !== Boolean(p1.icedSetsOverTable)) add('Prices', p1.icedSetsOverTable ? 'Iced set prices replace the iced per-tooth price' : 'Iced set prices no longer replace the iced per-tooth price');
   if (Boolean(p0.icedPerTooth) !== Boolean(p1.icedPerTooth)) add('Prices', p1.icedPerTooth ? 'Iced teeth priced all-in by metal and karat' : 'Iced teeth priced as metal plus stones');
   else if (p0.icedPerTooth && p1.icedPerTooth) {
     STONES.forEach((stone) => {

@@ -9,7 +9,7 @@ export type ReadPrices = {
   cells: PriceTable['cells'];
   extras: PriceTable['extras'];
   /** `sizes`: every number of teeth it could mean. */
-  sets: { sizes: number[]; metal: RowId; price: number; quote: string; check: boolean }[];
+  sets: { sizes: number[]; metal: RowId; iced?: boolean; price: number; quote: string; check: boolean }[];
   colors: PriceTable['colors'];
   /** Boxes to look at again: "14k:moissanite", "extra:fangs". */
   check: string[];
@@ -36,8 +36,8 @@ export function addRead(table: PriceTable, read: ReadPrices, before: Review = no
   const asks: Review['sets'] = { ...before.sets };
   for (const set of read.sets) {
     const size = set.sizes.length === 1 ? set.sizes[0] : null;
-    sets = sets.filter((old) => !(old.metal === set.metal && (size ? old.size === size : old.size === null && old.price === set.price)));
-    sets.push({ id: next, size, metal: set.metal, price: set.price });
+    sets = sets.filter((old) => !(old.metal === set.metal && Boolean(old.iced) === Boolean(set.iced) && (size ? old.size === size : old.size === null && old.price === set.price)));
+    sets.push({ id: next, size, metal: set.metal, ...(set.iced ? { iced: true } : {}), price: set.price });
     if (!size || set.check) asks[next] = { quote: set.quote, sizes: set.sizes };
     next += 1;
   }

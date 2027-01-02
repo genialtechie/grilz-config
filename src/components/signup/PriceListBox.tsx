@@ -44,7 +44,7 @@ export function PriceListBox({ read, onRead }: { read: (list: { text: string; fi
       <h2 id="su-list">Already have a price list?</h2>
       <p className="su-muted">Add it here and we’ll fill in the prices below. You check them.</p>
       <div className="su-list__box" data-busy={busy || undefined}>
-        <textarea aria-label="Your price list" rows={3} maxLength={12000} value={text} disabled={busy} placeholder="Paste your prices, or add a photo, screenshot or PDF" onChange={(event) => setText(event.target.value)} onPaste={paste} />
+        <textarea aria-label="Your price list" rows={3} maxLength={12000} value={text} disabled={busy} placeholder="Paste it here, or add a photo, screenshot or PDF" onChange={(event) => setText(event.target.value)} onPaste={paste} />
         <div>
           <button type="button" className="su-pill" disabled={busy} onClick={() => input.current?.click()}><Paperclip size={17} aria-hidden="true" /> Photo or file</button>
           <input ref={input} type="file" multiple hidden accept="image/*,application/pdf,text/plain,text/csv,.csv,.txt" onChange={(event) => { const files = [...(event.target.files ?? [])]; event.target.value = ''; if (files.length) void send(files); }} />

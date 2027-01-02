@@ -12,12 +12,14 @@ import type { ICED_KEYS, TenantConfig, TenantPricing } from './tenant/schema';
 export type RowId = (typeof ICED_KEYS)[number];
 export type ColumnId = 'solid' | StoneId;
 export type GoldColor = 'yellow' | 'white' | 'rose';
-export type TableExtra = 'fangs' | 'open-face' | 'heart' | 'nugget';
-export type SetRow = { id: number; size: number | null; metal: RowId; price: number | null };
+export type TableExtra = 'fangs' | 'open-face' | 'diamond-cut' | 'diamond-dust' | 'heart' | 'star' | 'nugget';
+/** `iced`: the price is the whole iced set, stones included. */
+export type SetRow = { id: number; size: number | null; metal: RowId; iced?: boolean; price: number | null };
 
 export type PriceTable = {
   cells: Partial<Record<RowId, Partial<Record<ColumnId, number>>>>;
   colors: GoldColor[];
+  /** 0 is free: they do it at no extra charge. Missing is not sold. */
   extras: Partial<Record<TableExtra, number>>;
   sets: SetRow[];
 };
@@ -49,9 +51,15 @@ export const SET_SIZES: { size: number; label: string }[] = [
   { size: 10, label: '10 teeth' },
   { size: 12, label: '6 × 6' },
   { size: 16, label: '8 × 8' },
+  { size: 20, label: '10 × 10' },
 ];
 
 const STONES: StoneId[] = ['moissanite', 'lab', 'natural'];
+const FINISHES = ['open-face', 'diamond-cut', 'diamond-dust'] as const satisfies readonly TableExtra[];
+const SHAPES = ['heart', 'star', 'nugget'] as const satisfies readonly TableExtra[];
+/** The schema's limit on set prices, counted by size and by solid or iced. */
+const MAX_TIERS = 8;
+const tierKey = (set: SetRow) => `${set.size}:${set.iced ? 'iced' : 'solid'}`;
 const isKarat = (row: RowId): row is KaratId => row.endsWith('k');
 export const rowName = (id: RowId) => ROWS.find((row) => row.id === id)!.name;
 
@@ -77,12 +85,19 @@ export function tableIssues(table: PriceTable): Issue[] {
     }
   }
   const seen = new Set<string>();
+  const tiers = new Set<string>();
+  const oneStone = STONES.filter((stone) => sells(table, stone)).length === 1;
   for (const set of table.sets) {
-    const key = `${set.size}:${set.metal}`;
+    const key = `${tierKey(set)}:${set.metal}`;
     if (!set.size || !set.price) issues.push({ at: 'set', id: set.id, text: 'Finish this set price, or remove it.' });
-    else if (!price(table, set.metal, 'solid')) issues.push({ at: 'set', id: set.id, text: `Add a price per tooth for ${rowName(set.metal)} too. Smaller sets use it.` });
+    else if (set.iced && !STONES.some((stone) => price(table, set.metal, stone))) issues.push({ at: 'set', id: set.id, text: `Add an iced price per tooth for ${rowName(set.metal)} too. Smaller sets use it.` });
+    // One iced set price covers every stone, so with two kinds the dearer one would sell at the cheaper one's price.
+    else if (set.iced && !oneStone) issues.push({ at: 'set', id: set.id, text: 'Iced set prices only work with one kind of stone. Remove this one, or keep one stone.' });
+    else if (!set.iced && !price(table, set.metal, 'solid')) issues.push({ at: 'set', id: set.id, text: `Add a price per tooth for ${rowName(set.metal)} too. Smaller sets use it.` });
     else if (seen.has(key)) issues.push({ at: 'set', id: set.id, text: 'You already have a price for this set.' });
+    else if (!tiers.has(tierKey(set)) && tiers.size >= MAX_TIERS) issues.push({ at: 'set', id: set.id, text: 'That’s more set sizes than we can hold. Remove one.' });
     seen.add(key);
+    tiers.add(tierKey(set));
   }
   return issues;
 }
@@ -114,13 +129,16 @@ export function applyTable(config: TenantConfig, table: PriceTable): TenantConfi
     icedPerTooth[stone] = cells;
   }
 
-  const openFace = table.extras['open-face'];
-  const extras = (['heart', 'nugget'] as const).filter((id) => table.extras[id]) as ExtraId[];
-  const sizes = [...new Set(table.sets.filter((set) => set.size && set.price).map((set) => set.size!))].sort((a, b) => a - b);
-  const setPrices = sizes.map((size) => ({
-    size,
-    prices: Object.fromEntries(table.sets.filter((set) => set.size === size && set.price).map((set) => [set.metal, set.price!])),
-  }));
+  const offers = (id: TableExtra) => table.extras[id] !== undefined;
+  const styles = FINISHES.filter(offers);
+  const extras: ExtraId[] = SHAPES.filter(offers);
+  const priced = table.sets.filter((set) => set.size && set.price);
+  const setPrices = [...new Set(priced.map(tierKey))]
+    .map((key) => {
+      const tier = priced.filter((set) => tierKey(set) === key);
+      return { size: tier[0].size!, ...(tier[0].iced ? { type: 'iced' as const } : {}), prices: Object.fromEntries(tier.map((set) => [set.metal, set.price!])) };
+    })
+    .sort((a, b) => a.size - b.size);
 
   return {
     ...config,
@@ -128,13 +146,13 @@ export function applyTable(config: TenantConfig, table: PriceTable): TenantConfi
       metals: metals.length ? metals : catalog.metals,
       karats: karats.length ? karats : catalog.karats,
       types: [...(solid || !stones.length ? (['plain'] as const) : []), ...(stones.length ? (['iced'] as const) : [])],
-      styles: openFace ? ['solid', 'open-face'] : ['solid'],
+      styles: ['solid', ...styles],
       settings: ['honeycomb', 'prong'],
       stones: stones.length ? stones : catalog.stones,
       cuts: [],
       molds: catalog.molds,
       ...(extras.length ? { extras } : {}),
-      fangs: Boolean(table.extras.fangs),
+      fangs: offers('fangs'),
       inscription: { ...catalog.inscription, enabled: false },
       vision: catalog.vision,
       ...(catalog.charms ? { charms: { ...catalog.charms, enabled: false } } : {}),
@@ -148,7 +166,7 @@ export function applyTable(config: TenantConfig, table: PriceTable): TenantConfi
       minimumOrder: 0,
       metalPerTooth: metals.length ? metalPerTooth : pricing.metalPerTooth,
       karatMultiplier: karats.length ? karatMultiplier : pricing.karatMultiplier,
-      stylePerTooth: { solid: 0, ...(openFace ? { 'open-face': openFace } : {}) },
+      stylePerTooth: { solid: 0, ...Object.fromEntries(styles.map((id) => [id, table.extras[id]!])) },
       stonePerTooth: pricing.stonePerTooth,
       settingPerTooth: { honeycomb: 0, prong: 0 },
       extras: { fangs: table.extras.fangs ?? 0, permanent: 0, photo: 0 },
@@ -157,6 +175,7 @@ export function applyTable(config: TenantConfig, table: PriceTable): TenantConfi
       ...(stones.length ? { icedPerTooth } : {}),
       ...(extras.length ? { extraPerTooth: Object.fromEntries(extras.map((id) => [id, table.extras[id as TableExtra]!])) } : {}),
       ...(setPrices.length ? { setPrices } : {}),
+      ...(priced.some((set) => set.iced) ? { icedSetsOverTable: true } : {}),
     },
   };
 }
@@ -184,16 +203,12 @@ export function tableFrom(config: TenantConfig): PriceTable {
     if (Object.keys(cells).length) table.cells[id] = cells;
   }
   if (colors.length) table.colors = colors;
-  if (catalog.fangs && pricing.extras.fangs) table.extras.fangs = pricing.extras.fangs;
-  if (catalog.styles.includes('open-face') && pricing.stylePerTooth['open-face']) table.extras['open-face'] = pricing.stylePerTooth['open-face'];
-  for (const id of ['heart', 'nugget'] as const) {
-    const value = catalog.extras?.includes(id) ? pricing.extraPerTooth?.[id] : undefined;
-    if (value) table.extras[id] = value;
-  }
+  if (catalog.fangs) table.extras.fangs = pricing.extras.fangs;
+  for (const id of FINISHES) if (catalog.styles.includes(id)) table.extras[id] = pricing.stylePerTooth[id] ?? 0;
+  for (const id of SHAPES) if (catalog.extras?.includes(id)) table.extras[id] = pricing.extraPerTooth?.[id] ?? 0;
   let next = 1;
   for (const tier of pricing.setPrices ?? []) {
-    if (tier.type) continue;
-    for (const { id } of ROWS) if (tier.prices[id]) table.sets.push({ id: next++, size: tier.size, metal: id, price: tier.prices[id]! });
+    for (const { id } of ROWS) if (tier.prices[id]) table.sets.push({ id: next++, size: tier.size, metal: id, ...(tier.type ? { iced: true } : {}), price: tier.prices[id]! });
   }
   return table;
 }

@@ -118,10 +118,10 @@ function Prices({ shop, loaded, paid, onSaved }: { shop: MyShop; loaded: Loaded;
           </p>
         )}
         {review.leftOut.length > 0 && (
-          <div className="su-left">
-            <p><strong>Not in the table:</strong> {review.leftOut.join(' · ')}</p>
-            <button className="su-link" type="button" onClick={() => setDraft((now) => ({ ...now, review: { ...now.review, leftOut: [] } }))}>Got it</button>
-          </div>
+          <details className="su-left">
+            <summary>{review.leftOut.length === 1 ? '1 price on your list has no box here' : `${review.leftOut.length} prices on your list have no box here`}</summary>
+            <ul>{review.leftOut.map((item) => <li key={item}>{item}</li>)}</ul>
+          </details>
         )}
         <PriceTableForm
           table={table}

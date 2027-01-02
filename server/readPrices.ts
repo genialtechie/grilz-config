@@ -27,6 +27,9 @@ const reply = (status: number, body: unknown): ApiResult => ({ status, body, hea
 const fail = (status: number, message: string) => reply(status, { error: 'not_read', message });
 const BUSY = 'Couldn’t read your list just now. Try again, or type your prices below.';
 
+const EXTRA_IDS = ['fangs', 'open-face', 'diamond-cut', 'diamond-dust', 'heart', 'star', 'nugget'] as const;
+const SET_TEETH = [4, 6, 8, 10, 12, 16, 20];
+
 const price = { type: 'number' };
 const quote = { type: 'string' };
 const sure = { type: 'boolean' };
@@ -34,8 +37,8 @@ const metal = { type: 'string', enum: [...PRICE_ROWS, 'unclear'] };
 const row = (properties: Record<string, unknown>) => ({ type: 'object', additionalProperties: false, required: Object.keys(properties), properties });
 export const PRICES_SCHEMA = row({
   teeth: { type: 'array', items: row({ metal, stone: { type: 'string', enum: ['solid', 'moissanite', 'lab', 'natural', 'unclear'] }, price, added: { type: 'boolean' }, sure, quote }) },
-  extras: { type: 'array', items: row({ id: { type: 'string', enum: ['fangs', 'open-face', 'heart', 'nugget'] }, price, sure, quote }) },
-  sets: { type: 'array', items: row({ teeth: { type: 'array', items: { type: 'integer', enum: [4, 6, 8, 10, 12, 16] } }, metal, price, sure, quote }) },
+  extras: { type: 'array', items: row({ id: { type: 'string', enum: [...EXTRA_IDS] }, price, sure, quote }) },
+  sets: { type: 'array', items: row({ teeth: { type: 'array', items: { type: 'integer', enum: SET_TEETH } }, metal, stone: { type: 'string', enum: ['solid', 'moissanite', 'lab', 'natural', 'unclear'] }, price, sure, quote }) },
   colors: { type: 'array', items: { type: 'string', enum: ['yellow', 'white', 'rose'] } },
   left_out: { type: 'array', items: { type: 'string' } },
 });
@@ -45,22 +48,23 @@ export const PRICES_INSTRUCTIONS = `You copy a grillz jeweler's price list into 
 Copy only prices that are written there. Never work out, convert, average or guess a price, and never fill a gap from another row. If there is no price list, return empty arrays.
 
 teeth: the price of ONE tooth.
+- Plated, non-precious or "NPG" metal is none of these: put its prices in left_out.
 - metal: 10k, 14k, 18k, 22k, silver, platinum or dental (dental gold). "Gold" with no karat is "unclear".
 - stone: "solid" is plain metal. Iced, flooded or bust down teeth are moissanite, lab (lab grown, VVS lab) or natural (real, mined). If the list doesn't say which stone, use "unclear".
 - added: true when the price is on top of the metal ("+$80 moissanite", "add 40 for ice"), false when it is the whole price of the tooth.
 - A stone's price that covers several metals is one row per metal the list prices or names.
-extras: what fangs (each), open face, heart cut-outs or nugget cut add to a tooth.
-sets: one price for a whole SOLID set. teeth is the number of teeth in all: "6 top 6 bottom" is [12]. When it can be read two ways, as in "6/6" or "6 on 6", give both: [6, 12].
+extras: what fangs (each), open face, diamond cut, diamond dust, heart, star or nugget cut add to one tooth. Free, included or "N/C" is 0. "Shapes (hearts, stars)" is one row for heart and one for star. If a price is for the whole set or piece, put it in left_out.
+sets: one price for a whole set or pack. stone is "solid" for plain metal, else the stone it is iced with. teeth is the number of teeth in all: "6 top 6 bottom" is [12], "10 top and 10 bottom" is [20]. "6/6", "8/8" and "6 on 6" can be read two ways. If the list says what they mean ("top & bottom", "6/6 = 6 top and 6 bottom"), use that. If it doesn't, give both: [6, 12].
 colors: gold colors the list names. Empty when it names none.
-left_out: every other price on the list, in the jeweler's own words and short ("Deposit $100", "Iced 8 top $2,400"). Also prices for an unclear metal or stone.
+left_out: every other price on the list, in the jeweler's own words and short ("Deposit $100", "Rhodium plating $75"). One entry per price, or one for a row of prices that go together. Also prices for an unclear metal or stone.
 quote: the words on the list that the price came from, 60 characters at most.
 sure: false when the writing is hard to read, the price is a range or a "from" price, or you had to choose between two meanings.
 Write sale prices as they are now, not the crossed-out ones. Ignore phone numbers, dates and addresses.`;
 
 const ROWS = new Set<string>(PRICE_ROWS);
 const STONES = new Set(['moissanite', 'lab', 'natural']);
-const EXTRAS = new Set(['fangs', 'open-face', 'heart', 'nugget']);
-const SIZES = new Set([4, 6, 8, 10, 12, 16]);
+const EXTRAS = new Set<string>(EXTRA_IDS);
+const SIZES = new Set(SET_TEETH);
 const COLORS = ['yellow', 'white', 'rose'] as const;
 
 const list = (value: unknown) => (Array.isArray(value) ? (value.filter((item) => item && typeof item === 'object') as Record<string, unknown>[]) : []);
@@ -107,27 +111,31 @@ export function toPrices(answer: unknown, text: string | null): ReadPrices {
     put(rowId, stone, item.added === true ? solid! + value : value, doubtful(item, value) || (item.added === true && check.has(`${rowId}:solid`)));
   }
   for (const item of list(plan.extras)) {
-    const value = whole(item.price);
+    // Zero is a real price here: no extra charge.
+    const value = item.price === 0 ? 0 : whole(item.price);
     const id = String(item.id) as keyof ReadPrices['extras'];
-    if (!value || !EXTRAS.has(id)) continue;
-    if (out.extras[id] && out.extras[id] !== value) {
+    if (value === null || !EXTRAS.has(id)) continue;
+    if (out.extras[id] !== undefined && out.extras[id] !== value) {
       check.add(`extra:${id}`);
       continue;
     }
     out.extras[id] = value;
-    if (doubtful(item, value)) check.add(`extra:${id}`);
+    if (value === 0 ? item.sure !== true : doubtful(item, value)) check.add(`extra:${id}`);
   }
-  for (const item of list(plan.sets).slice(0, 24)) {
+  const stones = new Set(Object.values(out.cells).flatMap((cells) => Object.keys(cells ?? {})).filter((column) => column !== 'solid'));
+  for (const item of list(plan.sets).slice(0, 60)) {
     const value = whole(item.price);
     const sizes = [...new Set((Array.isArray(item.teeth) ? item.teeth : []).filter((size): size is number => SIZES.has(size as number)))].sort((a, b) => a - b);
-    if (!value || !ROWS.has(String(item.metal)) || !sizes.length) {
+    const iced = STONES.has(String(item.stone));
+    // One iced set price would cover every stone they sell, so it only goes in when there's one.
+    if (!value || !ROWS.has(String(item.metal)) || !sizes.length || (iced ? stones.size !== 1 || !stones.has(String(item.stone)) : item.stone !== 'solid')) {
       if (words(item.quote)) leftOut.add(words(item.quote));
       continue;
     }
-    out.sets.push({ sizes, metal: item.metal as ReadPrices['sets'][number]['metal'], price: value, quote: words(item.quote), check: doubtful(item, value) });
+    out.sets.push({ sizes, metal: item.metal as ReadPrices['sets'][number]['metal'], ...(iced ? { iced } : {}), price: value, quote: words(item.quote), check: doubtful(item, value) });
   }
   out.check = [...check];
-  out.leftOut = [...leftOut].slice(0, 12);
+  out.leftOut = [...leftOut].slice(0, 60);
   return out;
 }
 
@@ -201,6 +209,7 @@ export async function readPrices(db: Db, tenantId: string, payload: Record<strin
       name: 'price_list',
       schema: PRICES_SCHEMA,
       effort: 'low',
+      maxTokens: 12_000,
       apiKey: env.OPENAI_API_KEY,
     });
     if (read !== null) await db.update('describe_builds', { id: `eq.${read}` }, { outcome: 'ok', model, cost_usd: answer.costUsd }).catch(() => {});
