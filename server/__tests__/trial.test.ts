@@ -6,8 +6,6 @@ import {
   CLAIM_TRIAL_DAYS,
   extendTrialEnd,
   onFreeTrial,
-  pickPrompt,
-  reminderChance,
   TRIAL_DAYS,
   trialDaysLeft,
   trialDisplay,
@@ -19,7 +17,6 @@ import {
 
 const now = Date.parse('2026-11-01T12:00:00Z');
 const at = (days: number) => new Date(now + days * 864e5).toISOString();
-const H = 3600_000;
 
 describe('free trial', () => {
   it('reads the trial length off the shop: 14 self-signup, 30 claim', () => {
@@ -109,23 +106,5 @@ describe('trial admin (MAG-220)', () => {
     expect(trialDisplay({ plan: 'paid', trial_ends_at: null, billing_status: 'active', current_period_end: at(30) }, now)).toEqual({ kind: 'paid', renewsAt: at(30) });
     expect(trialDisplay({ plan: 'trial', trial_ends_at: at(5), billing_status: 'active' }, now)).toEqual({ kind: 'paid', renewsAt: null });
     expect(trialDisplay({ plan: 'founding', trial_ends_at: null, billing_status: 'none' }, now)).toEqual({ kind: 'none' });
-  });
-});
-
-describe('card reminders', () => {
-  it('asks on the first visit', () => expect(pickPrompt({}, 14, now, 0.99)).toBe('welcome'));
-
-  it('waits at least ~a day between prompts', () => {
-    expect(pickPrompt({ welcomed: now - 2 * H, last: now - 2 * H }, 12, now, 0)).toBeNull();
-    expect(pickPrompt({ welcomed: now - 30 * H, last: now - 21 * H }, 12, now, 0)).toBe('reminder');
-  });
-
-  it('gets more likely as the trial runs out', () => {
-    const seen = { welcomed: now - 100 * H, last: now - 25 * H };
-    expect(pickPrompt(seen, 12, now, 0.3)).toBeNull(); // 1 in 5
-    expect(pickPrompt(seen, 5, now, 0.3)).toBe('reminder'); // 2 in 5
-    expect(pickPrompt(seen, 2, now, 0.7)).toBe('reminder'); // 3 in 4
-    expect(pickPrompt({ welcomed: now - 100 * H, last: now - 7 * H }, 1, now, 0.999)).toBe('reminder'); // last day: every 6 hours
-    expect(reminderChance(12).chance).toBeLessThan(reminderChance(5).chance);
   });
 });

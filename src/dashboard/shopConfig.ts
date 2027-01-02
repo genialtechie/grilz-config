@@ -4,9 +4,6 @@ import { parseTenantConfig, type TenantConfig } from '../lib/tenant/schema';
 
 export type Loaded = { tenant: TenantRow; configs: ConfigRow[]; config: TenantConfig };
 
-/** The shop's prices can be set the quick way: the starting prices, or prices it set with the questions. */
-export const quickPricingFits = (config: TenantConfig | null) => config?.pricing.source === 'default' || config?.pricing.source === 'quick';
-
 const parseRow = (row: ConfigRow | undefined): TenantConfig | null => {
   const parsed = row ? parseTenantConfig(row.config) : null;
   return parsed?.ok ? parsed.config : null;
@@ -61,19 +58,18 @@ export async function publishChange(slug: string, change: (config: TenantConfig)
   return { ...fresh, config };
 }
 
-/** The prices the quick questions set, on top of a config: everything else in it, other prices included, stays. */
-export const withQuickPrices = (config: TenantConfig, quick: TenantConfig['pricing']): TenantConfig => ({
-  ...config,
-  pricing: {
-    ...config.pricing,
-    source: 'quick',
-    base: quick.base,
-    minimumOrder: quick.minimumOrder,
-    metalPerTooth: quick.metalPerTooth,
-    karatMultiplier: quick.karatMultiplier,
-    stylePerTooth: quick.stylePerTooth,
-    stonePerTooth: quick.stonePerTooth,
-    settingPerTooth: quick.settingPerTooth,
-    extras: { ...config.pricing.extras, fangs: quick.extras.fangs },
-  },
-});
+/** What customers see: the published config, or the one being set up when nothing is published yet. */
+export const liveConfig = (loaded: Loaded): TenantConfig => parseRow(loaded.configs.find((row) => row.status === 'published')) ?? loaded.config;
+
+/** Edits from before Save went live right away: saved once, never published. */
+export const waitingEdits = (loaded: Loaded): boolean =>
+  loaded.configs.some((row) => row.status === 'published') && loaded.configs.some((row) => row.status === 'draft') && describeChanges(liveConfig(loaded), loaded.config).length > 0;
+
+/** Puts those edits live, or sets them back to what customers see. */
+export async function settleWaiting(slug: string, keep: boolean): Promise<void> {
+  const fresh = await loadShopConfig(slug, true);
+  const draft = fresh?.configs.find((row) => row.status === 'draft');
+  if (!fresh || !draft) return;
+  if (keep) await publishAsMember(draft.id);
+  else await saveDraft(fresh.tenant, fresh.configs, liveConfig(fresh), false);
+}

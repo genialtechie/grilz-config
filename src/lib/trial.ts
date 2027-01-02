@@ -117,25 +117,3 @@ export function trialStartMs(row: TrialStartRow): number | null {
   if (row.created_via === 'signup' && row.created_at) return new Date(row.created_at).getTime();
   return new Date(row.trial_ends_at).getTime() - TRIAL_DAYS * 864e5;
 }
-
-// The card is optional at signup. The first visit asks once; after that a
-// reminder pops up at random, more often as the trial runs out:
-//   8+ days left: 1 in 5 visits · 4–7 days: 2 in 5 · 2–3 days: 3 in 4 · last day: every visit.
-// Never more than once a day (every 6 hours on the last day). Owners only.
-
-export type Seen = { welcomed?: number; last?: number };
-
-export function reminderChance(daysLeft: number) {
-  if (daysLeft <= 1) return { chance: 1, gapMs: 6 * 3600_000 };
-  if (daysLeft <= 3) return { chance: 0.75, gapMs: 20 * 3600_000 };
-  if (daysLeft <= 7) return { chance: 0.4, gapMs: 20 * 3600_000 };
-  return { chance: 0.2, gapMs: 20 * 3600_000 };
-}
-
-/** Decides whether to pop a card prompt this visit: 'welcome' (first time), 'reminder' or null. */
-export function pickPrompt(seen: Seen, daysLeft: number, now = Date.now(), roll = Math.random()): 'welcome' | 'reminder' | null {
-  if (!seen.welcomed) return 'welcome';
-  const { chance, gapMs } = reminderChance(daysLeft);
-  if (now - Math.max(seen.last ?? 0, seen.welcomed) < gapMs) return null;
-  return roll < chance ? 'reminder' : null;
-}

@@ -28,15 +28,26 @@ const postHogOptions = {
 // without the var, or before Vercel env vars are set after merge).
 initMixpanel();
 
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <PostHogProvider
-      apiKey={import.meta.env.VITE_POSTHOG_PROJECT_TOKEN}
-      options={postHogOptions}
-    >
-      <BrowserRouter>
-        <App />
-      </BrowserRouter>
-    </PostHogProvider>
-  </StrictMode>
-);
+const start = () =>
+  createRoot(document.getElementById('root')!).render(
+    <StrictMode>
+      <PostHogProvider
+        apiKey={import.meta.env.VITE_POSTHOG_PROJECT_TOKEN}
+        options={postHogOptions}
+      >
+        <BrowserRouter>
+          <App />
+        </BrowserRouter>
+      </PostHogProvider>
+    </StrictMode>
+  );
+
+// Before the app: the sample shop answers for the database from the first request.
+if (__SAMPLE_SHOP__ && /^\/(dashboard|b)\/sample-shop(\/|$)/.test(window.location.pathname)) {
+  void import('./lab/sampleShop.ts').then(({ installSampleShop }) => {
+    installSampleShop();
+    start();
+  });
+} else {
+  start();
+}

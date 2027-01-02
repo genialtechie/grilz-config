@@ -161,9 +161,11 @@ const builderPreload = (): Plugin => ({
 })
 
 // https://vite.dev/config/
-export default defineConfig(({ mode }) => {
+export default defineConfig(({ mode, command }) => {
   const env = loadEnv(mode, process.cwd(), '')
   return {
+    // /dashboard/sample-shop (src/lab/sampleShop.ts): previews and dev only, left out of the live build.
+    define: { __SAMPLE_SHOP__: JSON.stringify(command === 'serve' || process.env.VERCEL_ENV === 'preview') },
     plugins: [react(), devRenderApi(env), builderPreload()],
     build: {
       // Small fonts stay files, fetched only when the page has their characters. Inlined, the Cyrillic and

@@ -1,12 +1,11 @@
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { Archive, ArrowLeft, Eye, EyeOff, Pause, Play, Rocket, Save, Trash2, Upload, X } from 'lucide-react';
+import { Archive, ArrowLeft, Eye, Pause, Play, Rocket, Save, Trash2, Upload, X } from 'lucide-react';
 import { CHARMS, CUTS, DIAMOND_GRADES, GEM_LAYOUTS, GEMS, GRILLZ_TYPES, INSCRIPTION_STYLES, KARATS, MAX_ADD_ONS, METALS, MOLDS, SETTINGS, STONES, STYLES, TOOTH_EXTRAS, type CutId, type ExtraId, type GradeId } from '../lib/renderSpec';
-import { describeChanges } from '../lib/tenant/diff';
 import { CUT_UNITS, FONT_PAIRS, PRICE_DISPLAYS, parseTenantConfig, type ICED_KEYS, type TenantConfig, type TenantPricing } from '../lib/tenant/schema';
 import { cutPrice, feeLabel, icedOpalPrice, icedOpenFacePrice, metalPerTooth, patchIcedOpal, patchIcedOpenFace, type CutPrice } from '../lib/pricing';
 import { contrast, usableAccent } from '../lib/tenant/theme';
-import { getTenant, currentRow, goLive, offboardShop, pauseShop, publishAsMember, saveDraft, setStatus, STATUS_LABEL, tenantConfigs, uploadLogo, extendTrial, latestTrialExtension, latestBuilderFlip, type BuilderFlip, type ConfigRow, type TenantRow, type TrialExtension } from './data';
+import { getTenant, currentRow, goLive, offboardShop, pauseShop, publishAsMember, saveDraft, setStatus, STATUS_LABEL, uploadLogo, extendTrial, latestTrialExtension, latestBuilderFlip, type BuilderFlip, type ConfigRow, type TenantRow, type TrialExtension } from './data';
 import { BUILDER_VERSION_LABEL, builderVersionOf, switchBackDeadline, type BuilderVersion } from '../lib/tenant/builderVersion';
 import { adminStatus, ADMIN_STATUS_LABEL, hasCard, trialDisplay, trialExpired } from '../lib/trial';
 import { LeadsPanel } from './LeadsPanel';
@@ -26,23 +25,12 @@ import { logoFile } from '../dashboard/shrinkImage';
 // One page per shop: edit the config as a draft, preview it, publish it, and
 // switch the shop live or paused. Validation is the same zod schema the API
 // uses, so a config that saves here is one the builder can load.
-//
-// mode="shop" is the jeweler's own dashboard: drafts save as they type, the
-// preview sits beside the form, publishing shows what changes first and goes
-// through the server (which keeps plan-controlled fields), and admin-only
-// controls (status, AI allowance, footer, test-shop notes) are hidden.
-
-type Mode = 'admin' | 'shop';
-/** `unsaved` holds the save for edits typed in the last moment, for the cards above the editor (see ShopTab). It answers with the reason when they can't be saved. */
-type EditorProps = { mode?: Mode; slug?: string; role?: 'admin' | 'owner' | 'staff'; unsaved?: MutableRefObject<(() => Promise<string | void>) | null> };
 
 type Option = { id: string; label: string };
 type Loaded = { tenant: TenantRow; configs: ConfigRow[] };
 
 const FONT_LABEL: Record<(typeof FONT_PAIRS)[number], string> = { 'modern-sans': 'Modern sans', 'serif-classic': 'Classic serif', editorial: 'Editorial' };
 const DISPLAY_LABEL: Record<(typeof PRICE_DISPLAYS)[number], string> = { exact: 'Exact price', from: '"From" price', hidden: 'Price on request' };
-
-const RESET_LABEL: Record<string, string> = { 'ai.monthlyGenerations': 'AI photo allowance', 'brand.poweredBy': '"Powered by VVS Lab" footer' };
 
 /** The ticket's grade prices (MAG-215): seeded when a tier is switched on, and the shop can change them in Prices below. */
 const GRADE_PRICES: Record<GradeId, number> = { 'grown-vvs': 250, 'natural-si-vs': 450, 'natural-vs1': 650 };
@@ -60,14 +48,9 @@ const startingConfig = (configs: ConfigRow[]): TenantConfig | null => {
   return parsed.ok ? parsed.config : (row.config as TenantConfig);
 };
 
-function Section({ id, title, hint, children }: { id?: string; title: string; hint?: string; children: ReactNode }) {
-  const ref = useRef<HTMLElement | null>(null);
-  // A link to #<id> (the deposit offer, MAG-91) opens the editor at this section.
-  useEffect(() => {
-    if (id && window.location.hash === `#${id}`) ref.current?.scrollIntoView({ block: 'start' });
-  }, [id]);
+function Section({ title, hint, children }: { title: string; hint?: string; children: ReactNode }) {
   return (
-    <section ref={ref} id={id} className="admin-card admin-section">
+    <section className="admin-card admin-section">
       <h2>{title}</h2>
       {hint && <p className="admin-muted admin-section__hint">{hint}</p>}
       {children}
@@ -308,15 +291,8 @@ function Checks({ options, selected, onToggle }: { options: readonly Option[]; s
 
 const fmtDate = (iso: string) => new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
 
-// The last save per shop. An editor that opens while the one before it is still saving waits for it.
-const saves = new Map<string, Promise<unknown>>();
-
-export function ShopEditor({ mode = 'admin', slug: slugProp, role = 'admin', unsaved }: EditorProps = {}) {
-  const params = useParams();
-  const slug = slugProp ?? params.slug ?? '';
-  const shop = mode === 'shop';
-  const canPublish = role !== 'staff';
-  const canUpload = role !== 'staff';
+export function ShopEditor() {
+  const { slug = '' } = useParams();
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [config, setConfig] = useState<TenantConfig | null>(null);
   const [dirty, setDirty] = useState(false);
@@ -324,18 +300,12 @@ export function ShopEditor({ mode = 'admin', slug: slugProp, role = 'admin', uns
   const [notice, setNotice] = useState<{ kind: 'ok' | 'error'; text: string; link?: { href: string; label: string } } | null>(null);
   const [tab, setTab] = useState<'setup' | 'leads' | 'team' | 'website'>('setup');
   const [emailsText, setEmailsText] = useState('');
-  const [confirming, setConfirming] = useState(false);
-  const [showPreview, setShowPreview] = useState(() => typeof window === 'undefined' || window.innerWidth > 1080);
-  const [previewKey, setPreviewKey] = useState(0);
   const [cardReady, setCardReady] = useState(false);
   const [extendDate, setExtendDate] = useState('');
   const [lastExtension, setLastExtension] = useState<TrialExtension | null>(null);
   const [lastFlip, setLastFlip] = useState<BuilderFlip | null>(null);
-  const ownUnsaved = useRef<(() => Promise<string | void>) | null>(null);
-  const pending = unsaved ?? ownUnsaved;
 
   const reload = useCallback(async () => {
-    await saves.get(slug);
     const result = await getTenant(slug);
     setLoaded(result);
     const start = result ? startingConfig(result.configs) : null;
@@ -350,9 +320,9 @@ export function ShopEditor({ mode = 'admin', slug: slugProp, role = 'admin', uns
 
   // Admin only: who last extended this shop's trial, and when.
   useEffect(() => {
-    if (shop || !loaded?.tenant.id) return;
+    if (!loaded?.tenant.id) return;
     latestTrialExtension(loaded.tenant.id).then(setLastExtension).catch(() => undefined);
-  }, [shop, loaded?.tenant.id]);
+  }, [loaded?.tenant.id]);
 
   // Who last flipped this shop's builder version, and when (MAG-212).
   useEffect(() => {
@@ -370,62 +340,11 @@ export function ShopEditor({ mode = 'admin', slug: slugProp, role = 'admin', uns
   const parsed = useMemo(() => (config ? parseTenantConfig(config) : null), [config]);
   const issues = useMemo(() => new Map(parsed && !parsed.ok ? parsed.issues.map((issue) => [issue.path, issue.message]) : []), [parsed]);
 
-  // Leaving (another tab, closing Advanced) saves what the timer below hasn't yet.
-  // Declared first: on the way out it runs before that effect clears the save.
-  useEffect(() => () => void pending.current?.(), [pending]);
-
-  // Shop mode: save the draft a moment after they stop typing, then refresh the
-  // preview. The form keeps what they typed meanwhile.
-  useEffect(() => {
-    if (!shop || !dirty || !loaded || !config || !parsed) return;
-    if (!parsed.ok) {
-      // Nothing to save until it's fixed, and a card's save must not throw these edits away.
-      pending.current = async () => parsed.issues[0]?.message ?? 'The config has errors.';
-      return () => {
-        pending.current = null;
-      };
-    }
-    let work: Promise<string | void> | null = null;
-    const save = () => {
-      window.clearTimeout(timer);
-      if (work) return work;
-      const snapshot = JSON.stringify(config);
-      const { tenant } = loaded;
-      const before = saves.get(slug);
-      work = (async () => {
-        await before;
-        // Read again for the versions: a teammate may have started or published a draft since.
-        const configs = await tenantConfigs(tenant.id);
-        const row = await saveDraft(tenant, configs, config, false);
-        // The row as the database has it, which can reset what the plan controls.
-        setLoaded({ tenant, configs: [row, ...configs.filter((item) => item.id !== row.id)].sort((a, b) => b.version - a.version) });
-        setConfig((current) => {
-          if (current && JSON.stringify(current) === snapshot) setDirty(false);
-          return current;
-        });
-        setPreviewKey((key) => key + 1);
-      })().catch((reason: Error) => {
-        work = null;
-        const text = `Couldn't save: ${reason.message}`;
-        setNotice({ kind: 'error', text });
-        return text;
-      });
-      saves.set(slug, work);
-      return work;
-    };
-    const timer = window.setTimeout(save, 1200);
-    pending.current = save;
-    return () => {
-      window.clearTimeout(timer);
-      pending.current = null;
-    };
-  }, [shop, dirty, loaded, config, parsed, slug, pending]);
-
   if (!loaded && !notice) return <main className="admin-main"><p className="admin-muted">Loading…</p></main>;
   if (!loaded || !config) {
     return (
       <main className="admin-main">
-        {!shop && <Link to="/admin/shops" className="admin-back"><ArrowLeft size={15} /> Shops</Link>}
+        <Link to="/admin/shops" className="admin-back"><ArrowLeft size={15} /> Shops</Link>
         <p className="admin-error">{notice?.text ?? 'Shop not found.'}</p>
       </main>
     );
@@ -452,7 +371,6 @@ export function ShopEditor({ mode = 'admin', slug: slugProp, role = 'admin', uns
   const draft = configs.find((row) => row.status === 'draft');
   const published = configs.find((row) => row.status === 'published');
   const liveConfig = parseRow(published);
-  const changes = describeChanges(liveConfig, config);
 
   const update = (change: (next: TenantConfig) => void) => {
     setConfig((current) => {
@@ -484,11 +402,8 @@ export function ShopEditor({ mode = 'admin', slug: slugProp, role = 'admin', uns
   };
 
   const save = async () => {
-    await saves.get(slug);
-    const fresh = shop ? await getTenant(slug) : loaded;
-    const row = await saveDraft(fresh?.tenant ?? tenant, fresh?.configs ?? configs, config, !shop);
+    const row = await saveDraft(tenant, configs, config);
     await reload();
-    setPreviewKey((key) => key + 1);
     return row;
   };
 
@@ -501,17 +416,6 @@ export function ShopEditor({ mode = 'admin', slug: slugProp, role = 'admin', uns
       const row = await save();
       setNotice({ kind: 'ok', text: `Draft v${row.version} saved.`, link: { href: previewHref(row.version), label: 'Open preview' } });
       return null;
-    });
-
-  const onPublishShop = () =>
-    run('publish', async () => {
-      const row = dirty || !draft ? await save() : draft;
-      const result = await publishAsMember(row.id);
-      setConfirming(false);
-      await reload();
-      const kept = result.reset.map((path) => RESET_LABEL[path] ?? path);
-      const base = result.live ? `Published. Customers see v${result.version} within a minute.` : `Published v${result.version}. Customers see it once you switch your builder on (top of this page).`;
-      return kept.length ? `${base} ${kept.join(' and ')} stay as your plan sets them.` : base;
     });
 
   const onPublish = () =>
@@ -580,37 +484,16 @@ export function ShopEditor({ mode = 'admin', slug: slugProp, role = 'admin', uns
 
   return (
     <main className="admin-main">
-      {!shop && <Link to="/admin/shops" className="admin-back"><ArrowLeft size={15} /> Shops</Link>}
+      <Link to="/admin/shops" className="admin-back"><ArrowLeft size={15} /> Shops</Link>
       <div className="admin-title-row">
         <div>
           <h1>{config.brand.name}</h1>
-          {shop ? (
-            <p className="admin-muted">
-              <span className={`admin-pill admin-pill--${status}`}>{ADMIN_STATUS_LABEL[status]}</span>{' '}
-              {dirty ? 'Saving…' : draft ? (changes.length ? `${changes.length} unpublished change${changes.length > 1 ? 's' : ''}` : 'Draft matches your live page') : 'Up to date'}
-            </p>
-          ) : (
-            <p className="admin-muted">
+          <p className="admin-muted">
               <span className={`admin-pill admin-pill--${status}`}>{ADMIN_STATUS_LABEL[status]}</span>{' '}
               /b/{tenant.slug} · live config {published ? `v${published.version}` : 'none yet'}
               {draft ? ` · draft v${draft.version}` : ''}{dirty ? ' · unsaved changes' : ''}
             </p>
-          )}
         </div>
-        {shop ? (
-          <div className="admin-actions">
-            <button className="admin-button dash-preview-toggle" type="button" onClick={() => setShowPreview((value) => !value)}>
-              {showPreview ? <EyeOff size={15} /> : <Eye size={15} />} {showPreview ? 'Hide preview' : 'Preview'}
-            </button>
-            {canPublish ? (
-              <button className="admin-button admin-button--primary" type="button" onClick={() => setConfirming(true)} disabled={!!busy || !parsed?.ok || (!dirty && (!draft || !changes.length))}>
-                <Rocket size={15} /> Publish
-              </button>
-            ) : (
-              <span className="admin-muted">The owner publishes changes.</span>
-            )}
-          </div>
-        ) : (
         <div className="admin-actions">
           <button className="admin-button" type="button" onClick={onSave} disabled={!!busy || !parsed?.ok}><Save size={15} /> Save draft</button>
           {draft && !dirty ? (
@@ -634,7 +517,6 @@ export function ShopEditor({ mode = 'admin', slug: slugProp, role = 'admin', uns
             }}><Archive size={15} /> Offboard</button>
           )}
         </div>
-        )}
       </div>
       {notice && (
         <p className={notice.kind === 'ok' ? 'admin-notice' : 'admin-error admin-notice'} role="status">
@@ -649,43 +531,25 @@ export function ShopEditor({ mode = 'admin', slug: slugProp, role = 'admin', uns
         </div>
       )}
 
-      {confirming && (
-        <div className="admin-card dash-confirm" role="dialog" aria-label="Publish changes">
-          <div className="dash-confirm__head">
-            <strong>Publish {changes.length} change{changes.length === 1 ? '' : 's'}?</strong>
-            <button className="admin-icon-button" type="button" aria-label="Cancel" onClick={() => setConfirming(false)}><X size={15} /></button>
-          </div>
-          <ul>{changes.slice(0, 30).map((change, index) => <li key={index}><span className="admin-muted">{change.area}</span> {change.text}</li>)}</ul>
-          {changes.length > 30 && <p className="admin-muted">…and {changes.length - 30} more.</p>}
-          <div className="admin-actions">
-            <button className="admin-button" type="button" onClick={() => setConfirming(false)}>Keep editing</button>
-            <button className="admin-button admin-button--primary" type="button" disabled={!!busy} onClick={() => void onPublishShop()}><Rocket size={15} /> {busy === 'publish' ? 'Publishing…' : 'Publish now'}</button>
-          </div>
-        </div>
-      )}
-
-      {!shop && (
       <div className="admin-tabs" role="tablist">
         <button role="tab" aria-selected={tab === 'setup'} className={tab === 'setup' ? 'is-active' : ''} type="button" onClick={() => setTab('setup')}>Setup</button>
         <button role="tab" aria-selected={tab === 'leads'} className={tab === 'leads' ? 'is-active' : ''} type="button" onClick={() => setTab('leads')}>Leads</button>
         <button role="tab" aria-selected={tab === 'team'} className={tab === 'team' ? 'is-active' : ''} type="button" onClick={() => setTab('team')}>Team</button>
         <button role="tab" aria-selected={tab === 'website'} className={tab === 'website' ? 'is-active' : ''} type="button" onClick={() => setTab('website')}>Share</button>
       </div>
-      )}
 
-      {tab === 'website' && !shop ? (
-        <WebsitePanel shop={{ ...tenant, role: 'admin' }} embedded />
-      ) : tab === 'team' && !shop ? (
+      {tab === 'website' ? (
+        <WebsitePanel shop={{ ...tenant, role: 'admin' }} />
+      ) : tab === 'team' ? (
         <>
           {tenant.kind === 'shop' && tenant.status !== 'offboarded' && <ClaimLinkCard tenantId={tenant.id} shopName={config.brand.name} />}
           <TeamPanel shop={{ ...tenant, role: 'admin' }} embedded />
         </>
-      ) : tab === 'leads' && !shop ? (
+      ) : tab === 'leads' ? (
         <LeadsPanel tenantId={tenant.id} shopName={config.brand.name} />
       ) : (
-        <div className={shop && showPreview ? 'dash-editor' : ''}>
         <div className="admin-sections">
-          {!shop && tenant.kind === 'shop' && (
+          {tenant.kind === 'shop' && (
             <Section title="Trial" hint="The trial lives in the database, not Stripe — a card on file ends it and starts the plan. The jeweler gets a warning 7 days and 1 day before it ends, and so does Haleem.">
               <p>{trialLine}</p>
               {lastExtension && (
@@ -777,21 +641,17 @@ export function ShopEditor({ mode = 'admin', slug: slugProp, role = 'admin', uns
                 <span>Logo</span>
                 <div className="admin-logo">
                   {config.brand.logo ? <img src={config.brand.logo} alt="" /> : <span className="admin-muted">No logo: the shop name is shown as a wordmark.</span>}
-                  {canUpload && (
                   <label className="admin-button admin-button--small"><Upload size={14} /> Upload
                     <input type="file" accept="image/png,image/jpeg,image/webp" hidden onChange={(event) => void onLogo(event.target.files?.[0])} />
                   </label>
-                  )}
-                  {config.brand.logo && canUpload && <button className="admin-icon-button" type="button" aria-label="Remove logo" onClick={() => update((next) => { delete next.brand.logo; })}><Trash2 size={14} /></button>}
+                  {config.brand.logo && <button className="admin-icon-button" type="button" aria-label="Remove logo" onClick={() => update((next) => { delete next.brand.logo; })}><Trash2 size={14} /></button>}
                 </div>
               </div>
             </div>
-            {!shop && (
             <label className="admin-check">
               <input type="checkbox" checked={config.brand.poweredBy} onChange={(event) => update((next) => { next.brand.poweredBy = event.target.checked; })} />
               Show &quot;Powered by VVS Lab&quot; in the footer
             </label>
-            )}
           </Section>
 
           <Section title="Delivery, returns & warranty" hint="What shoppers are told on the landing page's questions and on Your grill before they send. Leave one blank and the site says the shop confirms the details — nothing is promised for the shop.">
@@ -907,7 +767,7 @@ export function ShopEditor({ mode = 'admin', slug: slugProp, role = 'admin', uns
             <Issue issues={issues} path="catalog" />
           </Section>
 
-          <Section title="Prices" hint={mode === 'shop' ? 'Per tooth unless noted. Promo codes are on the Share tab.' : 'Per tooth unless noted.'}>
+          <Section title="Prices" hint="Per tooth unless noted.">
             <div className="admin-radios">
               {PRICE_DISPLAYS.map((mode) => (
                 <label key={mode} className="admin-check"><input type="radio" name="display" checked={pricing.display === mode} onChange={() => update((next) => { next.pricing.display = mode; })} /> {DISPLAY_LABEL[mode]}</label>
@@ -1197,13 +1057,13 @@ export function ShopEditor({ mode = 'admin', slug: slugProp, role = 'admin', uns
             <Issue issues={issues} path="catalog.addOns" />
           </Section>
 
-          <Section id="deposit" title="Deposit" hint="Optional. Customers see it after they send their design. Card deposits go straight to your own Stripe account.">
+          <Section title="Deposit" hint="Optional. Customers see it after they send their design. Card deposits go straight to your own Stripe account.">
             <div className="admin-radios">
               <label className="admin-check"><input type="radio" name="deposit" checked={deposit.mode === 'none'} onChange={() => update((next) => { next.deposit.mode = 'none'; })} /> No deposit</label>
               <label className="admin-check"><input type="radio" name="deposit" checked={deposit.mode === 'link'} onChange={() => update((next) => { next.deposit.mode = 'link'; })} /> Shop&apos;s payment link</label>
               <label className={cardReady ? 'admin-check' : 'admin-check admin-check--disabled'}><input type="radio" name="deposit" disabled={!cardReady && deposit.mode !== 'stripe'} checked={deposit.mode === 'stripe'} onChange={() => update((next) => { next.deposit.mode = 'stripe'; })} /> Card, through Stripe</label>
             </div>
-            <StripeConnect tenantId={tenant.id} canManage={role !== 'staff'} onStatus={(status) => setCardReady(status.chargesEnabled)} />
+            <StripeConnect tenantId={tenant.id} canManage onStatus={(status) => setCardReady(status.chargesEnabled)} />
             {deposit.mode !== 'none' && (
               <>
                 {deposit.mode === 'link' && (
@@ -1243,30 +1103,14 @@ export function ShopEditor({ mode = 'admin', slug: slugProp, role = 'admin', uns
                   update((next) => { next.leads.email = event.target.value.split(/[\s,;]+/).map((item) => item.trim().toLowerCase()).filter(Boolean); });
                 }}
               />
-              {tenant.kind !== 'shop' && !shop && <small className="admin-muted">Test shop: leads go to Magpollo whatever is set here.</small>}
+              {tenant.kind !== 'shop' && <small className="admin-muted">Test shop: leads go to Magpollo whatever is set here.</small>}
               <Issue issues={issues} path="leads" />
             </label>
-            {shop ? (
-              <p>Your plan includes <strong>{(liveConfig ?? config).ai.monthlyGenerations} AI photos a month</strong>.</p>
-            ) : (
             <div className="admin-grid admin-grid--prices">
               <Money label="AI photos per month" step={10} suffix="photos" value={config.ai.monthlyGenerations} onChange={(value) => update((next) => { next.ai.monthlyGenerations = Math.round(value); })} />
             </div>
-            )}
             <small className="admin-muted">Mixed designs use more than one generation each. At the limit, customers still send their design and see the 3D view instead of a photo.</small>
           </Section>
-        </div>
-        {shop && showPreview && (
-          <aside className="dash-preview" aria-label="Preview of your page">
-            <div className="dash-preview__bar">
-              <span>{draft ? `Preview · draft` : 'Your live page'}</span>
-              <a href={draft ? previewHref(draft.version) : `/b/${tenant.slug}`} target="_blank" rel="noopener">Open ↗</a>
-            </div>
-            <div className="dash-preview__frame">
-              <iframe key={`${previewKey}-${draft?.version ?? 0}`} title="Preview of your page" src={draft ? `/b/${tenant.slug}?preview=${draft.version}` : `/b/${tenant.slug}`} />
-            </div>
-          </aside>
-        )}
         </div>
       )}
     </main>

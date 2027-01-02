@@ -65,7 +65,7 @@ Routing lives in [`vercel.json`](../vercel.json) (rewrites, headers, cron) and
 | `/b/<slug>` | `api/shop-page.ts?slug=` | Rewrites `index.html` head (title, OG image) per shop; SPA renders `ShopPage` |
 | `/configurator` | SPA | Original demo configurator |
 | `/signup`, `/privacy`, `/terms` | SPA | |
-| `/dashboard/*` | SPA → `DashboardApp` | Jeweler console. `X-Frame-Options: DENY` |
+| `/dashboard/*` | SPA → `DashboardApp` | Jeweler console. `X-Frame-Options: DENY`. `/dashboard/sample-shop` is a made-up shop to click through, on previews and dev only (`src/lab/sampleShop.ts`) |
 | `/admin/*` | SPA → `AdminApp` | VVS Lab console. `X-Frame-Options: DENY` |
 | `/embed.js` | static (`public/embed.js`) | CORS `*`, cached 5 min browser / 1 h edge |
 | `GET /api/tenant/<slug>` | `api/tenant.ts` | Published config (public view). `?preview=<version>` + bearer token returns a draft to members/admins |
@@ -98,7 +98,7 @@ server/         All server logic, framework-free (also served by the Vite dev se
   health.ts, email.ts, emailTemplates.ts, spam.ts, preview.ts, shopPage.ts, tenantApi.ts
 src/            React SPA.
   components/     Landing, Configurator (3D builder), ShopPage, signup, legal, three/ (R3F scene).
-  dashboard/      Jeweler console (leads, shop editor, website/embed/domain, stats, team, Stripe).
+  dashboard/      Jeweler console: Shell.tsx (menu, routes), HomePage, requests/, shop/ (one Save per page, live right away), SharePages, StatsPage, SettingsPages, PromptLine (the one notice), desk.css.
   admin/          VVS Lab console; also hosts shared panels (LeadsPanel, ShopEditor) and data.ts.
   lib/            Shared by browser and server: tenant schema (zod), pricing, renderSpec, trial rules.
 supabase/       migrations/ (applied in filename order), tests/isolation.sql, config.toml.
@@ -187,12 +187,12 @@ Money for deposits never touches the VVS Lab Stripe account.
    invite into a membership. They edit, publish and **Go live** themselves.
 4. Self-signups add a card first (Dec 31 2026): no trial dates and `draft` until
    Stripe reports the subscription, then `live` with 14 days free. For shops we
-   build, the card is optional during the trial. The dashboard prompts for it on a
-   schedule that gets more insistent near the end (`src/lib/trial.ts`).
+   build, the card is optional during the trial. The dashboard shows the days
+   left in its one notice line, in red for the last 3 (`src/dashboard/PromptLine.tsx`).
 5. **Start plan** → `billing_checkout`: Stripe Checkout (subscription,
    `STRIPE_PRICE_ID`). Remaining trial days carry over when more than 48 h are
    left; otherwise billing starts immediately. **Manage billing** →
-   `billing_portal`. **Cancel plan** (Team tab) → `plan_cancel`, after up to two
+   `billing_portal`. **Cancel plan** (Settings, Plan) → `plan_cancel`, after up to two
    offers to stay: $49 a month for 3 months, then 3 months for $75. One offer per
    shop, ever; the rules are at the top of `server/cancelPlan.ts`. Stripe's own page
    has no Cancel button, except after a failed payment.

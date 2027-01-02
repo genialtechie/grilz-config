@@ -19,9 +19,11 @@ const EXTRAS: { id: TableExtra; label: string; per: string; image?: string }[] =
 /** What was typed as whole dollars; nothing is an empty box, and so is zero unless it can be free. A pasted "$149.99" is $149, not $14,999. */
 const dollars = (text: string, free: boolean): number | undefined => {
   const digits = text.split('.')[0].replace(/\D/g, '').slice(0, 5);
-  return digits && (free || Number(digits) > 0) ? Number(digits) : undefined;
+  // An extra can cost less than a plain tooth (open face): "-60" is $60 off.
+  const sign = free && /[-−]/.test(text) ? -1 : 1;
+  return digits && (free || Number(digits) > 0) ? sign * Number(digits) || 0 : undefined;
 };
-const shown = (value: number | null | undefined, sign = '$') => (value ? `${sign}${value.toLocaleString('en-US')}` : '');
+const shown = (value: number | null | undefined, sign = '$') => (value ? `${value < 0 ? '−$' : sign}${Math.abs(value).toLocaleString('en-US')}` : '');
 
 function Price({ label, value, onChange, onSeen, sign = '$', free = false, wrong = false }: { label: string; value: number | null | undefined; onChange: (value: number | undefined) => void; onSeen?: () => void; sign?: string; free?: boolean; wrong?: boolean }) {
   return (
@@ -40,7 +42,8 @@ function Price({ label, value, onChange, onSeen, sign = '$', free = false, wrong
   );
 }
 
-export function PriceTableForm({ table, onChange, issues, review, onReview }: { table: PriceTable; onChange: (table: PriceTable) => void; issues: Issue[]; review: Review; onReview: (review: Review) => void }) {
+/** `fangsPer`: a shop from before sign-up's table can charge fangs for the set instead of each. */
+export function PriceTableForm({ table, onChange, issues, review, onReview, fangsPer = 'fang' }: { table: PriceTable; onChange: (table: PriceTable) => void; issues: Issue[]; review: Review; onReview: (review: Review) => void; fangsPer?: 'fang' | 'set' }) {
   const asked = (key: string) => review.check.includes(key);
   const seen = (key: string) => asked(key) && onReview({ ...review, check: review.check.filter((item) => item !== key) });
   const settle = (id: number) => {
@@ -128,7 +131,7 @@ export function PriceTableForm({ table, onChange, issues, review, onReview }: { 
         <h2 id="su-extras">Extras</h2>
         <p className="su-muted">Added to the tooth price. Type 0 if it’s free.</p>
         <ul className="su-extras">
-          {EXTRAS.map((extra) => (
+          {EXTRAS.map((item) => (item.id === 'fangs' && fangsPer === 'set' ? { ...item, per: 'Per set' } : item)).map((extra) => (
             <li key={extra.id} data-check={asked(`extra:${extra.id}`) || undefined}>
               {extra.image ? <img src={extra.image} alt="" width={66} height={44} loading="lazy" decoding="async" /> : <i className="su-star" aria-hidden="true"><Star size={22} /></i>}
               <span>{extra.label}<small>{extra.per}</small></span>
@@ -162,6 +165,7 @@ export function PriceTableForm({ table, onChange, issues, review, onReview }: { 
               <div>
                 <select aria-label="Set size" value={set.size ?? ''} onChange={(event) => change({ size: Number(event.target.value) || null })}>
                   <option value="">Set size</option>
+                  {set.size && !SET_SIZES.some((item) => item.size === set.size) && <option value={set.size}>{set.size} teeth</option>}
                   {SET_SIZES.map((item) => <option key={item.size} value={item.size}>{item.label}</option>)}
                 </select>
                 <select aria-label="Metal" value={`${set.metal}${set.iced ? ':iced' : ''}`} onChange={(event) => { const [metal, iced] = event.target.value.split(':'); change({ metal: metal as RowId, iced: iced ? true : undefined }); }}>

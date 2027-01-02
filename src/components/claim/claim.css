@@ -1,10 +1,10 @@
 /* The builder preview on the claim page: the shop's name and colour on a card. */
 .claim-preview {
-  --claim-accent: #ce4257;
+  --claim-accent: #121211;
   --claim-on-accent: #ffffff;
-  margin: 0 0 22px;
-  border: 1px solid var(--au-line);
-  border-radius: 16px;
+  margin: 0;
+  border: 1px solid var(--su-line);
+  border-radius: 22px;
   background: #fff;
   overflow: hidden;
   text-align: left;
@@ -16,7 +16,7 @@
   gap: 10px;
   min-width: 0;
   padding: 12px 14px;
-  border-bottom: 1px solid var(--au-line);
+  border-bottom: 1px solid var(--su-line);
 }
 .claim-preview__bar img { width: 32px; height: 32px; border-radius: 8px; object-fit: contain; }
 .claim-preview__bar strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 16px; }
@@ -29,7 +29,6 @@
   border-radius: 8px;
   background: var(--claim-accent);
   color: var(--claim-on-accent);
-  font-family: 'Instrument Serif', Georgia, serif;
   font-size: 20px;
 }
 .claim-preview__set { display: block; width: 100%; height: auto; aspect-ratio: 4 / 3; object-fit: cover; background: #f1ece4; }
@@ -52,9 +51,9 @@
 }
 .claim-preview__link {
   padding: 4px 14px 12px;
-  color: var(--au-muted);
+  color: var(--su-mut);
   font-size: 13px;
   overflow-wrap: anywhere;
 }
 /* The shop's own name moves to the next line whole rather than breaking at a dash. */
-.claim-preview__link strong { display: inline-block; max-width: 100%; color: var(--au-text); font-weight: 600; }
+.claim-preview__link strong { display: inline-block; max-width: 100%; color: var(--su-ink); font-weight: 600; }

@@ -3,7 +3,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { fakeDb, type FakeDb } from '../../admin/__tests__/fakeDb';
 import { mount, stubPage } from '../../admin/__tests__/render';
 import type { MyShop } from '../../admin/data';
-import { TrialGate } from '../GettingStarted';
+import { TrialGate } from '../gates';
 
 // A new sign-up finishes setting up (/signup/<shop>) before it gets a dashboard; everyone else sees theirs.
 

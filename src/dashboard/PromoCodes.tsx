@@ -77,7 +77,7 @@ export function PromoCodes({ shop }: { shop: MyShop }) {
   return (
     <section className="admin-card admin-section">
       <h2>Promo codes</h2>
-      <p className="admin-muted admin-section__hint">Post a code in your stories or DMs. Customers enter it on the last step of your builder, and you see it on their design request. Codes work the moment you add them; the code box only shows while you have an active one.</p>
+      <p className="admin-muted admin-section__hint">Post a code in your stories or DMs. Customers type it on the last step of your builder, and you see it on their request. It works as soon as you add it.</p>
       {notice && <p className={notice.kind === 'ok' ? 'admin-notice' : 'admin-error admin-notice'} role="status">{notice.text}</p>}
       {codes === null ? (
         <p className="admin-muted">Loading…</p>

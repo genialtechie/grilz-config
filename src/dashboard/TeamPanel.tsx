@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { Download, Trash2, UserPlus } from 'lucide-react';
-import { exportShopData, inviteMember, pendingInvites, removeMember, revokeInvite, setMemberRole, shopTeam, type MemberRole, type MyShop, type PendingInvite, type TeamMember } from '../admin/data';
+import { Trash2, UserPlus } from 'lucide-react';
+import { inviteMember, pendingInvites, removeMember, revokeInvite, setMemberRole, shopTeam, type MemberRole, type MyShop, type PendingInvite, type TeamMember } from '../admin/data';
 import { supabase } from '../admin/supabase';
-import { PlanCard } from './PlanCard';
 import './dashboard.css';
 
 // Who can sign in to the shop. Owners invite people (the server emails a sign-in link;
@@ -59,8 +58,7 @@ export function TeamPanel({ shop, embedded = false }: { shop: MyShop; embedded?:
   };
 
   return (
-    <main className={embedded ? '' : 'admin-main'}>
-      {!embedded && <h1 className="dash-h1">Team</h1>}
+    <div>
       {embedded && <p className="admin-muted">Add the shop owner here: they get an email to sign in at /dashboard, where they manage leads, prices and their own team.</p>}
       {notice && <p className={notice.kind === 'ok' ? 'admin-notice' : 'admin-error admin-notice'} role="status">{notice.text}</p>}
       <section className="admin-card admin-section">
@@ -120,7 +118,7 @@ export function TeamPanel({ shop, embedded = false }: { shop: MyShop; embedded?:
       {owner && (
         <section className="admin-card admin-section">
           <h2>Add someone</h2>
-          <p className="admin-muted admin-section__hint">Staff see and update design requests and can edit drafts. Owners can also publish, change the logo and manage the team.</p>
+          <p className="admin-muted admin-section__hint">Staff see requests, reply and update them. Owners can also change the shop, payments and the team.</p>
           <form className="dash-invite" onSubmit={invite}>
             <input type="email" required value={email} placeholder="name@theirshop.com" onChange={(event) => setEmail(event.target.value)} aria-label="Email" />
             <select value={role} onChange={(event) => setRole(event.target.value as MemberRole)} aria-label="Role">
@@ -131,22 +129,6 @@ export function TeamPanel({ shop, embedded = false }: { shop: MyShop; embedded?:
           </form>
         </section>
       )}
-      {owner && !embedded && <PlanCard shop={shop} />}
-      {owner && !embedded && (
-        <section className="admin-card admin-section">
-          <h2>Your data</h2>
-          <p className="admin-muted admin-section__hint">Download everything we hold for {shop.name}: every version of your settings, every design request with its notes, and your team. Leads are kept for 24 months. If you leave VVS Lab, you can still download them for 90 days.</p>
-          <button className="admin-button" type="button" disabled={busy} onClick={() => void act(async () => {
-            const data = await exportShopData(shop);
-            const link = document.createElement('a');
-            link.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
-            link.download = `${shop.slug}-vvslab-export-${new Date().toISOString().slice(0, 10)}.json`;
-            link.click();
-            URL.revokeObjectURL(link.href);
-            return 'Downloaded.';
-          })}><Download size={15} /> Download all data</button>
-        </section>
-      )}
-    </main>
+    </div>
   );
 }
