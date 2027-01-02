@@ -13,8 +13,8 @@ import './App.css';
 // The builder routes swap in the moment their code arrives (see loadable); the rest are plain lazy routes.
 // The shopper's builder is the Grill Creator Lab (creator/, Nov 17). The old five-step Configurator stays in
 // the repo because v1 shops still render it (ShopPage routes on builderVersion) — it is also the switch-back target.
-const CreatorApp = loadable(() => import('./components/creator/CreatorApp'));
-const ShopPage = loadable<{ slug?: string }>(() => import('./components/ShopPage'));
+const CreatorApp = loadable(pageFile(() => import('./components/creator/CreatorApp')));
+const ShopPage = loadable<{ slug?: string }>(pageFile(() => import('./components/ShopPage')));
 const AdminApp = lazy(() => import('./admin/AdminApp'));
 const DashboardApp = lazy(() => import('./dashboard/DashboardApp'));
 const SignupPage = lazy(() => import('./components/signup/SignupPage'));
