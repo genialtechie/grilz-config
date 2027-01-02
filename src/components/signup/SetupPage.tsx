@@ -257,7 +257,7 @@ function CardStep({ shop, cameBack }: { shop: MyShop; cameBack: boolean }) {
       {sale && (
         <div className="su-sale">
           <img src="/assets/vvs/sale/bow.webp" alt="" width={80} height={78} />
-          <p><strong>Flash sale price is on.</strong> You don’t need a code.</p>
+          <p><strong>Flash sale price is on.</strong></p>
         </div>
       )}
       <div className="su-foot">
