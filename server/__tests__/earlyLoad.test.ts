@@ -49,8 +49,8 @@ describe('what a page starts loading early', () => {
   });
 
   it('nothing on the front door, and only the serif on the pages set in it', () => {
-    for (const path of ['/', '/jewelers', '/pricing', '/privacy']) expect(open(path), path).toMatchObject({ files: [], config: [] });
-    for (const path of ['/signup', '/claim/abc', '/dashboard', '/dashboard/orders']) {
+    for (const path of ['/', '/jewelers', '/pricing', '/privacy', '/signup', '/signup/gold']) expect(open(path), path).toMatchObject({ files: [], config: [] });
+    for (const path of ['/claim/abc', '/dashboard', '/dashboard/orders']) {
       expect(open(path), path).toMatchObject({ files: ['/fonts/instrument-serif.woff2'], config: [] });
       expect(open(path).links[0], path).toMatchObject({ as: 'font', crossOrigin: '' });
     }

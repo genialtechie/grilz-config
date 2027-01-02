@@ -22,6 +22,10 @@
 .admin-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 24px; background: var(--a-card); border-bottom: 1px solid var(--a-line); position: sticky; top: 0; z-index: 5; }
 .admin-header__brand { color: var(--a-text); font-weight: 700; text-decoration: none; }
 .admin-header__brand span { color: var(--a-muted); font-weight: 500; }
+.admin-header__nav { display: flex; gap: 18px; margin: 0 auto 0 8px; }
+.admin-header__nav a { padding: 6px 0; border-bottom: 2px solid transparent; color: var(--a-muted); font-weight: 600; text-decoration: none; white-space: nowrap; }
+.admin-header__nav a:hover, .admin-header__nav a.active { color: var(--a-text); }
+.admin-header__nav a.active { border-bottom-color: var(--a-text); }
 .admin-header__user { display: flex; align-items: center; gap: 8px; color: var(--a-muted); min-width: 0; }
 .admin-header__user span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
@@ -154,3 +158,24 @@
 .admin-iced-table { display: grid; gap: 6px; align-items: center; margin: 10px 0 14px; overflow-x: auto; }
 .admin-iced-table strong { font-size: 12px; }
 .admin-iced-table input { width: 100%; min-width: 0; }
+
+/* The To do page (/admin) */
+.to-do { margin-top: 24px; }
+.admin .to-do h2 { margin-bottom: 10px; }
+.to-do h2 span { font-weight: 500; }
+.admin .to-do__hint { margin: -8px 0 10px; }
+.to-do__row { display: flex; align-items: center; justify-content: space-between; gap: 12px 20px; padding: 13px 16px; border-top: 1px solid var(--a-line); }
+.to-do__row:first-child { border-top: 0; }
+.to-do__row > div:first-child { min-width: 0; overflow-wrap: anywhere; }
+.to-do__row strong { font-size: 15px; }
+.to-do__row p { margin: 2px 0 0; line-height: 1.45; }
+.to-do__actions { display: flex; flex: 0 0 auto; flex-wrap: wrap; gap: 6px; }
+.to-do__soon { color: var(--a-err); font-weight: 600; }
+.to-do__said { color: var(--a-ok); }
+.to-do__url { user-select: all; }
+.to-do__more { display: block; width: 100%; padding: 12px 16px; border: 0; border-top: 1px solid var(--a-line); background: none; color: var(--a-muted); font: inherit; font-weight: 600; text-align: left; cursor: pointer; }
+.to-do__more:hover { color: var(--a-text); }
+@media (max-width: 720px) {
+  .to-do__row { flex-direction: column; align-items: stretch; }
+  .to-do__actions .admin-button { min-height: 40px; }
+}

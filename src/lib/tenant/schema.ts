@@ -155,6 +155,8 @@ export const PricingSchema = z.object({
   icedPerTooth: z.record(StoneIdSchema, z.record(IcedKeySchema, money)).optional(),
   /** Set prices lower the metal in an all-in iced price too, and iced teeth count toward the set size. Absent = all-in prices never change with set size. */
   icedUsesSetPrices: z.boolean().optional(),
+  /** Iced set prices replace the all-in iced price once the set is big enough (sign-up's price table). Absent = all-in prices ignore them. */
+  icedSetsOverTable: z.boolean().optional(),
   /** The fangs price is for the set (default) or for each fang (one per upper canine in the set). */
   fangsPer: z.enum(['set', 'fang']).optional(),
   inscription: priceMap(InscriptionStyleIdSchema),

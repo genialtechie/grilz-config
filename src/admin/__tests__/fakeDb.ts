@@ -44,6 +44,7 @@ export function fakeDb(tables: Record<string, Row[]>, maxRows = 1000) {
       insert: (row: Row) => { change = { insert: structuredClone(row) }; return query; },
       update: (row: Row) => { change = { update: row }; return query; },
       eq: (column: string, value: unknown) => where((row) => row[column] === value),
+      is: (column: string, value: unknown) => where((row) => (row[column] ?? null) === value),
       neq: (column: string, value: unknown) => where((row) => row[column] !== value),
       in: (column: string, values: unknown[]) => where((row) => values.includes(row[column])),
       gte: (column: string, value: string) => where((row) => (row[column] as string) >= value),

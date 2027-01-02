@@ -197,13 +197,13 @@ export const patchIcedOpenFace = (
 /**
  * Iced set tiers (Lawrence, Dec 3): a tier with type 'iced' prices the whole iced set of one metal,
  * metal, stones and setting together. The metal's iced teeth (all-in iced teeth excluded) pick the
- * tier by count, and it covers their unquoted teeth. Returns the covered tooth indexes and, per tier
+ * tier by count, and it covers their unquoted teeth. With `icedSetsOverTable`, all-in teeth count too. Returns the covered tooth indexes and, per tier
  * in use, its teeth and cell.
  */
 export const icedSetTiers = (pricing: TenantPricing, teeth: readonly RenderTooth[]) => {
   const byKey = new Map<IcedKey, RenderTooth[]>();
   teeth.forEach((tooth) => {
-    if (tooth.type !== 'iced' || chargedAllIn(pricing, tooth) !== undefined) return;
+    if (tooth.type !== 'iced' || (chargedAllIn(pricing, tooth) !== undefined && !pricing.icedSetsOverTable)) return;
     const key = setPriceKey(tooth.metal, tooth.karat);
     byKey.set(key, [...(byKey.get(key) ?? []), tooth]);
   });
@@ -298,13 +298,14 @@ export const volumeHints = (pricing: TenantPricing, teeth: readonly RenderTooth[
   // current reference is the all-in list of the cheapest unquoted iced tooth (metal + stones + setting).
   const icedByKey = new Map<IcedKey, { count: number; takesSetPrice: boolean; minList: number }>();
   teeth.forEach((tooth) => {
-    if (tooth.type !== 'iced' || chargedAllIn(pricing, tooth) !== undefined) return;
+    const allIn = chargedAllIn(pricing, tooth);
+    if (tooth.type !== 'iced' || (allIn !== undefined && !pricing.icedSetsOverTable)) return;
     const key = setPriceKey(tooth.metal, tooth.karat);
     const group = icedByKey.get(key) ?? { count: 0, takesSetPrice: false, minList: Infinity };
     group.count += 1;
     if (!metalQuoted(pricing, tooth.metal, tooth.karat)) {
       group.takesSetPrice = true;
-      group.minList = Math.min(group.minList, metalPerTooth(pricing, tooth.metal, tooth.karat) + stoneCharge(pricing, tooth) + (pricing.settingPerTooth[tooth.setting] ?? 0));
+      group.minList = Math.min(group.minList, allIn ?? metalPerTooth(pricing, tooth.metal, tooth.karat) + stoneCharge(pricing, tooth) + (pricing.settingPerTooth[tooth.setting] ?? 0));
     }
     icedByKey.set(key, group);
   });
@@ -449,7 +450,7 @@ export const priceBreakdown = (pricing: TenantPricing, teeth: RenderTooth[], set
   });
   // Iced set tiers: the saving against the list of metal, stones and setting for the teeth the tier covers.
   icedGroups.forEach((group) => {
-    const list = group.teeth.reduce((total, tooth) => total + metalPerTooth(pricing, tooth.metal, tooth.karat) + stonesOf(tooth) + settingOf(tooth), 0);
+    const list = group.teeth.reduce((total, tooth) => total + (allIn(tooth) ?? metalPerTooth(pricing, tooth.metal, tooth.karat) + stonesOf(tooth)) + settingOf(tooth), 0);
     const charged = Math.round((group.teeth.length * group.cell.price) / group.cell.size);
     if (Math.round(list) !== charged) add(`Iced set price · ${setPriceKeyLabel(group.key)} · ${group.teeth.length} teeth`, charged - Math.round(list));
   });

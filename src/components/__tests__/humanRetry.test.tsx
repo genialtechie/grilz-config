@@ -4,7 +4,7 @@ import { mount, settle } from '../creator/after/__tests__/mount';
 
 vi.mock('../../lib/turnstile', () => ({ TURNSTILE_SITE_KEY: 'site-key' }));
 vi.mock('../../lib/analytics', () => ({ analyticsContext: () => ({}), trackAnalyticsEvent: () => undefined }));
-vi.mock('../../lib/openShop', () => ({ openShop: async () => false }));
+vi.mock('../../lib/openShop', () => ({ openShop: async () => false, openSetup: async () => false }));
 vi.mock('../../lib/emailSignIn', () => ({ claimToken: () => 'claim' }));
 vi.mock('../auth/AuthPage', () => ({ AuthPage: ({ lead, children }: { lead: ReactNode; children?: ReactNode }) => <div>{lead}{children}</div> }));
 

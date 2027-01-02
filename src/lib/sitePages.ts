@@ -62,7 +62,7 @@ export const JEWELERS = {
     ['Do I still do the fitting?', 'Yes. You take the mold, confirm the final price and make the piece. The builder gets you the order. The work stays yours.'],
     ['Do you take a cut of my sales?', 'No. You pay $149 a month. Deposits go through your own Stripe account, and Stripe charges its normal card fee.'],
     ['Does it make the 3D file for casting?', 'No. You get the full design and a 3D picture to work from. It doesn’t export STL files.'],
-    ['How long does setup take?', 'Your page goes live as soon as your card is in, with starting prices on it. Put your own prices and logo in, then share the link.'],
+    ['How long does setup take?', 'Put your prices in, add your logo and check your builder. It goes live as soon as your card is in, and then you share the link.'],
   ] as Pair[],
   close: { heading: 'Try it on your next customer.', note: '14 days free. Cancel before then and pay nothing.' },
 } as const;
