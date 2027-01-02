@@ -16,8 +16,8 @@ import { isValidSlug, type TenantEnv } from './tenants.js';
 // Three fields (MAG-91): shop name, email, Instagram; the link comes from the
 // handle (or the name). Creates the shop as a draft with the starting prices
 // (deposits off, small AI allowance, their email as the lead inbox) and records
-// an owner invite. The page sends them on to Stripe for their card; the webhook
-// then switches the shop on and starts the 14-day trial (billing.ts). A new account is signed in
+// an owner invite. The page takes them on to /signup/<shop>: prices, logo, their builder,
+// then Stripe for their card; the webhook switches the shop on and starts the 14-day trial (billing.ts). A new account is signed in
 // right there and lands on its dashboard; the welcome email carries a link and
 // a 6-digit code that confirm the email (see emailConfirm.ts). An email that
 // already has an account gets the sign-in by email instead.

@@ -142,7 +142,8 @@ export default function ShopPage({ slug: slugProp }: { slug?: string } = {}) {
   return (
     <>
     <TenantProvider slug={loaded.slug} config={loaded.config} demo={loaded.demo} version={loaded.version} preview={loaded.preview} promos={loaded.promos}>
-      {loaded.preview && (
+      {/* Framed in the dashboard or in sign-up, the page round it says so, and this would cover the builder. */}
+      {loaded.preview && window.parent === window && (
         <div className="preview-banner" role="status">
           Draft preview · v{loaded.version} · customers can&apos;t see this yet
         </div>

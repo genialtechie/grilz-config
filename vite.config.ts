@@ -111,7 +111,7 @@ const devRenderApi = (env: Record<string, string>): Plugin => ({
 //     a draft (?preview=) may open either;
 //   - the shop's config request, picked up later by loadTenant().
 // The 3D model is generated in code (src/components/three/redesign): there is no model file to fetch.
-// Pages set in the serif (sign-up, claim, dashboard) get that font early instead.
+// Pages set in the serif (claim, dashboard) get that font early instead.
 export type BuilderFiles = { js: string[]; css: string[] }
 export const earlyLoadScript = (v1: BuilderFiles, v2: BuilderFiles) => {
   const shared = (kind: keyof BuilderFiles) => v2[kind].filter((file) => v1[kind].includes(file))
@@ -120,7 +120,7 @@ export const earlyLoadScript = (v1: BuilderFiles, v2: BuilderFiles) => {
   // `n` is the list: 0 the old builder's own files, 1 the new one's, 2 what both use. `k` is the one this page opens.
   return `(function(){try{var d=document,p=location.pathname,m=p.match(/^\\/b\\/([^/]+)/),c=d.querySelector('meta[name="vvs-shop"]'),s=m?decodeURIComponent(m[1]).toLowerCase():(c&&p==='/'?c.content:null);
 var a=function(r,h,t){var l=d.createElement('link');l.rel=r;if(t){l.as=t;l.crossOrigin=''}l.href=h;d.head.appendChild(l)};
-if(!s&&p!=='/configurator'){if(/^\\/(signup|claim|dashboard)(\\/|$)/.test(p))a('preload','/fonts/instrument-serif.woff2','font');return}
+if(!s&&p!=='/configurator'){if(/^\\/(claim|dashboard)(\\/|$)/.test(p))a('preload','/fonts/instrument-serif.woff2','font');return}
 var v=!!s&&/[?&]preview=/.test(location.search),b=d.querySelector('meta[name="vvs-builder"]'),k=s&&b&&b.content==='v1'?0:1;
 ${files('js')}.forEach(function(f,n){if(n===2||v||n===k)f.forEach(function(h){a('modulepreload',h)})});
 ${files('css')}.forEach(function(f,n){if(n===2||v||n===k)f.forEach(function(h){a('preload',h,'style')})});

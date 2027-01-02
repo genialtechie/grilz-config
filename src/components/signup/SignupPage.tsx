@@ -1,34 +1,77 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { useFlashSale } from '../../lib/useFlashSale';
-import { SaleHint } from '../SaleHint';
 import { Loader2 } from 'lucide-react';
 import { Turnstile, useTurnstile } from '../Turnstile';
-import { AuthPage } from '../auth/AuthPage';
-import { openCheckout } from '../../lib/openShop';
+import { openSetup } from '../../lib/openShop';
 import { analyticsContext } from '../../lib/analytics';
+import { codeDigits, verifyEmailCode } from '../../dashboard/emailCode';
+import { Frame } from './Frame';
 
-// /signup: a jeweler starts a free trial on their own (MAG-91: three fields).
-// We create the shop with its link from their Instagram handle or shop name,
-// sign them in right here and send them to Stripe for their card. The shop goes
-// live, and the 14 days start, when the card is in. The welcome
-// email's link or code confirms the email later.
+// /signup: step 1 of a jeweler setting up on their own (MAG-91: three fields).
+// We create the shop, switched off, with its link from their Instagram handle or
+// shop name, and sign them in right here. /signup/<shop> (SetupPage) takes it from
+// there: prices, logo, their builder, then the card that puts it live.
 
 type Session = { access_token: string; refresh_token: string };
 
+/** The link the server will pick when it's free (slugFromHandle and slugFromName in server/signup.ts). */
+const linkName = (instagram: string, name: string) =>
+  (instagram.replace(/[._]+/g, ' ').trim() || name)
+    .toLowerCase()
+    .normalize('NFKD')
+    .replace(/[̀-ͯ]/g, '')
+    .replace(/&/g, ' and ')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 40)
+    .replace(/-+$/g, '');
+
+function CheckEmail({ email, slug, again }: { email: string; slug?: string; again: () => void }) {
+  const [code, setCode] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    setBusy(true);
+    setError('');
+    const failed = await verifyEmailCode(email, code);
+    if (!failed) return window.location.assign(slug ? `/signup/${slug}` : '/dashboard');
+    setError(failed);
+    setBusy(false);
+  };
+  return (
+    <Frame>
+      <main className="su-main">
+        <div className="su-head">
+          <h1>Check your email.</h1>
+          <p>We sent a link and a 6-digit code to <strong>{email}</strong>. Use either one to carry on.</p>
+        </div>
+        <form className="su-form" onSubmit={(event) => void submit(event)}>
+          <label className="su-field">
+            <span>Code</span>
+            <input className="su-code" value={code} onChange={(event) => setCode(codeDigits(event.target.value))} inputMode="numeric" autoComplete="one-time-code" placeholder="123456" required />
+          </label>
+          {error && <p className="su-error" role="alert">{error}</p>}
+          <button className="su-button" type="submit" disabled={busy || code.length !== 6}>{busy ? 'Checking…' : 'Continue'}</button>
+        </form>
+        <p className="su-muted">Nothing there? Check spam, or <button className="su-link" type="button" onClick={again}>try another email</button>.</p>
+      </main>
+    </Frame>
+  );
+}
+
 export default function SignupPage() {
-  const sale = useFlashSale();
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [instagram, setInstagram] = useState('');
   const [website, setWebsite] = useState('');
   const human = useTurnstile();
   const [state, setState] = useState<'idle' | 'sending' | 'sent'>('idle');
-  const [sentMessage, setSentMessage] = useState('');
+  const [slug, setSlug] = useState<string>();
   const [error, setError] = useState<{ field?: string; message: string } | null>(null);
   const opened = useRef(Date.now());
 
   useEffect(() => {
-    document.title = 'Start your free trial · VVS Lab';
+    document.title = 'Set up your grillz builder · VVS Lab';
   }, []);
 
   const submit = async (event: FormEvent) => {
@@ -49,9 +92,9 @@ export default function SignupPage() {
         setState('idle');
         return;
       }
-      // A new account goes on to add its card; an existing one signs in from the email and is asked there.
-      if (body.session && body.slug && (await openCheckout(body.session, body.slug))) return;
-      setSentMessage(body.message ?? '');
+      // A new account carries on to its prices; an existing one signs in from the email first.
+      if (body.session && body.slug && (await openSetup(body.session, body.slug))) return;
+      setSlug(body.slug);
       setState('sent');
     } catch {
       human.renew();
@@ -60,54 +103,54 @@ export default function SignupPage() {
     }
   };
 
-  if (state === 'sent') {
-    return (
-      <AuthPage
-        title={<>Check your <em>email</em></>}
-        lead={sentMessage || <>We sent a link to <strong>{email}</strong>. Open it on this phone and add your card, and {name || 'your shop'} goes live.</>}
-        foot={<p>Nothing there in a minute? Check spam, or email <a href="mailto:salesteam@magpollo.com">salesteam@magpollo.com</a>.</p>}
-      />
-    );
-  }
+  const again = () => {
+    human.renew();
+    setState('idle');
+  };
+  if (state === 'sent') return <CheckEmail email={email} slug={slug} again={again} />;
 
+  const link = linkName(instagram, name);
   return (
-    <AuthPage
-      title={<>Your own 3D grillz <em>builder</em></>}
-      lead={`Customers design their set, see your price, send you the order and try it on with their camera. Free for 14 days${sale ? '' : ', then $149 a month'}.`}
-      foot={<p>Already have a shop? <a href="/dashboard">Sign in</a></p>}
-    >
-      <SaleHint />
-      <form className="auth-form" onSubmit={submit} noValidate>
-        <label className="auth-field">
-          <span>Shop name</span>
-          <input value={name} maxLength={60} required onChange={(event) => setName(event.target.value)} autoComplete="organization" />
-          {error?.field === 'name' && <small className="auth-error">{error.message}</small>}
-        </label>
-
-        <label className="auth-field">
-          <span>Email</span>
-          <input type="email" value={email} required onChange={(event) => setEmail(event.target.value)} autoComplete="email" inputMode="email" />
-          <small className={error?.field === 'email' ? 'auth-error' : undefined}>{error?.field === 'email' ? error.message : 'Design requests arrive here. You can add more later.'}</small>
-        </label>
-
-        <label className="auth-field">
-          <span>Instagram <span className="auth-optional">(optional)</span></span>
-          <div className="auth-prefix"><em>@</em><input value={instagram} maxLength={31} onChange={(event) => setInstagram(event.target.value.replace(/^@/, ''))} autoCapitalize="none" spellCheck={false} /></div>
-          <small className={error?.field === 'instagram' ? 'auth-error' : undefined}>{error?.field === 'instagram' ? error.message : 'Your builder’s link uses it.'}</small>
-        </label>
-
-        <div className="auth-trap" aria-hidden="true">
-          <label>Website<input tabIndex={-1} autoComplete="off" value={website} onChange={(event) => setWebsite(event.target.value)} /></label>
+    <Frame step={1} wide side={<a href="/dashboard">Sign in</a>}>
+      <form className="su-main su-account" onSubmit={(event) => void submit(event)} noValidate>
+        <img className="su-hero" src="/assets/vvs/jewelers/fangs.webp" alt="Iced gold grillz with fangs, from the 3D builder" width={720} height={480} />
+        <div className="su-account__body">
+          <div className="su-head">
+            <h1>Set up your grillz builder.</h1>
+            <p>Customers design a set in 3D, see your price and send you the order.</p>
+          </div>
+          <div className="su-form">
+            <label className="su-field">
+              <span>Shop name</span>
+              <input value={name} maxLength={60} required onChange={(event) => setName(event.target.value)} autoComplete="organization" />
+              {error?.field === 'name' && <small className="su-error" role="alert">{error.message}</small>}
+            </label>
+            <label className="su-field">
+              <span>Email for your orders</span>
+              <input type="email" value={email} required onChange={(event) => setEmail(event.target.value)} autoComplete="email" inputMode="email" />
+              {error?.field === 'email' && <small className="su-error" role="alert">{error.message}</small>}
+            </label>
+            <label className="su-field">
+              <span>Instagram (optional)</span>
+              <input value={instagram ? `@${instagram}` : ''} placeholder="@" maxLength={32} onChange={(event) => setInstagram(event.target.value.replace(/^@+/, ''))} autoCapitalize="none" autoCorrect="off" spellCheck={false} />
+              {error?.field === 'instagram'
+                ? <small className="su-error" role="alert">{error.message}</small>
+                : link && <small>Your link: vvslab.io/b/<strong>{link}</strong></small>}
+            </label>
+            <div className="su-trap" aria-hidden="true">
+              <label>Website<input tabIndex={-1} autoComplete="off" value={website} onChange={(event) => setWebsite(event.target.value)} /></label>
+            </div>
+            <Turnstile key={human.widget} onToken={human.onToken} />
+          </div>
+          <div className="su-foot">
+            {error && !error.field && <p className="su-error" role="alert">{error.message}</p>}
+            <button className="su-button" type="submit" disabled={state === 'sending'}>
+              {state === 'sending' ? <><Loader2 className="su-spin" size={18} aria-hidden="true" /> Creating your shop…</> : 'Continue'}
+            </button>
+            <p className="su-fine">14 days free. You add a card at the end and pay $0 today. By continuing you agree to the <a href="/terms" target="_blank" rel="noopener">Terms</a> and <a href="/privacy" target="_blank" rel="noopener">Privacy Policy</a>.</p>
+          </div>
         </div>
-
-        <Turnstile key={human.widget} onToken={human.onToken} />
-        {error && !error.field && <p className="auth-error" role="alert">{error.message}</p>}
-
-        <button className="auth-button" type="submit" disabled={state === 'sending'}>
-          {state === 'sending' ? <><Loader2 className="auth-spinner" size={18} /> Creating your shop…</> : 'Start my free trial'}
-        </button>
-        <p className="auth-note">You’ll add a card next and pay nothing today. Cancel within 14 days and you won’t be charged. By continuing you agree to the <a href="/terms" target="_blank" rel="noopener">Terms</a> and <a href="/privacy" target="_blank" rel="noopener">Privacy Policy</a>.</p>
       </form>
-    </AuthPage>
+    </Frame>
   );
 }
