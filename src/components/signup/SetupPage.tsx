@@ -392,7 +392,8 @@ export default function SetupPage() {
         <main className="su-main" aria-live="polite">
           <div className="su-head">
             <h1>Turning your builder on…</h1>
-            <p>{checks ? 'Your card is in. This takes a few seconds.' : 'Your card is in, but this is taking longer than usual. Refresh in a minute, or message VVS Lab.'}</p>
+            {/* Previews use Stripe's sandbox, which doesn't report to the real database. */}
+            <p>{window.location.hostname.endsWith('.vercel.app') ? 'This is a test version of the site, so a test card doesn’t turn the shop on. On vvslab.io this takes a few seconds, then you see your link.' : checks ? 'Your card is in. This takes a few seconds.' : 'Your card is in, but this is taking longer than usual. Refresh in a minute, or message VVS Lab.'}</p>
           </div>
         </main>
       </Frame>

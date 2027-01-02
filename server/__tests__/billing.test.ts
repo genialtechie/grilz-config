@@ -233,6 +233,16 @@ describe('a new sign-up that needs a card', () => {
     expect(running.get('cancel_url')).toBe('https://vvslab.io/dashboard/gold');
   });
 
+  it('comes back to the preview it was opened from, and to the live site everywhere else', async () => {
+    const back = async (extra: object) => {
+      const calls = fakeSupabase({ tenants: [waiting()] }, services((call) => (call.path === '/v1/promotion_codes' ? { data: [] } : { id: 'cs_1', url: 'https://stripe.test/pay' })));
+      await billingCheckout(createDb(env), { ...env, VERCEL_BRANCH_URL: 'shop-git-x.vercel.app', ...extra }, TENANT, 'o@x.test');
+      return new URLSearchParams(calls.find((call) => call.path === '/v1/checkout/sessions')!.raw).get('success_url');
+    };
+    expect(await back({ VERCEL_ENV: 'preview' })).toBe('https://shop-git-x.vercel.app/signup/gold?billing=done');
+    expect(await back({ VERCEL_ENV: 'production' })).toBe('https://vvslab.io/signup/gold?billing=done');
+  });
+
   it('never goes live on our example prices, even with the card in', async () => {
     const paid = async (source: string) => {
       const tables = { tenants: [waiting()], tenant_configs: [{ id: 'c1', tenant_id: TENANT, version: 1, status: 'published', config: { pricing: { source } } }] };

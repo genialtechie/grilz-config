@@ -25,6 +25,9 @@ export type BillingEnv = TenantEnv &
     STRIPE_WEBHOOK_SECRET?: string;
     STRIPE_CONNECT_WEBHOOK_SECRET?: string;
     PUBLIC_ORIGIN?: string;
+    /** Set by Vercel. */
+    VERCEL_ENV?: string;
+    VERCEL_BRANCH_URL?: string;
   };
 
 type Tenant = {
@@ -44,6 +47,8 @@ const TENANT = 'id,slug,name,status,plan,trial_ends_at,stripe_customer_id,stripe
 
 const reply = (status: number, body: unknown): ApiResult => ({ status, body, headers: { 'Cache-Control': 'no-store' } });
 const origin = (env: BillingEnv) => (env.PUBLIC_ORIGIN || 'https://vvslab.io').replace(/\/$/, '');
+/** Where Stripe sends someone back to: a preview's checkout returns to that preview, whose pages the live site may not have yet. */
+const returnOrigin = (env: BillingEnv) => (env.VERCEL_ENV === 'preview' && env.VERCEL_BRANCH_URL ? `https://${env.VERCEL_BRANCH_URL}` : origin(env));
 
 /** Days past a failed payment before a shop's page is paused. */
 export const GRACE_DAYS = 7;
@@ -113,7 +118,7 @@ export async function billingCheckout(db: Db, env: BillingEnv, tenantId: string,
     const trialEnd = exactEnd === null ? null : Math.floor(exactEnd / TAP_SECONDS) * TAP_SECONDS;
     // A new sign-up is in the middle of setting up, where the card comes last (/signup/<shop>).
     const joining = needsCard(tenant);
-    const back = `${origin(env)}/${joining ? 'signup' : 'dashboard'}/${tenant.slug}`;
+    const back = `${returnOrigin(env)}/${joining ? 'signup' : 'dashboard'}/${tenant.slug}`;
     // The sale's price is on for them, as the page before this one says: no code to copy.
     const promotion = joining ? await promotionFor(env, FLASH_SALE.code) : undefined;
     const session = await stripe<{ url: string }>(
